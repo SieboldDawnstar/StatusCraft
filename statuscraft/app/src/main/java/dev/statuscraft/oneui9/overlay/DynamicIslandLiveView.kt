@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -72,6 +73,7 @@ internal class DynamicIslandLiveView(
     private var primaryPill: LiveNotificationPill? = null
     private var secondaryPill: LiveNotificationPill? = null
     private var lastConfig: DynamicIslandConfig = DynamicIslandConfig()
+    private var lastAccentColor: Int = Color.parseColor("#38BDF8")
     private var eqPhase = 0f
     private var lastPrimaryKey: String? = null
     private var lastSwipeDirection: Int = 1 // 1 = next (swipe left), -1 = prev (swipe right)
@@ -151,6 +153,7 @@ internal class DynamicIslandLiveView(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             isSingleLine = true
             maxLines = 1
+            includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = dp(96)
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
@@ -228,7 +231,8 @@ internal class DynamicIslandLiveView(
         primary: LiveNotificationPill,
         secondary: LiveNotificationPill?,
         cfg: DynamicIslandConfig,
-        cutoutBridgeWidthPx: Int
+        cutoutBridgeWidthPx: Int,
+        maxRightWingTextPx: Int = 0
     ) {
         val isOneUi95 = cfg.compactLiveStyle == "oneui95_now_island"
         val previousKey = lastPrimaryKey
@@ -239,20 +243,48 @@ internal class DynamicIslandLiveView(
         secondaryPill = if (!isOneUi95 && cfg.showSplitBubble) secondary else null
         lastConfig = cfg
 
-        val desiredHeight = if (isOneUi95) dp(30) else dp(28)
+        val desiredHeight = if (isOneUi95) dp(27) else dp(28)
         (primaryCapsule.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
             if (lp.height != desiredHeight) {
                 lp.height = desiredHeight
                 primaryCapsule.layoutParams = lp
             }
         }
-        val padStart = if (isOneUi95) dp(7) else dp(6)
-        val padEnd = if (isOneUi95) dp(11) else dp(10)
-        if (primaryCapsule.paddingLeft != padStart || primaryCapsule.paddingRight != padEnd) {
-            primaryCapsule.setPadding(padStart, dp(4), padEnd, dp(4))
+        val padStart = dp(6)
+        val padEnd = if (isOneUi95) dp(9) else dp(10)
+        val padVert = if (isOneUi95) dp(3) else dp(4)
+        if (primaryCapsule.paddingLeft != padStart ||
+            primaryCapsule.paddingRight != padEnd ||
+            primaryCapsule.paddingTop != padVert
+        ) {
+            primaryCapsule.setPadding(padStart, padVert, padEnd, padVert)
         }
 
-        val bridgeW = cutoutBridgeWidthPx.coerceIn(dp(36), dp(64))
+        val iconSize = if (isOneUi95) dp(18) else dp(20)
+        (leftIconView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            if (lp.width != iconSize || lp.height != iconSize) {
+                lp.width = iconSize
+                lp.height = iconSize
+                leftIconView.layoutParams = lp
+            }
+        }
+        val leftEqW = if (isOneUi95) dp(11) else dp(14)
+        val leftEqH = if (isOneUi95) dp(10) else dp(12)
+        val leftEqGap = if (isOneUi95) dp(4) else dp(5)
+        (leftMediaEqualizerView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            if (lp.width != leftEqW || lp.height != leftEqH || lp.marginStart != leftEqGap) {
+                lp.width = leftEqW
+                lp.height = leftEqH
+                lp.marginStart = leftEqGap
+                leftMediaEqualizerView.layoutParams = lp
+            }
+        }
+
+        val bridgeW = if (isOneUi95) {
+            cutoutBridgeWidthPx.coerceIn(dp(26), dp(48))
+        } else {
+            cutoutBridgeWidthPx.coerceIn(dp(36), dp(64))
+        }
         (lensSpacer.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
             if (lp.width != bridgeW) {
                 lp.width = bridgeW
@@ -260,11 +292,30 @@ internal class DynamicIslandLiveView(
             }
         }
 
-        val accent = normalizeAccent(primary.bgColor)
+        val activeMedia = if (primary.isMedia) {
+            StatusCraftNotificationListener.activeMediaSnapshot?.takeIf { snap ->
+                snap.packageName == primary.packageName || snap.packageName.isBlank()
+            }
+        } else {
+            null
+        }
+        val mediaArtwork = activeMedia?.artwork?.takeIf { !it.isRecycled }
+        val accentRaw = if (isOneUi95 && mediaArtwork != null && (activeMedia?.accentColor ?: 0) != 0) {
+            activeMedia!!.accentColor
+        } else {
+            primary.bgColor
+        }
+        val accent = normalizeAccent(accentRaw)
+        lastAccentColor = accent
         applyCapsuleSurface(primaryCapsule, accent, cfg)
 
         // Left wing icon / album art (+ compact waveform bars in One UI 9.5 Island mode)
-        val primaryBmp = primary.appIcon ?: primary.smallIcon
+        val primaryBmp = if (isOneUi95 && mediaArtwork != null) {
+            mediaArtwork
+        } else {
+            primary.appIcon ?: primary.smallIcon
+        }
+        val useRoundedSquareArt = isOneUi95 && mediaArtwork != null
         val showLiveDot = primary.category == LivePillCategory.CALL ||
             primary.category == LivePillCategory.VOICE_RECORDER ||
             primary.category == LivePillCategory.SCREEN_RECORDING
@@ -276,7 +327,7 @@ internal class DynamicIslandLiveView(
             ringColor = if (!isOneUi95 && (showLiveDot || primary.isMedia)) accent else Color.TRANSPARENT,
             fallbackInitial = primary.text.firstOrNull()?.uppercaseChar()?.toString() ?: "•",
             fallbackBg = accent,
-            roundedSquare = isOneUi95 && primary.isMedia
+            roundedSquare = useRoundedSquareArt
         )
         if (showLeftEq) {
             leftMediaEqualizerView.visibility = View.VISIBLE
@@ -287,25 +338,46 @@ internal class DynamicIslandLiveView(
 
         // Right wing ticker / track title / equalizer
         val widthScale = cfg.widthScale.coerceIn(0.85f, 1.15f)
-        val targetMaxW = (dp(if (isOneUi95) 86 else 96) * widthScale).toInt().coerceAtLeast(dp(72))
-        rightTickerText.maxWidth = targetMaxW
-        rightTickerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isOneUi95) 11.8f else 11.5f)
+        val baseMaxW = (dp(if (isOneUi95) 62 else 96) * widthScale).toInt().coerceIn(
+            dp(if (isOneUi95) 44 else 72),
+            dp(if (isOneUi95) 74 else 112)
+        )
+        val targetMaxW = if (maxRightWingTextPx > 0) {
+            minOf(baseMaxW, maxRightWingTextPx.coerceAtLeast(dp(36)))
+        } else {
+            baseMaxW
+        }
+        if (rightTickerText.maxWidth != targetMaxW) {
+            rightTickerText.maxWidth = targetMaxW
+        }
+        rightTickerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isOneUi95) 11f else 11.5f)
         val sports = primary.sportsScore
         when {
             (isPlayingMedia || isPausedMedia) && isOneUi95 -> {
-                // One UI 9.5 style: Album art + waveform on left, crisp white track title on right
+                // One UI 9.5 style: Album art + waveform on left, smooth fading-edge marquee title on right
                 mediaEqualizerView.visibility = View.GONE
                 rightTickerText.visibility = View.VISIBLE
                 val rawTitle = primary.cardTitle.trim()
+                    .ifBlank { activeMedia?.title?.trim().orEmpty() }
                     .ifBlank { primary.text.trim() }
                     .replace('\n', ' ')
                     .replace(Regex("\\s+"), " ")
                     .ifBlank { if (isPlayingMedia) "Playing" else "Paused" }
-                rightTickerText.text = rawTitle
+                rightTickerText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 rightTickerText.setTextColor(Color.WHITE)
-                rightTickerText.ellipsize = TextUtils.TruncateAt.MARQUEE
-                rightTickerText.marqueeRepeatLimit = -1
-                rightTickerText.isSelected = true
+                rightTickerText.setHorizontallyScrolling(true)
+                rightTickerText.isHorizontalFadingEdgeEnabled = true
+                rightTickerText.setFadingEdgeLength(dp(8))
+                if (rightTickerText.ellipsize != TextUtils.TruncateAt.MARQUEE) {
+                    rightTickerText.ellipsize = TextUtils.TruncateAt.MARQUEE
+                    rightTickerText.marqueeRepeatLimit = -1
+                }
+                if (rightTickerText.text?.toString() != rawTitle) {
+                    rightTickerText.text = rawTitle
+                }
+                if (!rightTickerText.isSelected) {
+                    rightTickerText.isSelected = true
+                }
             }
             isPlayingMedia || isPausedMedia -> {
                 rightTickerText.visibility = View.GONE
@@ -315,18 +387,29 @@ internal class DynamicIslandLiveView(
             sports != null -> {
                 mediaEqualizerView.visibility = View.GONE
                 rightTickerText.visibility = View.VISIBLE
+                rightTickerText.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                rightTickerText.setHorizontallyScrolling(false)
+                rightTickerText.isHorizontalFadingEdgeEnabled = false
                 rightTickerText.ellipsize = TextUtils.TruncateAt.END
                 rightTickerText.isSelected = false
                 val scoreStr = "${sports.team1Score}-${sports.team2Score}"
-                rightTickerText.text = scoreStr
+                if (rightTickerText.text?.toString() != scoreStr) {
+                    rightTickerText.text = scoreStr
+                }
                 rightTickerText.setTextColor(if (isOneUi95) Color.WHITE else accent)
             }
             primary.chronometerBaseMs > 0L -> {
                 mediaEqualizerView.visibility = View.GONE
                 rightTickerText.visibility = View.VISIBLE
+                rightTickerText.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                rightTickerText.setHorizontallyScrolling(false)
+                rightTickerText.isHorizontalFadingEdgeEnabled = false
                 rightTickerText.ellipsize = TextUtils.TruncateAt.END
                 rightTickerText.isSelected = false
-                rightTickerText.text = formatChrono(primary.chronometerBaseMs, primary.chronometerCountDown)
+                val chronoStr = formatChrono(primary.chronometerBaseMs, primary.chronometerCountDown)
+                if (rightTickerText.text?.toString() != chronoStr) {
+                    rightTickerText.text = chronoStr
+                }
                 rightTickerText.setTextColor(
                     when {
                         isOneUi95 -> Color.WHITE
@@ -341,6 +424,9 @@ internal class DynamicIslandLiveView(
             else -> {
                 mediaEqualizerView.visibility = View.GONE
                 rightTickerText.visibility = View.VISIBLE
+                rightTickerText.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                rightTickerText.setHorizontallyScrolling(false)
+                rightTickerText.isHorizontalFadingEdgeEnabled = false
                 rightTickerText.ellipsize = TextUtils.TruncateAt.END
                 rightTickerText.isSelected = false
                 val cleanLabel = primary.text.trim()
@@ -348,7 +434,9 @@ internal class DynamicIslandLiveView(
                     .replace(Regex("\\s+"), " ")
                     .take(16)
                     .ifBlank { "Live" }
-                rightTickerText.text = cleanLabel
+                if (rightTickerText.text?.toString() != cleanLabel) {
+                    rightTickerText.text = cleanLabel
+                }
                 rightTickerText.setTextColor(Color.WHITE)
             }
         }
@@ -430,7 +518,7 @@ internal class DynamicIslandLiveView(
         val p = primaryPill ?: return false
         if (p.isMedia && p.isPlayingMedia) {
             eqPhase = (eqPhase + 0.55f) % 62.83f
-            val accent = normalizeAccent(p.bgColor)
+            val accent = lastAccentColor
             if (leftMediaEqualizerView.visibility == View.VISIBLE) {
                 leftMediaEqualizerView.setVisual(accent = accent, playing = true, phase = eqPhase)
             }
@@ -466,7 +554,8 @@ internal class DynamicIslandLiveView(
         if (measured > 0) return measured
         val iconW = leftIconView.layoutParams?.width ?: dp(20)
         val eqExtra = if (leftMediaEqualizerView.visibility == View.VISIBLE) {
-            (leftMediaEqualizerView.layoutParams?.width ?: dp(14)) + dp(5)
+            val eqLp = leftMediaEqualizerView.layoutParams as? LinearLayout.LayoutParams
+            (eqLp?.width ?: dp(14)) + (eqLp?.marginStart ?: dp(5))
         } else {
             0
         }
@@ -502,8 +591,7 @@ internal class DynamicIslandLiveView(
     fun computeReservedHalfWidthPx(): Int {
         measureForMetrics()
         val leftHalf = lensCenterFromViewLeftPx()
-        val rightHalf = (measuredWidth - leftHalf).coerceAtLeast(0)
-        return maxOf(leftHalf, rightHalf).coerceAtLeast(dp(44)) + dp(6)
+        return leftHalf.coerceAtLeast(dp(40)) + dp(6)
     }
 
     fun playEnterAnimation() {
@@ -807,6 +895,7 @@ internal class DynamicIslandLiveView(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         private val clipPath = Path()
+        private val srcRect = Rect()
         private val dstRect = RectF()
 
         fun setBadge(
@@ -832,7 +921,7 @@ internal class DynamicIslandLiveView(
             dstRect.set(inset, inset, w - inset, h - inset)
             clipPath.reset()
             if (roundedSquare) {
-                val cr = minOf(w, h) * 0.30f
+                val cr = minOf(w, h) * 0.28f
                 clipPath.addRoundRect(dstRect, cr, cr, Path.Direction.CW)
             } else {
                 clipPath.addOval(dstRect, Path.Direction.CW)
@@ -841,8 +930,12 @@ internal class DynamicIslandLiveView(
             val save = canvas.save()
             canvas.clipPath(clipPath)
             val bmp = bitmap
-            if (bmp != null && !bmp.isRecycled) {
-                canvas.drawBitmap(bmp, null, dstRect, paint)
+            if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                val side = minOf(bmp.width, bmp.height)
+                val sx = (bmp.width - side) / 2
+                val sy = (bmp.height - side) / 2
+                srcRect.set(sx, sy, sx + side, sy + side)
+                canvas.drawBitmap(bmp, srcRect, dstRect, paint)
             } else {
                 paint.color = fallbackBg
                 if (roundedSquare) {

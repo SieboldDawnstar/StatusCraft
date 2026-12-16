@@ -4208,12 +4208,40 @@ class StatusBarOverlayService : Service() {
             null
         }
         val cutoutRect = resolveFallbackCenterCutoutBoundsPx()
-        val bridgeW = ((cutoutRect?.width() ?: dp(26)) + dp(12)).coerceIn(dp(36), dp(64))
-        val topAnchorY = ((cutoutRect?.top ?: dp(6)) + dp(di.offsetYDp)).coerceAtLeast(0)
+        val bridgeW = if (isOneUi95) {
+            ((cutoutRect?.width() ?: dp(26)) + dp(6)).coerceIn(dp(26), dp(48))
+        } else {
+            ((cutoutRect?.width() ?: dp(26)) + dp(12)).coerceIn(dp(36), dp(64))
+        }
+        val pillHeightPx = dp(if (isOneUi95) 27 else 28)
+        val baseTop = when {
+            cutoutRect != null && cutoutRect.top > 0 ->
+                cutoutRect.centerY() - (pillHeightPx / 2) - dp(1)
+            cutoutRect != null && cutoutRect.bottom > pillHeightPx ->
+                (cutoutRect.bottom - pillHeightPx - dp(1)).coerceIn(dp(4), dp(12))
+            else -> dp(6)
+        }
+        val topAnchorY = (baseTop + dp(di.offsetYDp)).coerceAtLeast(0)
+        val maxRightWingTextPx = try {
+            val displayW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                windowManager.currentWindowMetrics.bounds.width().coerceAtLeast(resources.displayMetrics.widthPixels)
+            } else {
+                resources.displayMetrics.widthPixels
+            }
+            val cutoutCenterX = cutoutRect?.centerX() ?: (displayW / 2)
+            val rightClusterW = measureOverlayWidth()
+            val rightOffsetX = dp(config.overlayOffsetX).coerceAtLeast(0)
+            val rightClusterLeftPx = displayW - rightOffsetX - rightClusterW
+            val rightChrome = dp(if (isOneUi95) 9 else 10) + dp(4)
+            val clearanceGap = dp(8)
+            (rightClusterLeftPx - cutoutCenterX - (bridgeW / 2) - rightChrome - clearanceGap).coerceAtLeast(dp(36))
+        } catch (_: Throwable) {
+            0
+        }
 
         val existing = fallbackIslandLiveView
         if (existing != null && !fallbackIslandLiveDismissing) {
-            existing.bindLiveActivities(primary, secondary, di, bridgeW)
+            existing.bindLiveActivities(primary, secondary, di, bridgeW, maxRightWingTextPx)
             updateFallbackDynamicIslandLiveWindowPosition(existing, topAnchorY)
             OverlayRenderBus.setCompactIslandHalfWidthPx(existing.computeReservedHalfWidthPx())
             syncFallbackDynamicIslandLiveTicker()
@@ -4241,7 +4269,7 @@ class StatusBarOverlayService : Service() {
                 fallbackIslandLiveView?.let { v -> updateFallbackDynamicIslandLiveWindowPosition(v) }
             }
         )
-        view.bindLiveActivities(primary, secondary, di, bridgeW)
+        view.bindLiveActivities(primary, secondary, di, bridgeW, maxRightWingTextPx)
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,

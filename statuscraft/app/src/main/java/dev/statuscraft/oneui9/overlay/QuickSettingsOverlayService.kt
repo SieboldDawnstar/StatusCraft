@@ -3275,6 +3275,46 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
     }
 
+    private fun resolveDynamicIslandLiveAnchorY(
+        di: dev.statuscraft.oneui9.model.DynamicIslandConfig,
+        pillHeightPx: Int
+    ): Int {
+        val rect = resolveCenterCutoutBoundsPx()
+        val baseTop = when {
+            rect != null && rect.top > 0 ->
+                rect.centerY() - (pillHeightPx / 2) - dp(1)
+            rect != null && rect.bottom > pillHeightPx ->
+                (rect.bottom - pillHeightPx - dp(1)).coerceIn(dp(4), dp(12))
+            else -> dp(6)
+        }
+        return (baseTop + dp(di.offsetYDp)).coerceAtLeast(0)
+    }
+
+    private fun resolveDynamicIslandMaxRightTextWidthPx(
+        snap: OverlayRenderBus.Snapshot,
+        bridgeWidthPx: Int,
+        isOneUi95: Boolean
+    ): Int {
+        return try {
+            val metrics = windowManager.currentWindowMetrics
+            val displayW = metrics.bounds.width().coerceAtLeast(resources.displayMetrics.widthPixels)
+            val cutoutCenterX = resolveCenterCutoutBoundsPx()?.centerX() ?: (displayW / 2)
+            val rightClusterW = StatusBarRenderer.measureWidthPx(
+                density = resources.displayMetrics.density,
+                config = snap.config,
+                sim = resolveEffectiveSim(snap)
+            )
+            val rightOffsetX = dp(snap.config.overlayOffsetX).coerceAtLeast(0)
+            val rightClusterLeftPx = displayW - rightOffsetX - rightClusterW
+            val rightChrome = dp(if (isOneUi95) 9 else 10) + dp(4)
+            val clearanceGap = dp(8)
+            val available = rightClusterLeftPx - cutoutCenterX - (bridgeWidthPx / 2) - rightChrome - clearanceGap
+            available.coerceAtLeast(dp(36))
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
     private fun updateDynamicIslandLiveWindowPosition(
         view: DynamicIslandLiveView,
         topAnchorY: Int? = null
@@ -3329,12 +3369,18 @@ class QuickSettingsOverlayService : AccessibilityService() {
         } else {
             null
         }
-        val bridgeWidthPx = (resolveCenterCutoutWidthPx() + dp(12)).coerceIn(dp(36), dp(64))
-        val topAnchorY = resolveDynamicIslandAnchorY(di)
+        val bridgeWidthPx = if (isOneUi95) {
+            (resolveCenterCutoutWidthPx() + dp(6)).coerceIn(dp(26), dp(48))
+        } else {
+            (resolveCenterCutoutWidthPx() + dp(12)).coerceIn(dp(36), dp(64))
+        }
+        val pillHeightPx = dp(if (isOneUi95) 27 else 28)
+        val topAnchorY = resolveDynamicIslandLiveAnchorY(di, pillHeightPx)
+        val maxRightWingTextPx = resolveDynamicIslandMaxRightTextWidthPx(snap, bridgeWidthPx, isOneUi95)
 
         val existing = islandLiveView
         if (existing != null && !islandLiveDismissing) {
-            existing.bindLiveActivities(primary, secondary, di, bridgeWidthPx)
+            existing.bindLiveActivities(primary, secondary, di, bridgeWidthPx, maxRightWingTextPx)
             updateDynamicIslandLiveWindowPosition(existing, topAnchorY)
             OverlayRenderBus.setCompactIslandHalfWidthPx(existing.computeReservedHalfWidthPx())
             syncDynamicIslandLiveTicker()
@@ -3368,7 +3414,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 islandLiveView?.let { v -> updateDynamicIslandLiveWindowPosition(v) }
             }
         )
-        view.bindLiveActivities(primary, secondary, di, bridgeWidthPx)
+        view.bindLiveActivities(primary, secondary, di, bridgeWidthPx, maxRightWingTextPx)
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
