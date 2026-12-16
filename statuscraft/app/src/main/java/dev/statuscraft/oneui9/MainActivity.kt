@@ -69,6 +69,8 @@ class MainActivity : ComponentActivity() {
     private val mainUiHandler = Handler(Looper.getMainLooper())
     private var qsCutoutDetectRunnable: Runnable? = null
     private val configSaveExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var configSaveGeneration: Long = 0L
     private var pendingSaveConfig: StatusBarConfig? = null
     private var pendingSaveRunnable: Runnable? = null
     private val incomingImportPayloadFlow = MutableStateFlow<String?>(null)
@@ -131,6 +133,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleConfigSave(next: StatusBarConfig) {
+        val gen = ++configSaveGeneration
         pendingSaveConfig = next
         pendingSaveRunnable?.let { mainUiHandler.removeCallbacks(it) }
         val r = Runnable {
@@ -138,11 +141,21 @@ class MainActivity : ComponentActivity() {
             pendingSaveConfig = null
             pendingSaveRunnable = null
             configSaveExecutor.execute {
-                runCatching { ConfigStore.save(applicationContext, toSave) }
+                if (configSaveGeneration == gen) {
+                    runCatching { ConfigStore.save(applicationContext, toSave) }
+                }
             }
         }
         pendingSaveRunnable = r
         mainUiHandler.postDelayed(r, 220L)
+    }
+
+    private fun saveConfigImmediately(next: StatusBarConfig) {
+        ++configSaveGeneration
+        pendingSaveRunnable?.let { mainUiHandler.removeCallbacks(it) }
+        pendingSaveRunnable = null
+        pendingSaveConfig = null
+        ConfigStore.save(this, next)
     }
 
     private fun flushPendingConfigSave() {
@@ -150,8 +163,11 @@ class MainActivity : ComponentActivity() {
         pendingSaveRunnable = null
         val toSave = pendingSaveConfig ?: return
         pendingSaveConfig = null
+        val gen = configSaveGeneration
         configSaveExecutor.execute {
-            runCatching { ConfigStore.save(applicationContext, toSave) }
+            if (configSaveGeneration == gen) {
+                runCatching { ConfigStore.save(applicationContext, toSave) }
+            }
         }
     }
 
@@ -358,6 +374,45 @@ class MainActivity : ComponentActivity() {
                 val payload = incomingPayload ?: return@LaunchedEffect
                 incomingImportPayloadFlow.value = null
                 openImportPreview(payload)
+            }
+
+            val applyBulkConfig: (StatusBarConfig) -> Unit = { next ->
+                val prev = config
+                config = next
+                saveConfigImmediately(next)
+                OverlayRenderBus.updateConfig(next)
+                if (next.weatherBadge.enabled && (
+                        !prev.weatherBadge.enabled ||
+                            next.weatherBadge.locationMode != prev.weatherBadge.locationMode ||
+                            next.weatherBadge.manualCity != prev.weatherBadge.manualCity ||
+                            next.weatherBadge.unit != prev.weatherBadge.unit
+                    )
+                ) {
+                    LiveWeatherRepository.fetchWeather(
+                        context = this@MainActivity,
+                        weatherCfg = next.weatherBadge,
+                        force = false
+                    )
+                }
+                if (StatusBarOverlayService.isRunning && shizukuBridge.hasShizukuPermission()) {
+                    val yielding = next.shouldYieldLeftToNativeNowBar(
+                        hasLiveActivity = StatusCraftNotificationListener.hasNativeNowBarActivity,
+                        hasScreenRecording = StatusCraftNotificationListener.hasActiveScreenRecording,
+                        hasScreenRecordingPill = StatusCraftNotificationListener.hasScreenRecordingPill
+                    )
+                    if (next.autoHideStockIcons) {
+                        shizukuBridge.hideReplacedStockIcons(
+                            packageName = packageName,
+                            blacklist = next.effectiveBlacklistString(),
+                            hideClock = next.shouldHideStockClock() && !yielding,
+                            replaceStockNotifications = next.shouldReplaceStockNotifications() && !yielding,
+                            hideStockBatteryPercent = next.shouldHideStockBatteryPercentInQs(),
+                            includePixelBatteryKey = next.quickSettings.pixelCompat
+                        ) { }
+                    } else if (prev.autoHideStockIcons) {
+                        shizukuBridge.restoreStockStatusBar { }
+                    }
+                }
             }
 
             fun readBoundedTextFromUri(uri: Uri, maxChars: Int): String =
@@ -833,9 +888,7 @@ class MainActivity : ComponentActivity() {
                     onApplyUserPreset = { preset ->
                         runCatching {
                             val parsed = ConfigStore.fromJson(preset.configJson)
-                            config = parsed
-                            ConfigStore.save(this@MainActivity, parsed)
-                            OverlayRenderBus.updateConfig(parsed)
+                            applyBulkConfig(parsed)
                             emitShadeFeedback("Applied saved preset '${preset.name}'.", true)
                         }.onFailure { err ->
                             emitShadeFeedback("Could not apply preset: ${err.message}", false)
@@ -869,9 +922,7 @@ class MainActivity : ComponentActivity() {
                                     currentConfig = currentConfig,
                                     force = true
                                 )?.let { (switchedCfg, label) ->
-                                    config = switchedCfg
-                                    ConfigStore.save(this@MainActivity, switchedCfg)
-                                    OverlayRenderBus.updateConfig(switchedCfg)
+                                    applyBulkConfig(switchedCfg)
                                     autoSwitchLastName = label
                                     autoSwitchLastMs = ConfigStore.getLastAutoSwitchAppliedMs(this@MainActivity)
                                     emitShadeFeedback("Auto-Switch applied '$label'.", true)
@@ -896,9 +947,7 @@ class MainActivity : ComponentActivity() {
                             )
                             if (built != null) {
                                 val (switchedCfg, label) = built
-                                config = switchedCfg
-                                ConfigStore.save(this@MainActivity, switchedCfg)
-                                OverlayRenderBus.updateConfig(switchedCfg)
+                                applyBulkConfig(switchedCfg)
                                 ConfigStore.recordAutoSwitchApplied(this@MainActivity, eval.activeSlot, label)
                                 autoSwitchLastName = label
                                 autoSwitchLastMs = ConfigStore.getLastAutoSwitchAppliedMs(this@MainActivity)
@@ -943,9 +992,7 @@ class MainActivity : ComponentActivity() {
                             keepDeviceCalibration = keepCalibration,
                             keepPersonalSettings = keepPersonal
                         )
-                        config = merged
-                        ConfigStore.save(this@MainActivity, merged)
-                        OverlayRenderBus.updateConfig(merged)
+                        applyBulkConfig(merged)
                         pendingImportPreview = null
                         emitShadeFeedback("Applied '${parsed.name}'! Tap Undo in Backup & Export to revert.", true)
                     },
@@ -965,9 +1012,7 @@ class MainActivity : ComponentActivity() {
                     onUndoLastImport = {
                         val prev = preImportBackupConfig
                         if (prev != null) {
-                            config = prev
-                            ConfigStore.save(this@MainActivity, prev)
-                            OverlayRenderBus.updateConfig(prev)
+                            applyBulkConfig(prev)
                             preImportBackupConfig = null
                             emitShadeFeedback("Restored your previous StatusCraft setup!", true)
                         }
