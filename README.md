@@ -1,3 +1,5 @@
+<img width="1376" height="768" alt="statuscraft-xda-hero-banner" src="https://github.com/user-attachments/assets/8faf4a99-b091-4291-bc03-0fd2a5ea89d0" />
+
 # StatusCraft Studio
 
 **StatusCraft Studio** is a native Android (Jetpack Compose + 120Hz Canvas) status bar, Quick Settings header, Dynamic Island, and Live Pill customization suite for Samsung One UI and Android 13–17 devices—with **no root required** (powered by Shizuku, Accessibility, and Notification Listener).
