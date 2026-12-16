@@ -1,0 +1,35 @@
+# Build artifacts & local caches
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env
+.env.local
+.env.*.local
+/.aistudio/
+
+# Web preview & legacy non-APK workspace files (excluded from Android repo)
+/src/
+/public/
+/rro-overlay/
+/scripts/
+/index.html
+/package.json
+/package-lock.json
+/bun.lock
+/tsconfig.json
+/vite.config.ts
+/metadata.json
+/statuscraft_config.json
+/.env.example
+
+# Android / Gradle local & signing files
+statuscraft/.gradle/
+statuscraft/local.properties
+statuscraft/release.keystore
+statuscraft/keystore.properties
+statuscraft/.ci-signing/
+statuscraft/app/build/
+statuscraft/build/

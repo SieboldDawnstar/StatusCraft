@@ -1,0 +1,2 @@
+-keep class rikka.shizuku.** { *; }
+-keepclassmembers class * extends android.os.IInterface { *; }

@@ -1,0 +1,1323 @@
+package dev.statuscraft.oneui9.overlay
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import dev.statuscraft.oneui9.model.MediaPlayerConfig
+import dev.statuscraft.oneui9.render.LiveNotificationPill
+import dev.statuscraft.oneui9.render.LivePillAction
+import dev.statuscraft.oneui9.render.LivePillCategory
+import dev.statuscraft.oneui9.render.LiveSportsScore
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * Shared One UI 9 Now Bar-style floating Live Activity card hosted by
+ * QuickSettingsOverlayService (TYPE_ACCESSIBILITY_OVERLAY) with a seamless fallback
+ * host in StatusBarOverlayService (TYPE_APPLICATION_OVERLAY).
+ *
+ * Includes a dedicated 3-column Sports Scoreboard presentation (team logos / monograms,
+ * tabular scores, live quarter/inning/clock status pill, league & play detail) alongside
+ * clean Timer, Call, Navigation, Screen Recording, Voice Recorder, and Generic layouts.
+ */
+internal class FloatingLivePillCardView(
+    context: Context,
+    private val onDismissRequested: (fromOutsideTouch: Boolean) -> Unit,
+    private val onOpenAppRequested: () -> Unit,
+    private val onActionClicked: (String, Int, LivePillAction) -> Unit,
+    private val onCycleActivity: (Boolean) -> Unit,
+    private val onUserInteraction: () -> Unit
+) : FrameLayout(context) {
+
+    private val cardContainer: LinearLayout
+    private val headerRow: LinearLayout
+    private val appIconView: CardRoundedBitmapView
+    private val appNameView: TextView
+    private val categoryBadgeView: TextView
+    private val stackSwitchChip: TextView
+    private val closeBtn: CardCloseButtonView
+
+    // Standard live activity body
+    private val bodyRow: LinearLayout
+    private val badgeContainer: FrameLayout
+    private val badgeAppIconView: CardRoundedBitmapView
+    private val badgeSmallIconView: CardTintedGlyphView
+    private val textCol: LinearLayout
+    private val primaryView: TextView
+    private val subTextView: TextView
+    private val detailTextView: TextView
+
+    // Dedicated One UI 9 Sports Scoreboard body
+    private val sportsContainer: LinearLayout
+    private val sportsRow: LinearLayout
+    private val team1LogoView: TeamLogoBadgeView
+    private val team1NameView: TextView
+    private val scoreLineRow: LinearLayout
+    private val team1ScoreView: TextView
+    private val scoreSepView: TextView
+    private val team2ScoreView: TextView
+    private val sportsStatusPill: TextView
+    private val team2LogoView: TeamLogoBadgeView
+    private val team2NameView: TextView
+    private val sportsDetailView: TextView
+
+    // Progress bar row
+    private val progressRow: LinearLayout
+    private val progressTrackView: CardProgressBarView
+    private val progressPctView: TextView
+
+    // Action rows (separated cleanly so weighted action pills and full-width open button never collide)
+    private val actionButtonsRow: LinearLayout
+    private val actionButtons: List<TextView>
+    private val openAppButton: TextView
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(12f)
+    private var swipeStartX = 0f
+    private var swipeStartY = 0f
+    private var currentPill: LiveNotificationPill? = null
+    private var lastBoundPill: LiveNotificationPill? = null
+    private var lastBoundMp: MediaPlayerConfig? = null
+    private var boundActions: List<LivePillAction> = emptyList()
+    private val actionBtnBgColors = IntArray(3) { 0 }
+    private var openAppBtnBgColor: Int = 0
+
+    init {
+        clipToPadding = false
+        clipChildren = false
+        setPadding(dp(4), dp(2), dp(4), dp(10))
+
+        cardContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            elevation = dp(16).toFloat()
+        }
+
+        // Header row: App icon + App name + Category/League badge + Stack switcher + Close button
+        headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        appIconView = CardRoundedBitmapView(context, cornerRadiusDp = 5f)
+        headerRow.addView(appIconView, LinearLayout.LayoutParams(dp(18), dp(18)))
+
+        appNameView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(Color.argb(235, 255, 255, 255))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(136)
+        }
+        headerRow.addView(
+            appNameView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(7) }
+        )
+
+        categoryBadgeView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Color.argb(185, 255, 255, 255))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        headerRow.addView(
+            categoryBadgeView,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+            }
+        )
+
+        stackSwitchChip = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            visibility = View.GONE
+            setOnClickListener {
+                onUserInteraction()
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onCycleActivity(true)
+            }
+        }
+        headerRow.addView(
+            stackSwitchChip,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) }
+        )
+
+        closeBtn = CardCloseButtonView(context).apply {
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onDismissRequested(false)
+            }
+        }
+        headerRow.addView(closeBtn, LinearLayout.LayoutParams(dp(28), dp(28)))
+
+        cardContainer.addView(
+            headerRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        // ------------------------------------------------------------------
+        // Standard live activity body row
+        // ------------------------------------------------------------------
+        bodyRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onOpenAppRequested()
+            }
+        }
+
+        badgeContainer = FrameLayout(context)
+        badgeAppIconView = CardRoundedBitmapView(context, cornerRadiusDp = 14f)
+        badgeSmallIconView = CardTintedGlyphView(context)
+        badgeContainer.addView(
+            badgeAppIconView,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        badgeContainer.addView(
+            badgeSmallIconView,
+            LayoutParams(dp(28), dp(28), Gravity.CENTER)
+        )
+        bodyRow.addView(badgeContainer, LinearLayout.LayoutParams(dp(50), dp(50)))
+
+        textCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        primaryView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            fontFeatureSettings = "tnum"
+        }
+        textCol.addView(primaryView)
+
+        subTextView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(Color.argb(188, 255, 255, 255))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        textCol.addView(
+            subTextView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
+        )
+
+        detailTextView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(Color.argb(150, 255, 255, 255))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
+        textCol.addView(
+            detailTextView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
+        )
+
+        bodyRow.addView(
+            textCol,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(13)
+            }
+        )
+
+        cardContainer.addView(
+            bodyRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        )
+
+        // ------------------------------------------------------------------
+        // Dedicated One UI 9 Now Bar Sports Scoreboard section
+        // ------------------------------------------------------------------
+        sportsContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onOpenAppRequested()
+            }
+        }
+
+        sportsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(6), dp(2), dp(4))
+        }
+
+        val team1Col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        team1LogoView = TeamLogoBadgeView(context)
+        team1Col.addView(team1LogoView, LinearLayout.LayoutParams(dp(44), dp(44)))
+        team1NameView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        team1Col.addView(
+            team1NameView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        )
+        sportsRow.addView(team1Col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val centerScoreCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(6), 0, dp(6), 0)
+        }
+        scoreLineRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        team1ScoreView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+        }
+        scoreSepView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            text = "–"
+            setPadding(dp(7), 0, dp(7), 0)
+            maxLines = 1
+        }
+        team2ScoreView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+            maxLines = 1
+        }
+        scoreLineRow.addView(team1ScoreView)
+        scoreLineRow.addView(scoreSepView)
+        scoreLineRow.addView(team2ScoreView)
+        centerScoreCol.addView(
+            scoreLineRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        sportsStatusPill = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            fontFeatureSettings = "tnum"
+        }
+        centerScoreCol.addView(
+            sportsStatusPill,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        )
+        sportsRow.addView(centerScoreCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f))
+
+        val team2Col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        team2LogoView = TeamLogoBadgeView(context)
+        team2Col.addView(team2LogoView, LinearLayout.LayoutParams(dp(44), dp(44)))
+        team2NameView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        team2Col.addView(
+            team2NameView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        )
+        sportsRow.addView(team2Col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        sportsContainer.addView(
+            sportsRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        sportsDetailView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
+        sportsContainer.addView(
+            sportsDetailView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        )
+
+        cardContainer.addView(
+            sportsContainer,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        )
+
+        // ------------------------------------------------------------------
+        // Optional progress bar row
+        // ------------------------------------------------------------------
+        progressRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        progressTrackView = CardProgressBarView(context)
+        progressRow.addView(progressTrackView, LinearLayout.LayoutParams(0, dp(6), 1f))
+        progressPctView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.MONOSPACE
+        }
+        progressRow.addView(
+            progressPctView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        )
+        cardContainer.addView(
+            progressRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(11) }
+        )
+
+        // ------------------------------------------------------------------
+        // Interactive notification action pills row (pre-allocated stable views)
+        // ------------------------------------------------------------------
+        actionButtonsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        actionButtons = List(3) { idx ->
+            TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                isClickable = true
+                visibility = View.GONE
+                setOnClickListener { view ->
+                    val act = boundActions.getOrNull(idx) ?: return@setOnClickListener
+                    val key = currentPill?.notificationKey.orEmpty()
+                    onUserInteraction()
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(60L).withEndAction {
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(90L).start()
+                    }.start()
+                    onActionClicked(key, idx, act)
+                }
+            }.also { btn ->
+                actionButtonsRow.addView(
+                    btn,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (idx > 0) marginStart = dp(8)
+                    }
+                )
+            }
+        }
+        cardContainer.addView(
+            actionButtonsRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(13) }
+        )
+
+        openAppButton = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            isClickable = true
+            visibility = View.GONE
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onOpenAppRequested()
+            }
+        }
+        cardContainer.addView(
+            openAppButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        )
+
+        addView(
+            cardContainer,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+    }
+
+    fun bindPill(pill: LiveNotificationPill, mp: MediaPlayerConfig) {
+        if (pill == lastBoundPill && mp == lastBoundMp) {
+            refreshChrono(pill)
+            return
+        }
+        lastBoundPill = pill
+        lastBoundMp = mp
+        currentPill = pill
+
+        val isLightTheme = mp.theme == "light_glass"
+        val alphaByte = (mp.opacity.coerceIn(70, 100) * 255 / 100).coerceIn(186, 255)
+        val cornerPx = dp(mp.cornerRadiusDp.coerceIn(14, 34)).toFloat()
+        val rawAccent = if (pill.bgColor != 0) pill.bgColor else Color.parseColor("#2563EB")
+        val accent = if (mp.theme == "custom_tint") {
+            safeParseColor(mp.customAccentColor, rawAccent)
+        } else {
+            rawAccent
+        }
+
+        val (startBg, endBg, strokeColor) = when (mp.theme) {
+            "light_glass" -> Triple(
+                withAlpha(Color.parseColor("#F6F9FD"), alphaByte),
+                withAlpha(Color.parseColor("#E8EEF7"), alphaByte),
+                Color.argb(34, 15, 23, 42)
+            )
+            "amoled_black" -> Triple(
+                withAlpha(Color.BLACK, alphaByte),
+                withAlpha(Color.parseColor("#07090D"), alphaByte),
+                Color.argb(46, 255, 255, 255)
+            )
+            "dark_glass" -> Triple(
+                withAlpha(Color.parseColor("#181D26"), alphaByte),
+                withAlpha(Color.parseColor("#10131A"), alphaByte),
+                Color.argb(40, 255, 255, 255)
+            )
+            "custom_tint" -> Triple(
+                blendColors(Color.parseColor("#141923"), accent, 0.34f, alphaByte),
+                blendColors(Color.parseColor("#0F1219"), accent, 0.16f, alphaByte),
+                Color.argb(48, 255, 255, 255)
+            )
+            else -> Triple(
+                blendColors(Color.parseColor("#141923"), accent, 0.28f, alphaByte),
+                blendColors(Color.parseColor("#0F1219"), accent, 0.12f, alphaByte),
+                Color.argb(44, 255, 255, 255)
+            )
+        }
+
+        cardContainer.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(startBg, endBg)
+        ).apply {
+            cornerRadius = cornerPx
+            setStroke(dp(1).coerceAtLeast(1), strokeColor)
+        }
+
+        val primaryFg = if (isLightTheme) Color.parseColor("#0F172A") else Color.WHITE
+        val secondaryFg = if (isLightTheme) Color.argb(180, 15, 23, 42) else Color.argb(195, 255, 255, 255)
+        val tertiaryFg = if (isLightTheme) Color.argb(145, 15, 23, 42) else Color.argb(150, 255, 255, 255)
+        val subtleBtnBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(34, 255, 255, 255)
+        val chipBg = if (isLightTheme) Color.argb(26, 15, 23, 42) else Color.argb(46, 255, 255, 255)
+
+        val appName = resolveAppDisplayName(pill.packageName)
+        val sports = pill.sportsScore
+        appIconView.setBitmap(pill.appIcon ?: pill.smallIcon, accent)
+        appNameView.text = if (pill.category == LivePillCategory.SPORTS && !sports?.leagueText.isNullOrBlank()) {
+            sports!!.leagueText
+        } else {
+            appName
+        }
+        appNameView.setTextColor(primaryFg)
+
+        val categoryLabel = when (pill.category) {
+            LivePillCategory.SCREEN_RECORDING -> "· Recording"
+            LivePillCategory.CALL -> "· On Call"
+            LivePillCategory.VOICE_RECORDER -> "· Voice Recorder"
+            LivePillCategory.NAVIGATION -> "· Navigating"
+            LivePillCategory.SPORTS -> when {
+                sports?.isFinal == true -> "· Final"
+                sports?.isLive == false -> "· Upcoming"
+                else -> "· Live Score"
+            }
+            LivePillCategory.MEDIA -> if (pill.isPlayingMedia) "· Playing" else "· Media"
+            LivePillCategory.TIMER -> when {
+                pill.chronometerBaseMs > 0L && pill.chronometerCountDown -> "· Countdown"
+                pill.chronometerBaseMs > 0L -> "· Stopwatch"
+                else -> "· Paused"
+            }
+            LivePillCategory.GENERIC -> "· Live"
+        }
+        categoryBadgeView.text = categoryLabel
+        val badgeAccent = if (pill.category == LivePillCategory.SPORTS && sports?.isLive == true && !sports.isFinal) {
+            if (isLightTheme) Color.parseColor("#DC2626") else Color.parseColor("#FCA5A5")
+        } else if (isLightTheme) {
+            blendColors(accent, Color.parseColor("#0F172A"), 0.28f, 235)
+        } else {
+            blendColors(accent, Color.WHITE, 0.55f, 232)
+        }
+        categoryBadgeView.setTextColor(badgeAccent)
+
+        if (pill.stackCount > 1) {
+            stackSwitchChip.visibility = View.VISIBLE
+            stackSwitchChip.setTextColor(primaryFg)
+            stackSwitchChip.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(99).toFloat()
+                setColor(chipBg)
+            }
+            stackSwitchChip.text = String.format(
+                Locale.US,
+                "%d/%d ▸",
+                pill.stackIndex + 1,
+                pill.stackCount
+            )
+        } else {
+            stackSwitchChip.visibility = View.GONE
+        }
+        closeBtn.setColors(bgColor = subtleBtnBg, fgColor = primaryFg)
+
+        // Render Sports Scoreboard vs Standard Live Activity body
+        if (pill.category == LivePillCategory.SPORTS && sports != null) {
+            bodyRow.visibility = View.GONE
+            sportsContainer.visibility = View.VISIBLE
+            bindSportsScoreboard(
+                sports = sports,
+                isLightTheme = isLightTheme,
+                primaryFg = primaryFg,
+                secondaryFg = secondaryFg,
+                tertiaryFg = tertiaryFg,
+                accent = accent
+            )
+        } else {
+            sportsContainer.visibility = View.GONE
+            bodyRow.visibility = View.VISIBLE
+
+            val preferAppIconBadge = pill.appIcon != null &&
+                !pill.appIcon.isRecycled &&
+                (pill.category == LivePillCategory.MEDIA ||
+                    pill.category == LivePillCategory.SPORTS ||
+                    pill.category == LivePillCategory.NAVIGATION ||
+                    pill.smallIcon === pill.appIcon)
+            if (preferAppIconBadge) {
+                badgeContainer.background = null
+                badgeAppIconView.visibility = View.VISIBLE
+                badgeSmallIconView.visibility = View.GONE
+                badgeAppIconView.setBitmap(pill.appIcon, accent)
+            } else {
+                badgeAppIconView.visibility = View.GONE
+                badgeSmallIconView.visibility = View.VISIBLE
+                val badgeBg = blendColors(accent, Color.WHITE, 0.08f, 238)
+                val glyphFg = if (isLightColor(badgeBg)) Color.parseColor("#0F172A") else Color.WHITE
+                badgeContainer.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(14).toFloat()
+                    setColor(badgeBg)
+                }
+                badgeSmallIconView.setGlyph(pill.smallIcon, glyphFg)
+            }
+
+            val isChronoHero = pill.chronometerBaseMs > 0L ||
+                (pill.category == LivePillCategory.TIMER && pill.text.contains(':'))
+            val heroSizeSp = when {
+                isChronoHero -> 24f
+                pill.category == LivePillCategory.SPORTS -> 19f
+                else -> 16.5f
+            }
+            primaryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, heroSizeSp)
+            primaryView.setTextColor(primaryFg)
+            refreshChrono(pill)
+
+            val resolvedSub = pill.subText.trim().takeIf { it.isNotBlank() && it != primaryView.text.toString() }
+                ?: if (pill.actions.isEmpty()) "Tap to open $appName" else appName
+            subTextView.text = resolvedSub
+            subTextView.setTextColor(secondaryFg)
+
+            val detail = pill.detailText.trim()
+            if (detail.isNotBlank() && detail != primaryView.text.toString() && detail != resolvedSub) {
+                detailTextView.visibility = View.VISIBLE
+                detailTextView.text = detail
+                detailTextView.setTextColor(tertiaryFg)
+            } else {
+                detailTextView.visibility = View.GONE
+            }
+        }
+
+        // Progress bar
+        if (pill.progressMax > 0 || pill.progressIndeterminate) {
+            progressRow.visibility = View.VISIBLE
+            val fraction = if (pill.progressIndeterminate) {
+                -1f
+            } else {
+                (pill.progress.coerceAtLeast(0).toFloat() / pill.progressMax.toFloat()).coerceIn(0f, 1f)
+            }
+            val trackBg = if (isLightTheme) Color.argb(30, 15, 23, 42) else Color.argb(46, 255, 255, 255)
+            progressTrackView.setProgress(fraction, accent, trackBg)
+            if (pill.progressIndeterminate) {
+                progressPctView.visibility = View.GONE
+            } else {
+                progressPctView.visibility = View.VISIBLE
+                progressPctView.setTextColor(secondaryFg)
+                progressPctView.text = "${(fraction * 100f).toInt()}%"
+            }
+        } else {
+            progressRow.visibility = View.GONE
+        }
+
+        // Action pills vs Open button (separated cleanly)
+        val actionAccent = if (pill.category == LivePillCategory.SPORTS && isDarkNeutralColor(accent)) {
+            Color.parseColor("#3B82F6")
+        } else {
+            accent
+        }
+        val accentBtnFg = if (isLightColor(actionAccent)) Color.parseColor("#0F172A") else Color.WHITE
+        val visibleActions = pill.actions.take(3)
+        boundActions = visibleActions
+        if (visibleActions.isNotEmpty()) {
+            openAppButton.visibility = View.GONE
+            actionButtonsRow.visibility = View.VISIBLE
+            for (idx in 0 until 3) {
+                val btn = actionButtons[idx]
+                val action = visibleActions.getOrNull(idx)
+                if (action == null) {
+                    btn.visibility = View.GONE
+                    continue
+                }
+                val lower = action.title.lowercase()
+                val isDestructive = lower.contains("stop") ||
+                    lower.contains("end") ||
+                    lower.contains("cancel") ||
+                    lower.contains("exit") ||
+                    lower.contains("hang")
+                val isPrimary = idx == 0 || isDestructive
+                val btnBg = when {
+                    isDestructive -> Color.parseColor("#DC2626")
+                    isPrimary -> actionAccent
+                    else -> subtleBtnBg
+                }
+                val btnFg = when {
+                    isDestructive -> Color.WHITE
+                    isPrimary -> accentBtnFg
+                    else -> primaryFg
+                }
+                if (btn.visibility != View.VISIBLE) {
+                    btn.visibility = View.VISIBLE
+                }
+                if (btn.text?.toString() != action.title) {
+                    btn.text = action.title
+                }
+                btn.setTextColor(btnFg)
+                if (actionBtnBgColors[idx] != btnBg || btn.background == null) {
+                    actionBtnBgColors[idx] = btnBg
+                    btn.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(99).toFloat()
+                        setColor(btnBg)
+                    }
+                }
+            }
+        } else {
+            actionButtonsRow.visibility = View.GONE
+            for (btn in actionButtons) {
+                if (btn.visibility != View.GONE) {
+                    btn.visibility = View.GONE
+                }
+            }
+            if (openAppButton.visibility != View.VISIBLE) {
+                openAppButton.visibility = View.VISIBLE
+            }
+            val openLabel = if (pill.category == LivePillCategory.SPORTS) {
+                "Open Match · $appName"
+            } else {
+                "Open $appName"
+            }
+            if (openAppButton.text?.toString() != openLabel) {
+                openAppButton.text = openLabel
+            }
+            openAppButton.setTextColor(accentBtnFg)
+            if (openAppBtnBgColor != actionAccent || openAppButton.background == null) {
+                openAppBtnBgColor = actionAccent
+                openAppButton.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(99).toFloat()
+                    setColor(actionAccent)
+                }
+            }
+        }
+    }
+
+    private fun bindSportsScoreboard(
+        sports: LiveSportsScore,
+        isLightTheme: Boolean,
+        primaryFg: Int,
+        secondaryFg: Int,
+        tertiaryFg: Int,
+        accent: Int
+    ) {
+        val discBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(36, 255, 255, 255)
+        val team1Tint = stableTeamColor(sports.team1Abbrev, fallback = Color.parseColor("#3B82F6"))
+        val team2Tint = stableTeamColor(sports.team2Abbrev, fallback = Color.parseColor("#EF4444"))
+
+        team1LogoView.setTeam(
+            logo = sports.team1Logo,
+            abbrev = sports.team1Abbrev,
+            discBg = discBg,
+            monogramBg = team1Tint
+        )
+        team2LogoView.setTeam(
+            logo = sports.team2Logo,
+            abbrev = sports.team2Abbrev,
+            discBg = discBg,
+            monogramBg = team2Tint
+        )
+
+        team1NameView.text = sports.team1Name.ifBlank { sports.team1Abbrev }
+        team2NameView.text = sports.team2Name.ifBlank { sports.team2Abbrev }
+        team1NameView.setTextColor(primaryFg)
+        team2NameView.setTextColor(primaryFg)
+
+        if (sports.hasScores) {
+            team1ScoreView.visibility = View.VISIBLE
+            team2ScoreView.visibility = View.VISIBLE
+            team1ScoreView.text = sports.team1Score
+            team2ScoreView.text = sports.team2Score
+            scoreSepView.text = "–"
+            scoreSepView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            scoreSepView.setTextColor(tertiaryFg)
+
+            val n1 = sports.team1Score.toIntOrNull()
+            val n2 = sports.team2Score.toIntOrNull()
+            val dimFg = if (isLightTheme) Color.argb(145, 15, 23, 42) else Color.argb(175, 255, 255, 255)
+            when {
+                n1 != null && n2 != null && n1 > n2 -> {
+                    team1ScoreView.setTextColor(primaryFg)
+                    team2ScoreView.setTextColor(dimFg)
+                }
+                n1 != null && n2 != null && n2 > n1 -> {
+                    team1ScoreView.setTextColor(dimFg)
+                    team2ScoreView.setTextColor(primaryFg)
+                }
+                else -> {
+                    team1ScoreView.setTextColor(primaryFg)
+                    team2ScoreView.setTextColor(primaryFg)
+                }
+            }
+        } else {
+            team1ScoreView.visibility = View.GONE
+            team2ScoreView.visibility = View.GONE
+            scoreSepView.text = "VS"
+            scoreSepView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            scoreSepView.setTextColor(secondaryFg)
+        }
+
+        val statusLabel = when {
+            sports.statusText.isNotBlank() && sports.isLive && !sports.isFinal ->
+                if (sports.statusText.equals("LIVE", ignoreCase = true)) "● LIVE" else "● ${sports.statusText}"
+            sports.statusText.isNotBlank() -> sports.statusText
+            sports.isFinal -> "FINAL"
+            sports.isLive -> "● LIVE"
+            else -> "UPCOMING"
+        }
+        sportsStatusPill.text = statusLabel
+        val statusPillBg: Int
+        val statusPillFg: Int
+        when {
+            sports.isLive && !sports.isFinal -> {
+                statusPillBg = if (isLightTheme) Color.argb(30, 220, 38, 38) else Color.argb(54, 239, 68, 68)
+                statusPillFg = if (isLightTheme) Color.parseColor("#B91C1C") else Color.parseColor("#FECACA")
+            }
+            sports.isFinal -> {
+                statusPillBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(38, 255, 255, 255)
+                statusPillFg = secondaryFg
+            }
+            else -> {
+                statusPillBg = if (isLightTheme) Color.argb(26, 37, 99, 235) else Color.argb(44, Color.red(accent), Color.green(accent), Color.blue(accent))
+                statusPillFg = primaryFg
+            }
+        }
+        sportsStatusPill.setTextColor(statusPillFg)
+        sportsStatusPill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(99).toFloat()
+            setColor(statusPillBg)
+        }
+
+        val detail = sports.detailText.trim()
+        if (detail.isNotBlank()) {
+            sportsDetailView.visibility = View.VISIBLE
+            sportsDetailView.text = detail
+            sportsDetailView.setTextColor(secondaryFg)
+        } else {
+            sportsDetailView.visibility = View.GONE
+        }
+    }
+
+    fun refreshChrono(pill: LiveNotificationPill) {
+        currentPill = pill
+        if (pill.category == LivePillCategory.SPORTS && pill.sportsScore != null) return
+        primaryView.text = if (pill.chronometerBaseMs > 0L) {
+            formatChrono(pill)
+        } else {
+            pill.cardTitle.trim().ifBlank {
+                pill.text.trim().ifBlank { resolveAppDisplayName(pill.packageName) }
+            }
+        }
+    }
+
+    fun playEnterAnimation(fromDynamicIsland: Boolean = false) {
+        cardContainer.animate().cancel()
+        if (fromDynamicIsland) {
+            cardContainer.alpha = 0f
+            cardContainer.translationY = -dp(10).toFloat()
+            cardContainer.scaleX = 0.28f
+            cardContainer.scaleY = 0.20f
+            post {
+                cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
+                cardContainer.pivotY = 0f
+                cardContainer.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(320L)
+                    .setInterpolator(PathInterpolator(0.20f, 1.12f, 0.34f, 1.0f))
+                    .start()
+            }
+            return
+        }
+        cardContainer.alpha = 0f
+        cardContainer.translationY = -dp(16).toFloat()
+        cardContainer.scaleX = 0.96f
+        cardContainer.scaleY = 0.96f
+        cardContainer.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator(1.8f))
+            .start()
+    }
+
+    fun playExitAnimation(fromDynamicIsland: Boolean = false, onDone: () -> Unit) {
+        cardContainer.animate().cancel()
+        if (fromDynamicIsland) {
+            cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
+            cardContainer.pivotY = 0f
+            cardContainer.animate()
+                .alpha(0f)
+                .translationY(-dp(12).toFloat())
+                .scaleX(0.26f)
+                .scaleY(0.18f)
+                .setDuration(210L)
+                .setInterpolator(PathInterpolator(0.42f, 0.0f, 0.84f, 0.24f))
+                .withEndAction { onDone() }
+                .start()
+            return
+        }
+        cardContainer.animate()
+            .alpha(0f)
+            .translationY(-dp(14).toFloat())
+            .scaleX(0.97f)
+            .scaleY(0.97f)
+            .setDuration(145L)
+            .setInterpolator(DecelerateInterpolator(1.4f))
+            .withEndAction { onDone() }
+            .start()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            onDismissRequested(true)
+            return true
+        }
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            onUserInteraction()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeStartX = ev.rawX
+                swipeStartY = ev.rawY
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.rawX - swipeStartX
+                val dy = ev.rawY - swipeStartY
+                if (dy < -touchSlop * 2.2f && abs(dy) > abs(dx) * 1.4f) {
+                    onDismissRequested(false)
+                    return true
+                }
+                if ((currentPill?.stackCount ?: 1) > 1 &&
+                    abs(dx) > touchSlop * 2.4f &&
+                    abs(dx) > abs(dy) * 1.5f
+                ) {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onCycleActivity(dx < 0f)
+                    swipeStartX = ev.rawX
+                    swipeStartY = ev.rawY
+                    return true
+                }
+            }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            onDismissRequested(true)
+            return true
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun resolveAppDisplayName(pkg: String): String {
+        if (pkg.isBlank()) return "Live Activity"
+        return try {
+            val ai = context.packageManager.getApplicationInfo(pkg, 0)
+            context.packageManager.getApplicationLabel(ai)?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        } catch (_: Throwable) {
+            pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    private fun formatChrono(pill: LiveNotificationPill): String {
+        val nowMs = System.currentTimeMillis()
+        val deltaMs = if (pill.chronometerCountDown) {
+            (pill.chronometerBaseMs - nowMs).coerceAtLeast(0L)
+        } else {
+            (nowMs - pill.chronometerBaseMs).coerceAtLeast(0L)
+        }
+        val totalSec = if (pill.chronometerCountDown) {
+            (deltaMs + 999L) / 1000L
+        } else {
+            deltaMs / 1000L
+        }
+        val hrs = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hrs > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
+        } else {
+            String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun safeParseColor(hex: String?, fallback: Int): Int {
+        val raw = hex?.trim().orEmpty()
+        if (raw.isBlank()) return fallback
+        return try {
+            Color.parseColor(raw)
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    private fun blendColors(base: Int, overlay: Int, ratio: Float, alpha: Int = 255): Int {
+        val r = ratio.coerceIn(0f, 1f)
+        val inv = 1f - r
+        val red = (Color.red(base) * inv + Color.red(overlay) * r).toInt().coerceIn(0, 255)
+        val green = (Color.green(base) * inv + Color.green(overlay) * r).toInt().coerceIn(0, 255)
+        val blue = (Color.blue(base) * inv + Color.blue(overlay) * r).toInt().coerceIn(0, 255)
+        return Color.argb(alpha.coerceIn(0, 255), red, green, blue)
+    }
+
+    private fun isLightColor(color: Int): Boolean {
+        val lum = 0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)
+        return lum > 175f
+    }
+
+    private fun isDarkNeutralColor(color: Int): Boolean {
+        val r = Color.red(color)
+        val g = Color.green(color)
+        val b = Color.blue(color)
+        val chroma = maxOf(r, g, b) - minOf(r, g, b)
+        val lum = 0.299f * r + 0.587f * g + 0.114f * b
+        return chroma < 32 && lum < 72f
+    }
+
+    private fun stableTeamColor(abbrev: String, fallback: Int): Int {
+        val clean = abbrev.trim().uppercase()
+        if (clean.isBlank()) return fallback
+        val palette = intArrayOf(
+            Color.parseColor("#2563EB"),
+            Color.parseColor("#DC2626"),
+            Color.parseColor("#059669"),
+            Color.parseColor("#D97706"),
+            Color.parseColor("#7C3AED"),
+            Color.parseColor("#0891B2"),
+            Color.parseColor("#DB2777"),
+            Color.parseColor("#4F46E5")
+        )
+        var hash = 0
+        for (ch in clean) {
+            hash = hash * 31 + ch.code
+        }
+        return palette[abs(hash) % palette.size]
+    }
+
+    private class TeamLogoBadgeView(context: Context) : View(context) {
+        private var logoBmp: Bitmap? = null
+        private var abbrevText: String = ""
+        private var discBgColor: Int = Color.argb(38, 255, 255, 255)
+        private var monogramBgColor: Int = Color.parseColor("#2563EB")
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.argb(46, 255, 255, 255)
+        }
+        private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        private val dstRect = RectF()
+
+        fun setTeam(logo: Bitmap?, abbrev: String, discBg: Int, monogramBg: Int) {
+            logoBmp = logo?.takeUnless { it.isRecycled }
+            abbrevText = abbrev.take(4).uppercase()
+            discBgColor = discBg
+            monogramBgColor = monogramBg
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val cx = w / 2f
+            val cy = h / 2f
+            val r = minOf(w, h) / 2f
+            val bmp = logoBmp
+            if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                bgPaint.color = discBgColor
+                canvas.drawCircle(cx, cy, r - 1f, bgPaint)
+                rimPaint.strokeWidth = (resources.displayMetrics.density * 0.9f).coerceAtLeast(1f)
+                canvas.drawCircle(cx, cy, r - rimPaint.strokeWidth, rimPaint)
+                val pad = r * 0.24f
+                val maxBox = (r - pad) * 2f
+                val scale = minOf(maxBox / bmp.width.toFloat(), maxBox / bmp.height.toFloat())
+                val dstW = bmp.width * scale
+                val dstH = bmp.height * scale
+                dstRect.set(cx - dstW / 2f, cy - dstH / 2f, cx + dstW / 2f, cy + dstH / 2f)
+                canvas.drawBitmap(bmp, null, dstRect, bmpPaint)
+            } else {
+                bgPaint.color = monogramBgColor
+                canvas.drawCircle(cx, cy, r - 1f, bgPaint)
+                rimPaint.strokeWidth = (resources.displayMetrics.density * 0.9f).coerceAtLeast(1f)
+                canvas.drawCircle(cx, cy, r - rimPaint.strokeWidth, rimPaint)
+                textPaint.textSize = when {
+                    abbrevText.length >= 4 -> r * 0.56f
+                    abbrevText.length == 3 -> r * 0.66f
+                    else -> r * 0.78f
+                }
+                val fm = textPaint.fontMetrics
+                val baseline = cy - (fm.ascent + fm.descent) / 2f
+                canvas.drawText(abbrevText.ifBlank { "?" }, cx, baseline, textPaint)
+            }
+        }
+    }
+
+    private class CardRoundedBitmapView(
+        context: Context,
+        private val cornerRadiusDp: Float
+    ) : View(context) {
+        private var bitmap: Bitmap? = null
+        private var accentColor: Int = Color.parseColor("#3B82F6")
+        private val clipPath = Path()
+        private val rectF = RectF()
+        private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        fun setBitmap(bmp: Bitmap?, accent: Int) {
+            bitmap = if (bmp != null && !bmp.isRecycled) bmp else null
+            accentColor = accent
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val radius = cornerRadiusDp * resources.displayMetrics.density
+            rectF.set(0f, 0f, w, h)
+            clipPath.reset()
+            clipPath.addRoundRect(rectF, radius, radius, Path.Direction.CW)
+            val save = canvas.save()
+            canvas.clipPath(clipPath)
+            val bmp = bitmap
+            if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                val scale = maxOf(w / bmp.width.toFloat(), h / bmp.height.toFloat())
+                val dstW = bmp.width * scale
+                val dstH = bmp.height * scale
+                val left = (w - dstW) / 2f
+                val top = (h - dstH) / 2f
+                canvas.drawBitmap(bmp, null, RectF(left, top, left + dstW, top + dstH), bmpPaint)
+            } else {
+                bgPaint.color = accentColor
+                canvas.drawRect(rectF, bgPaint)
+            }
+            canvas.restoreToCount(save)
+        }
+    }
+
+    private class CardTintedGlyphView(context: Context) : View(context) {
+        private var glyph: Bitmap? = null
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val dst = RectF()
+
+        fun setGlyph(bmp: Bitmap?, tintColor: Int) {
+            glyph = bmp
+            paint.colorFilter = PorterDuffColorFilter(tintColor, PorterDuff.Mode.SRC_IN)
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val b = glyph ?: return
+            if (b.isRecycled) return
+            dst.set(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.drawBitmap(b, null, dst, paint)
+        }
+    }
+
+    private class CardCloseButtonView(context: Context) : View(context) {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        init {
+            isClickable = true
+        }
+
+        fun setColors(bgColor: Int, fgColor: Int) {
+            bgPaint.color = bgColor
+            strokePaint.color = fgColor
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val cx = w / 2f
+            val cy = h / 2f
+            val r = minOf(w, h) / 2f
+            canvas.drawCircle(cx, cy, r, bgPaint)
+            val arm = r * 0.36f
+            strokePaint.strokeWidth = (resources.displayMetrics.density * 1.75f).coerceAtLeast(2f)
+            canvas.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, strokePaint)
+            canvas.drawLine(cx + arm, cy - arm, cx - arm, cy + arm, strokePaint)
+        }
+    }
+
+    private class CardProgressBarView(context: Context) : View(context) {
+        private var progressFraction: Float = 0f
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val rect = RectF()
+
+        fun setProgress(fraction: Float, fillColor: Int, trackColor: Int) {
+            progressFraction = fraction
+            fillPaint.color = fillColor
+            trackPaint.color = trackColor
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val r = h / 2f
+            rect.set(0f, 0f, w, h)
+            canvas.drawRoundRect(rect, r, r, trackPaint)
+            if (progressFraction < 0f) {
+                val segW = w * 0.36f
+                val left = (w - segW) * 0.5f
+                rect.set(left, 0f, left + segW, h)
+                canvas.drawRoundRect(rect, r, r, fillPaint)
+            } else if (progressFraction > 0.005f) {
+                val fillW = (w * progressFraction.coerceIn(0f, 1f)).coerceAtLeast(h)
+                rect.set(0f, 0f, fillW, h)
+                canvas.drawRoundRect(rect, r, r, fillPaint)
+            }
+        }
+    }
+}

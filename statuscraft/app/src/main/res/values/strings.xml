@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">StatusCraft Studio</string>
+    <string name="qs_accessibility_service_label">StatusCraft Quick Settings Overlay</string>
+    <string name="qs_accessibility_service_desc">Carries your applied StatusCraft status bar icons above the One UI 9 Quick Settings and Notification panels.</string>
+    <string name="qs_tile_label">StatusCraft</string>
+</resources>

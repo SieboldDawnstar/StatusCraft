@@ -1,0 +1,11 @@
+#!/bin/sh
+# Minimal Gradle wrapper launcher (falls back to system gradle if wrapper jar is not generated yet)
+APP_HOME=$(cd "$(dirname "$0")" && pwd)
+if [ -f "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" ]; then
+  exec java -Xmx1536m -jar "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" "$@"
+elif command -v gradle >/dev/null 2>&1; then
+  exec gradle "$@"
+else
+  echo "Neither gradle-wrapper.jar nor system gradle found. Open statuscraft/ in Android Code Studio / Android Studio or run via GitHub Actions."
+  exit 1
+fi

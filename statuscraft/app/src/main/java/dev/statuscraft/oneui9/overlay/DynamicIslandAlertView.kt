@@ -1,0 +1,1083 @@
+package dev.statuscraft.oneui9.overlay
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.transition.ChangeBounds
+import android.transition.Fade
+import android.transition.TransitionManager
+import android.transition.TransitionSet
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import dev.statuscraft.oneui9.model.DynamicIslandConfig
+import kotlin.math.abs
+
+/**
+ * Clean-room One UI Dynamic Island heads-up alert view anchored to the center camera cutout.
+ *
+ * Springs organically out from the punch-hole camera dot when a high-priority notification
+ * arrives, supports tap-to-open, swipe-up-to-collapse, swipe-left/right-to-dismiss,
+ * pull-down/long-press expansion, real notification action pills, and One UI inline
+ * Quick Reply (via dynamic focus handoff + Android RemoteInput), then collapses back
+ * invisibly into the camera hole when idle.
+ */
+internal class DynamicIslandAlertView(
+    context: Context,
+    private val onCollapseRequested: () -> Unit,
+    private val onSwipeDismissRequested: (IslandAlertEvent) -> Unit,
+    private val onOpenAlertRequested: (IslandAlertEvent) -> Unit,
+    private val onActionClicked: (IslandAlertEvent, IslandAlertAction) -> Unit,
+    private val onQuickReplySent: (IslandAlertEvent, String) -> Unit,
+    private val onFocusModeChanged: (Boolean) -> Unit,
+    private val onExpandedByUser: () -> Unit
+) : FrameLayout(context) {
+
+    private val islandCapsule: LinearLayout
+    private val innerContent: LinearLayout
+
+    // Compact / Header + Body row
+    private val topRow: LinearLayout
+    private val avatarHost: FrameLayout
+    private val mainIconView: IslandAvatarView
+    private val subAppBadgeView: IslandAvatarView
+    private val textColumn: LinearLayout
+    private val metaRow: LinearLayout
+    private val appNameView: TextView
+    private val statusChipView: TextView
+    private val titleView: TextView
+    private val bodyView: TextView
+    private val expandChevronView: TextView
+
+    // Real notification action pills row + inline Quick Reply bar
+    private val actionsRow: LinearLayout
+    private val replyTriggerBtn: TextView
+    private val actionButtons: List<TextView>
+    private val replyBarContainer: LinearLayout
+    private val replyCancelBtn: TextView
+    private val replyEditText: EditText
+    private val replySendBtn: TextView
+
+    // Subtle One UI drag handle at bottom of expanded card
+    private val dragHandle: View
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(12f)
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var isDragging = false
+    private var dragAxis = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
+    private var expandedByUser = false
+    private var replyModeActive = false
+    private var currentAlert: IslandAlertEvent? = null
+    private var currentConfig: DynamicIslandConfig = DynamicIslandConfig()
+    private var currentRedacted: Boolean = false
+    private var boundActions: List<IslandAlertAction> = emptyList()
+    private val islandSpringOut = PathInterpolator(0.20f, 1.18f, 0.34f, 1.0f)
+    private val islandCollapseIn = PathInterpolator(0.42f, 0.0f, 0.84f, 0.24f)
+    private val islandMorphCurve = PathInterpolator(0.22f, 1.08f, 0.36f, 1.0f)
+
+    init {
+        clipToPadding = false
+        clipChildren = false
+        setPadding(dp(6), dp(2), dp(6), dp(12))
+
+        islandCapsule = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            elevation = dp(18).toFloat()
+            clipToOutline = true
+        }
+
+        innerContent = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        // ------------------------------------------------------------------
+        // Top row: Rounded avatar/app badge + text column + expand chevron
+        // ------------------------------------------------------------------
+        topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        avatarHost = FrameLayout(context)
+        mainIconView = IslandAvatarView(context, isCircle = true)
+        avatarHost.addView(
+            mainIconView,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        subAppBadgeView = IslandAvatarView(context, isCircle = true).apply {
+            visibility = View.GONE
+        }
+        avatarHost.addView(
+            subAppBadgeView,
+            LayoutParams(dp(16), dp(16), Gravity.BOTTOM or Gravity.END)
+        )
+        topRow.addView(avatarHost, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+        textColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        metaRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        appNameView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Color.argb(185, 226, 232, 240))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        metaRow.addView(
+            appNameView,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        statusChipView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(dp(7), dp(1), dp(7), dp(2))
+            visibility = View.GONE
+        }
+        metaRow.addView(
+            statusChipView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+        )
+
+        textColumn.addView(
+            metaRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        titleView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        textColumn.addView(
+            titleView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(1) }
+        )
+
+        bodyView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.argb(215, 226, 232, 240))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        textColumn.addView(
+            bodyView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(1) }
+        )
+
+        topRow.addView(
+            textColumn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(11)
+            }
+        )
+
+        expandChevronView = TextView(context).apply {
+            text = "⌄"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(Color.argb(165, 255, 255, 255))
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                if (expandedByUser) {
+                    collapseToCompactView()
+                } else {
+                    expandToDetailedView()
+                }
+            }
+        }
+        topRow.addView(
+            expandChevronView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        innerContent.addView(
+            topRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        // ------------------------------------------------------------------
+        // Action buttons row (Quick Reply + real notification actions)
+        // ------------------------------------------------------------------
+        actionsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+
+        replyTriggerBtn = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            visibility = View.GONE
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                openQuickReplyBar()
+            }
+        }
+        actionsRow.addView(
+            replyTriggerBtn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        val btns = mutableListOf<TextView>()
+        repeat(3) { idx ->
+            val btn = TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                visibility = View.GONE
+                setOnClickListener {
+                    val alert = currentAlert ?: return@setOnClickListener
+                    val action = boundActions.getOrNull(idx) ?: return@setOnClickListener
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    onActionClicked(alert, action)
+                }
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8)
+            }
+            actionsRow.addView(btn, lp)
+            btns.add(btn)
+        }
+        actionButtons = btns
+
+        innerContent.addView(
+            actionsRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+
+        // ------------------------------------------------------------------
+        // One UI Inline Quick Reply Bar (hidden until user taps Reply)
+        // ------------------------------------------------------------------
+        replyBarContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+
+        replyCancelBtn = TextView(context).apply {
+            text = "✕"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.argb(215, 255, 255, 255))
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(42, 255, 255, 255))
+            }
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                closeQuickReplyBar(restoreActions = true)
+            }
+        }
+        replyBarContainer.addView(replyCancelBtn, LinearLayout.LayoutParams(dp(34), dp(34)))
+
+        replyEditText = EditText(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.argb(140, 226, 232, 240))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpF(99f)
+                setColor(Color.argb(38, 255, 255, 255))
+                setStroke(dp(1), Color.argb(56, 255, 255, 255))
+            }
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                    submitQuickReply()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        replyBarContainer.addView(
+            replyEditText,
+            LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                marginStart = dp(7)
+                marginEnd = dp(7)
+            }
+        )
+
+        replySendBtn = TextView(context).apply {
+            text = "Send"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                submitQuickReply()
+            }
+        }
+        replyBarContainer.addView(
+            replySendBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(36)
+            )
+        )
+
+        innerContent.addView(
+            replyBarContainer,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+
+        // ------------------------------------------------------------------
+        // Subtle One UI drag indicator bar
+        // ------------------------------------------------------------------
+        dragHandle = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(99).toFloat()
+                setColor(Color.argb(65, 255, 255, 255))
+            }
+        }
+        innerContent.addView(
+            dragHandle,
+            LinearLayout.LayoutParams(dp(34), dp(3)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(8)
+            }
+        )
+
+        islandCapsule.addView(
+            innerContent,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        addView(
+            islandCapsule,
+            LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            )
+        )
+
+        // Support long-press on body to expand full message preview
+        topRow.setOnLongClickListener {
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            expandToDetailedView()
+            true
+        }
+        topRow.setOnClickListener {
+            val alert = currentAlert ?: return@setOnClickListener
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            onOpenAlertRequested(alert)
+        }
+    }
+
+    fun bindAlert(
+        alert: IslandAlertEvent,
+        cfg: DynamicIslandConfig,
+        redactSensitiveContent: Boolean,
+        resetExpansion: Boolean = true
+    ) {
+        currentAlert = alert
+        currentConfig = cfg
+        currentRedacted = redactSensitiveContent
+        if (resetExpansion) {
+            expandedByUser = false
+            closeQuickReplyBar(restoreActions = false)
+        }
+
+        applyVisualStyle(alert, cfg)
+        applyContent(alert, cfg, redactSensitiveContent)
+    }
+
+    fun currentAlertKey(): String? = currentAlert?.key
+
+    fun isIncomingCallActive(): Boolean = currentAlert?.isIncomingCall == true
+
+    fun isReplyModeActive(): Boolean = replyModeActive
+
+    fun releaseFocusIfNeeded() {
+        closeQuickReplyBar(restoreActions = false)
+    }
+
+    private fun beginIslandMorphTransition(durationMs: Long = 260L) {
+        if (!isAttachedToWindow) return
+        try {
+            val set = TransitionSet().apply {
+                ordering = TransitionSet.ORDERING_TOGETHER
+                addTransition(ChangeBounds().apply {
+                    duration = durationMs
+                    interpolator = islandMorphCurve
+                })
+                addTransition(Fade(Fade.IN).apply {
+                    startDelay = 40L
+                    duration = (durationMs * 0.72f).toLong()
+                    interpolator = DecelerateInterpolator()
+                })
+                addTransition(Fade(Fade.OUT).apply {
+                    duration = 110L
+                    interpolator = DecelerateInterpolator()
+                })
+            }
+            TransitionManager.beginDelayedTransition(islandCapsule, set)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun openQuickReplyBar() {
+        val alert = currentAlert ?: return
+        val qr = alert.quickReply ?: return
+        beginIslandMorphTransition(250L)
+        if (!expandedByUser) {
+            expandedByUser = true
+            applyVisualStyle(alert, currentConfig)
+            applyContent(alert, currentConfig, currentRedacted)
+        }
+        replyModeActive = true
+        actionsRow.visibility = View.GONE
+        replyBarContainer.visibility = View.VISIBLE
+        replyEditText.hint = qr.placeholder.ifBlank { "Type a reply…" }
+        replyEditText.setText("")
+        val accent = normalizeAccentColor(alert.accentColor)
+        replySendBtn.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpF(99f)
+            setColor(accent)
+        }
+        onExpandedByUser()
+        onFocusModeChanged(true)
+        replyEditText.post {
+            replyEditText.requestFocus()
+            try {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(replyEditText, InputMethodManager.SHOW_IMPLICIT)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun closeQuickReplyBar(restoreActions: Boolean) {
+        val wasActive = replyModeActive
+        replyModeActive = false
+        try {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(replyEditText.windowToken, 0)
+        } catch (_: Throwable) {
+        }
+        replyEditText.clearFocus()
+        if (wasActive && restoreActions) {
+            beginIslandMorphTransition(210L)
+        }
+        replyBarContainer.visibility = View.GONE
+        if (wasActive) {
+            onFocusModeChanged(false)
+        }
+        if (restoreActions) {
+            val alert = currentAlert
+            if (alert != null) {
+                applyContent(alert, currentConfig, currentRedacted)
+            }
+        }
+    }
+
+    private fun submitQuickReply() {
+        val alert = currentAlert ?: return
+        val text = replyEditText.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        closeQuickReplyBar(restoreActions = false)
+        onQuickReplySent(alert, text)
+    }
+
+    private fun expandToDetailedView() {
+        val alert = currentAlert ?: return
+        if (!expandedByUser) {
+            beginIslandMorphTransition(270L)
+            expandedByUser = true
+            applyVisualStyle(alert, currentConfig)
+            applyContent(alert, currentConfig, currentRedacted)
+            expandChevronView.animate().rotation(180f).setDuration(220L).start()
+            onExpandedByUser()
+        }
+    }
+
+    private fun collapseToCompactView() {
+        val alert = currentAlert ?: return
+        if (expandedByUser && !alert.isIncomingCall) {
+            if (replyModeActive) {
+                closeQuickReplyBar(restoreActions = false)
+            }
+            beginIslandMorphTransition(220L)
+            expandedByUser = false
+            applyVisualStyle(alert, currentConfig)
+            applyContent(alert, currentConfig, currentRedacted)
+            expandChevronView.animate().rotation(0f).setDuration(190L).start()
+        }
+    }
+
+    private fun applyVisualStyle(alert: IslandAlertEvent, cfg: DynamicIslandConfig) {
+        val isCompact = cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
+        val cornerDp = if (isCompact) 28f else 26f
+        val accent = normalizeAccentColor(alert.accentColor)
+
+        val bg = when (cfg.visualStyle) {
+            "oneui_frosted" -> GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpF(cornerDp)
+                setColor(Color.argb(242, 20, 24, 34))
+                setStroke(dp(1), Color.argb(46, 255, 255, 255))
+            }
+            "app_tinted" -> {
+                val tintTop = blendColors(Color.rgb(10, 12, 18), accent, 0.24f)
+                val tintBot = Color.rgb(6, 8, 12)
+                GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(
+                        Color.argb(248, Color.red(tintTop), Color.green(tintTop), Color.blue(tintTop)),
+                        Color.argb(250, Color.red(tintBot), Color.green(tintBot), Color.blue(tintBot))
+                    )
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dpF(cornerDp)
+                    setStroke(dp(1), Color.argb(72, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                }
+            }
+            else -> GradientDrawable().apply {
+                // "oled_seamless": melts seamlessly into the hardware punch-hole camera cutout
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpF(cornerDp)
+                setColor(Color.BLACK)
+                setStroke(dp(1), Color.argb(38, 255, 255, 255))
+            }
+        }
+        islandCapsule.background = bg
+
+        if (isCompact) {
+            islandCapsule.setPadding(dp(12), dp(9), dp(12), dp(9))
+        } else {
+            islandCapsule.setPadding(dp(15), dp(12), dp(15), dp(10))
+        }
+    }
+
+    private fun applyContent(
+        alert: IslandAlertEvent,
+        cfg: DynamicIslandConfig,
+        redactSensitiveContent: Boolean
+    ) {
+        val isCompact = cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
+        val accent = normalizeAccentColor(alert.accentColor)
+
+        // Avatar / App icon
+        val avatarSize = if (isCompact) dp(32) else dp(42)
+        (avatarHost.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            if (lp.width != avatarSize || lp.height != avatarSize) {
+                lp.width = avatarSize
+                lp.height = avatarSize
+                avatarHost.layoutParams = lp
+            }
+        }
+
+        val primaryBmp = if (!redactSensitiveContent && alert.senderAvatar != null && !alert.senderAvatar.isRecycled) {
+            alert.senderAvatar
+        } else if (alert.appIcon != null && !alert.appIcon.isRecycled) {
+            alert.appIcon
+        } else {
+            alert.smallIcon
+        }
+        mainIconView.setAvatar(
+            bitmap = primaryBmp,
+            fallbackInitial = alert.appName.firstOrNull()?.uppercaseChar()?.toString() ?: "!",
+            fallbackBgColor = accent
+        )
+
+        val showMiniAppBadge = !redactSensitiveContent &&
+            alert.senderAvatar != null && !alert.senderAvatar.isRecycled &&
+            alert.appIcon != null && !alert.appIcon.isRecycled && !isCompact
+        if (showMiniAppBadge) {
+            subAppBadgeView.setAvatar(alert.appIcon, "", accent)
+            subAppBadgeView.visibility = View.VISIBLE
+        } else {
+            subAppBadgeView.visibility = View.GONE
+        }
+
+        // Header meta row (hidden in compact brief to keep single-row capsule crisp)
+        metaRow.visibility = if (isCompact) View.GONE else View.VISIBLE
+        val metaText = buildString {
+            append(alert.appName)
+            if (alert.subText.isNotBlank() && !redactSensitiveContent) {
+                append(" · ")
+                append(alert.subText)
+            } else if (alert.isTestDemo) {
+                append(" · Preview")
+            }
+        }
+        appNameView.text = metaText
+
+        if (alert.isIncomingCall) {
+            statusChipView.text = "Incoming call"
+            statusChipView.visibility = View.VISIBLE
+            statusChipView.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpF(99f)
+                setColor(Color.argb(215, 34, 197, 94))
+            }
+        } else {
+            statusChipView.visibility = View.GONE
+        }
+
+        // Title & Body
+        if (redactSensitiveContent) {
+            titleView.text = alert.appName
+            bodyView.text = if (alert.isIncomingCall) "Incoming call" else "New notification"
+            bodyView.maxLines = 1
+            bodyView.visibility = View.VISIBLE
+        } else {
+            titleView.text = alert.title.ifBlank { alert.appName }
+            val cleanBody = alert.body.trim()
+            if (cleanBody.isNotEmpty()) {
+                bodyView.text = cleanBody
+                bodyView.maxLines = when {
+                    expandedByUser -> 6
+                    isCompact -> 1
+                    else -> 2
+                }
+                bodyView.visibility = View.VISIBLE
+            } else {
+                bodyView.visibility = View.GONE
+            }
+        }
+
+        // Expand / Collapse chevron visible when compact, when body is long, or when expanded by user
+        val canToggleExpand = !redactSensitiveContent && !alert.isIncomingCall &&
+            (isCompact || expandedByUser || alert.body.length > 72 || ((alert.actions.isNotEmpty() || alert.quickReply != null) && isCompact))
+        expandChevronView.visibility = if (canToggleExpand) View.VISIBLE else View.GONE
+        expandChevronView.rotation = if (expandedByUser) 180f else 0f
+
+        // Real notification action buttons + Inline Quick Reply button
+        val canShowReplyPill = !redactSensitiveContent &&
+            !alert.isIncomingCall &&
+            !isCompact &&
+            cfg.enableInlineQuickReply &&
+            alert.quickReply != null
+        val maxOtherActions = if (canShowReplyPill) 2 else 3
+        val showOtherActions = !redactSensitiveContent &&
+            (alert.isIncomingCall || (!isCompact && cfg.showActionButtons)) &&
+            alert.actions.isNotEmpty()
+        boundActions = if (showOtherActions) alert.actions.take(maxOtherActions) else emptyList()
+
+        if (!replyModeActive && (canShowReplyPill || boundActions.isNotEmpty())) {
+            actionsRow.visibility = View.VISIBLE
+            if (canShowReplyPill) {
+                replyTriggerBtn.text = alert.quickReply?.label?.ifBlank { "Reply" } ?: "Reply"
+                replyTriggerBtn.visibility = View.VISIBLE
+                replyTriggerBtn.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dpF(99f)
+                    setColor(Color.argb(215, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                }
+            } else {
+                replyTriggerBtn.visibility = View.GONE
+            }
+            actionButtons.forEachIndexed { idx, btn ->
+                val act = boundActions.getOrNull(idx)
+                if (act != null) {
+                    btn.text = act.title
+                    btn.visibility = View.VISIBLE
+                    (btn.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                        val needMargin = canShowReplyPill || idx > 0
+                        val targetMargin = if (needMargin) dp(8) else 0
+                        if (lp.marginStart != targetMargin) {
+                            lp.marginStart = targetMargin
+                            btn.layoutParams = lp
+                        }
+                    }
+                    val pillColor = when {
+                        act.isPositive -> Color.argb(225, 34, 197, 94)
+                        act.isDestructive -> Color.argb(225, 239, 68, 68)
+                        else -> Color.argb(
+                            62,
+                            Color.red(accent),
+                            Color.green(accent),
+                            Color.blue(accent)
+                        )
+                    }
+                    val strokeColor = when {
+                        act.isPositive || act.isDestructive -> Color.TRANSPARENT
+                        else -> Color.argb(
+                            92,
+                            Color.red(accent),
+                            Color.green(accent),
+                            Color.blue(accent)
+                        )
+                    }
+                    btn.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dpF(99f)
+                        setColor(pillColor)
+                        if (strokeColor != Color.TRANSPARENT) {
+                            setStroke(dp(1), strokeColor)
+                        }
+                    }
+                } else {
+                    btn.visibility = View.GONE
+                }
+            }
+        } else {
+            actionsRow.visibility = View.GONE
+        }
+
+        dragHandle.visibility = if (isCompact) View.GONE else View.VISIBLE
+    }
+
+    fun playEnterAnimation() {
+        islandCapsule.animate().cancel()
+        innerContent.animate().cancel()
+        islandCapsule.translationX = 0f
+        islandCapsule.translationY = -dp(5).toFloat()
+        islandCapsule.scaleX = 0.14f
+        islandCapsule.scaleY = 0.18f
+        islandCapsule.alpha = 0f
+        innerContent.alpha = 0f
+        innerContent.translationY = dp(6).toFloat()
+
+        post {
+            islandCapsule.pivotX = (islandCapsule.width / 2f).coerceAtLeast(1f)
+            islandCapsule.pivotY = dp(8).toFloat()
+            islandCapsule.animate()
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(340L)
+                .setInterpolator(islandSpringOut)
+                .start()
+            innerContent.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(75L)
+                .setDuration(200L)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
+        }
+    }
+
+    fun playUpdatePulseAnimation() {
+        islandCapsule.animate().cancel()
+        islandCapsule.pivotX = (islandCapsule.width / 2f).coerceAtLeast(1f)
+        islandCapsule.pivotY = dp(8).toFloat()
+        islandCapsule.animate()
+            .scaleX(1.035f)
+            .scaleY(1.045f)
+            .setDuration(110L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                islandCapsule.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(190L)
+                    .setInterpolator(islandMorphCurve)
+                    .start()
+            }
+            .start()
+    }
+
+    fun playCollapseAnimation(onFinished: () -> Unit) {
+        islandCapsule.animate().cancel()
+        innerContent.animate().cancel()
+        islandCapsule.pivotX = (islandCapsule.width / 2f).coerceAtLeast(1f)
+        islandCapsule.pivotY = dp(8).toFloat()
+        innerContent.animate()
+            .alpha(0f)
+            .translationY(-dp(5).toFloat())
+            .setDuration(105L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        islandCapsule.animate()
+            .translationY(-dp(7).toFloat())
+            .scaleX(0.12f)
+            .scaleY(0.16f)
+            .alpha(0f)
+            .setDuration(235L)
+            .setInterpolator(islandCollapseIn)
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    islandCapsule.animate().setListener(null)
+                    onFinished()
+                }
+            })
+            .start()
+    }
+
+    fun playSwipeOutAnimation(directionSign: Float, onFinished: () -> Unit) {
+        islandCapsule.animate().cancel()
+        val targetX = directionSign * (width.coerceAtLeast(dp(260)) * 0.85f)
+        islandCapsule.animate()
+            .translationX(targetX)
+            .scaleX(0.88f)
+            .scaleY(0.88f)
+            .alpha(0f)
+            .setDuration(185L)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    islandCapsule.animate().setListener(null)
+                    onFinished()
+                }
+            })
+            .start()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            if (replyModeActive) {
+                closeQuickReplyBar(restoreActions = true)
+            }
+            if (!isIncomingCallActive()) {
+                onCollapseRequested()
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (replyModeActive) return false
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = ev.rawX
+                downRawY = ev.rawY
+                isDragging = false
+                dragAxis = 0
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.rawX - downRawX
+                val dy = ev.rawY - downRawY
+                if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                    isDragging = true
+                    dragAxis = if (abs(dx) >= abs(dy)) 1 else 2
+                    return true
+                }
+            }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = event.rawX
+                downRawY = event.rawY
+                isDragging = false
+                dragAxis = 0
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (!isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                    isDragging = true
+                    dragAxis = if (abs(dx) >= abs(dy)) 1 else 2
+                }
+                if (isDragging) {
+                    if (dragAxis == 1) {
+                        islandCapsule.translationX = dx
+                        val fade = (1f - (abs(dx) / dp(180).toFloat())).coerceIn(0.32f, 1f)
+                        islandCapsule.alpha = fade
+                    } else if (dragAxis == 2) {
+                        val clampedY = if (dy < 0f) dy.coerceAtLeast(-dp(64).toFloat()) else (dy * 0.35f).coerceAtMost(dp(28).toFloat())
+                        islandCapsule.translationY = clampedY
+                    }
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (isDragging) {
+                    isDragging = false
+                    if (dragAxis == 1 && abs(dx) >= dp(54)) {
+                        val alert = currentAlert
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (alert != null) {
+                            val dir = if (dx >= 0f) 1f else -1f
+                            playSwipeOutAnimation(dir) {
+                                onSwipeDismissRequested(alert)
+                            }
+                        } else {
+                            onCollapseRequested()
+                        }
+                        return true
+                    }
+                    if (dragAxis == 2 && dy <= -dp(24)) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onCollapseRequested()
+                        return true
+                    }
+                    if (dragAxis == 2 && dy >= dp(24)) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        expandToDetailedView()
+                    }
+                    // Snap smoothly back to rest
+                    islandCapsule.animate()
+                        .translationX(0f)
+                        .translationY(0f)
+                        .alpha(1f)
+                        .setDuration(180L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                    return true
+                }
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun normalizeAccentColor(raw: Int): Int {
+        if (raw == 0 || raw == Color.TRANSPARENT) return Color.parseColor("#38BDF8")
+        val hsv = FloatArray(3)
+        Color.colorToHSV(raw, hsv)
+        if (hsv[2] < 0.55f) hsv[2] = 0.72f
+        if (hsv[1] < 0.25f) hsv[1] = 0.45f
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun blendColors(base: Int, overlay: Int, ratio: Float): Int {
+        val inv = 1f - ratio
+        val r = (Color.red(base) * inv + Color.red(overlay) * ratio).toInt().coerceIn(0, 255)
+        val g = (Color.green(base) * inv + Color.green(overlay) * ratio).toInt().coerceIn(0, 255)
+        val b = (Color.blue(base) * inv + Color.blue(overlay) * ratio).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+
+    private fun dpF(value: Float): Float =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value,
+            resources.displayMetrics
+        )
+
+    private class IslandAvatarView(
+        context: Context,
+        private val isCircle: Boolean
+    ) : View(context) {
+        private var bitmap: Bitmap? = null
+        private var fallbackInitial: String = "!"
+        private var fallbackBgColor: Int = Color.parseColor("#38BDF8")
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        private val clipPath = Path()
+        private val dstRect = RectF()
+
+        fun setAvatar(bitmap: Bitmap?, fallbackInitial: String, fallbackBgColor: Int) {
+            this.bitmap = bitmap
+            this.fallbackInitial = fallbackInitial
+            this.fallbackBgColor = fallbackBgColor
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            dstRect.set(0f, 0f, w, h)
+            clipPath.reset()
+            val radius = if (isCircle) minOf(w, h) / 2f else minOf(w, h) * 0.28f
+            clipPath.addRoundRect(dstRect, radius, radius, Path.Direction.CW)
+
+            val bmp = bitmap
+            val save = canvas.save()
+            canvas.clipPath(clipPath)
+            if (bmp != null && !bmp.isRecycled) {
+                canvas.drawBitmap(bmp, null, dstRect, paint)
+            } else {
+                paint.color = fallbackBgColor
+                canvas.drawRect(dstRect, paint)
+                textPaint.textSize = minOf(w, h) * 0.48f
+                val fm = textPaint.fontMetrics
+                val baseline = (h - fm.ascent - fm.descent) / 2f
+                canvas.drawText(fallbackInitial, w / 2f, baseline, textPaint)
+            }
+            canvas.restoreToCount(save)
+        }
+    }
+}
