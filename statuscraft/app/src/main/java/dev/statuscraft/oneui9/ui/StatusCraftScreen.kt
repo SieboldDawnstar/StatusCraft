@@ -9745,10 +9745,11 @@ private fun CustomizerTab(
                 Text("Compact Live Island Style", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 VisualPreviewGrid(
                     items = listOf(
+                        "oneui95_now_island" to "One UI 9.5 Island",
                         "oneui_capsule" to "One UI Capsule",
                         "oled_dot_wrap" to "OLED Cutout Wrap"
                     ),
-                    columns = 2
+                    columns = 3
                 ) { (liveStyleId, liveStyleLabel), itemModifier ->
                     VisualStylePreviewCard(
                         label = liveStyleLabel,
@@ -9759,45 +9760,99 @@ private fun CustomizerTab(
                         modifier = itemModifier,
                         previewHeightDp = 36
                     ) {
+                        val isOneUi95 = liveStyleId == "oneui95_now_island"
                         val isOledWrap = liveStyleId == "oled_dot_wrap"
                         Row(
                             modifier = Modifier
                                 .height(20.dp)
                                 .clip(RoundedCornerShape(99.dp))
-                                .background(if (isOledWrap) Color(0xFF000000) else Color(0xFF1A202E))
+                                .background(if (isOneUi95 || isOledWrap) Color(0xFF000000) else Color(0xFF1A202E))
                                 .border(
-                                    width = if (isOledWrap) 0.8.dp else 1.dp,
-                                    color = if (isOledWrap) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.28f),
+                                    width = if (isOneUi95 || isOledWrap) 0.85.dp else 1.dp,
+                                    color = when {
+                                        isOneUi95 -> Color.White.copy(alpha = 0.24f)
+                                        isOledWrap -> Color.White.copy(alpha = 0.16f)
+                                        else -> Color.White.copy(alpha = 0.28f)
+                                    },
                                     shape = RoundedCornerShape(99.dp)
                                 )
-                                .padding(horizontal = 7.dp),
+                                .padding(horizontal = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isOneUi95) 4.dp else 6.dp)
                         ) {
+                            if (isOneUi95) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(RoundedCornerShape(2.5.dp))
+                                            .background(Color(0xFF1DB954))
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(1.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.5.dp)
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(Color(0xFF4ADE80))
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.5.dp)
+                                                .height(7.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(Color(0xFF4ADE80))
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.5.dp)
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(Color(0xFF4ADE80))
+                                        )
+                                    }
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF1DB954))
+                                )
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF1DB954))
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
+                                    .size(7.dp)
                                     .clip(CircleShape)
                                     .background(Color.Black)
-                                    .border(0.7.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                             )
                             Box(
                                 modifier = Modifier
-                                    .width(20.dp)
-                                    .height(4.dp)
+                                    .width(if (isOneUi95) 16.dp else 18.dp)
+                                    .height(3.5.dp)
                                     .clip(RoundedCornerShape(99.dp))
-                                    .background(Color.White.copy(alpha = 0.86f))
+                                    .background(Color.White.copy(alpha = if (isOneUi95) 0.94f else 0.86f))
                             )
                         }
                     }
                 }
 
+                if (di.compactLiveStyle == "oneui95_now_island") {
+                    Text(
+                        "Pitch-black cutout pill with album art + live waveform on the left and track title or timer on the right. Swipe the pill horizontally to elastic-swap activities, or swipe down on any expanded card to flip through stacked live activities.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                val isOneUi95Style = di.compactLiveStyle == "oneui95_now_island"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -9806,13 +9861,18 @@ private fun CustomizerTab(
                     Column(Modifier.weight(1f)) {
                         Text("Dual-Activity Split Bubble", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "Show a detached circular secondary bubble beside the Island when 2+ live activities are running (tap bubble to swap)",
+                            if (isOneUi95Style) {
+                                "Unified single pill is active in One UI 9.5 Island mode — swipe the compact pill or swipe down on expanded cards to switch activities"
+                            } else {
+                                "Show a detached circular secondary bubble beside the Island when 2+ live activities are running (tap bubble to swap)"
+                            },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = di.showSplitBubble,
+                        checked = di.showSplitBubble && !isOneUi95Style,
+                        enabled = !isOneUi95Style,
                         onCheckedChange = {
                             onUpdateConfig(config.copy(dynamicIsland = di.copy(showSplitBubble = it)))
                         }

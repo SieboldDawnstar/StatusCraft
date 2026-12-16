@@ -88,6 +88,8 @@ internal class FloatingLivePillCardView(
     private val progressPctView: TextView
 
     // Action rows (separated cleanly so weighted action pills and full-width open button never collide)
+    private val actionTopDivider: View
+    private val actionVerticalDividers: List<View>
     private val actionButtonsRow: LinearLayout
     private val actionButtons: List<TextView>
     private val openAppButton: TextView
@@ -98,9 +100,10 @@ internal class FloatingLivePillCardView(
     private var currentPill: LiveNotificationPill? = null
     private var lastBoundPill: LiveNotificationPill? = null
     private var lastBoundMp: MediaPlayerConfig? = null
+    private var lastBoundOneUi95: Boolean = false
     private var boundActions: List<LivePillAction> = emptyList()
-    private val actionBtnBgColors = IntArray(3) { 0 }
-    private var openAppBtnBgColor: Int = 0
+    private val actionBtnBgColors = IntArray(3) { Int.MIN_VALUE }
+    private var openAppBtnBgColor: Int = Int.MIN_VALUE
 
     init {
         clipToPadding = false
@@ -455,13 +458,36 @@ internal class FloatingLivePillCardView(
 
         // ------------------------------------------------------------------
         // Interactive notification action pills row (pre-allocated stable views)
+        // Supports both rounded action pills and One UI 9.5 hairline-divider footer
         // ------------------------------------------------------------------
+        actionTopDivider = View(context).apply {
+            visibility = View.GONE
+        }
+        cardContainer.addView(
+            actionTopDivider,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(1).coerceAtLeast(1)
+            ).apply { topMargin = dp(12) }
+        )
+
         actionButtonsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
         }
+        val vDivs = ArrayList<View>(2)
         actionButtons = List(3) { idx ->
+            if (idx > 0) {
+                val div = View(context).apply { visibility = View.GONE }
+                vDivs.add(div)
+                actionButtonsRow.addView(
+                    div,
+                    LinearLayout.LayoutParams(dp(1).coerceAtLeast(1), dp(18)).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                )
+            }
             TextView(context).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -490,6 +516,7 @@ internal class FloatingLivePillCardView(
                 )
             }
         }
+        actionVerticalDividers = vDivs
         cardContainer.addView(
             actionButtonsRow,
             LinearLayout.LayoutParams(
@@ -526,13 +553,18 @@ internal class FloatingLivePillCardView(
         )
     }
 
-    fun bindPill(pill: LiveNotificationPill, mp: MediaPlayerConfig) {
-        if (pill == lastBoundPill && mp == lastBoundMp) {
+    fun bindPill(
+        pill: LiveNotificationPill,
+        mp: MediaPlayerConfig,
+        oneUi95Style: Boolean = false
+    ) {
+        if (pill == lastBoundPill && mp == lastBoundMp && oneUi95Style == lastBoundOneUi95) {
             refreshChrono(pill)
             return
         }
         lastBoundPill = pill
         lastBoundMp = mp
+        lastBoundOneUi95 = oneUi95Style
         currentPill = pill
 
         val isLightTheme = mp.theme == "light_glass"
@@ -687,6 +719,7 @@ internal class FloatingLivePillCardView(
             val isChronoHero = pill.chronometerBaseMs > 0L ||
                 (pill.category == LivePillCategory.TIMER && pill.text.contains(':'))
             val heroSizeSp = when {
+                isChronoHero && oneUi95Style -> 26f
                 isChronoHero -> 24f
                 pill.category == LivePillCategory.SPORTS -> 19f
                 else -> 16.5f
@@ -731,7 +764,7 @@ internal class FloatingLivePillCardView(
             progressRow.visibility = View.GONE
         }
 
-        // Action pills vs Open button (separated cleanly)
+        // Action pills vs One UI 9.5 hairline-divider footer vs Open button
         val actionAccent = if (pill.category == LivePillCategory.SPORTS && isDarkNeutralColor(accent)) {
             Color.parseColor("#3B82F6")
         } else {
@@ -740,32 +773,41 @@ internal class FloatingLivePillCardView(
         val accentBtnFg = if (isLightColor(actionAccent)) Color.parseColor("#0F172A") else Color.WHITE
         val visibleActions = pill.actions.take(3)
         boundActions = visibleActions
+        val useHairlineFooter = oneUi95Style && pill.category != LivePillCategory.SPORTS
+        val hairlineColor = if (isLightTheme) Color.argb(30, 15, 23, 42) else Color.argb(36, 255, 255, 255)
         if (visibleActions.isNotEmpty()) {
             openAppButton.visibility = View.GONE
             actionButtonsRow.visibility = View.VISIBLE
+            actionTopDivider.visibility = if (useHairlineFooter) View.VISIBLE else View.GONE
+            if (useHairlineFooter) {
+                actionTopDivider.setBackgroundColor(hairlineColor)
+            }
+            val rowLp = actionButtonsRow.layoutParams as? LinearLayout.LayoutParams
+            val desiredTopMargin = if (useHairlineFooter) dp(4) else dp(13)
+            if (rowLp != null && rowLp.topMargin != desiredTopMargin) {
+                rowLp.topMargin = desiredTopMargin
+                actionButtonsRow.layoutParams = rowLp
+            }
             for (idx in 0 until 3) {
                 val btn = actionButtons[idx]
                 val action = visibleActions.getOrNull(idx)
+                if (idx > 0) {
+                    val vDiv = actionVerticalDividers[idx - 1]
+                    val showDiv = useHairlineFooter && action != null
+                    vDiv.visibility = if (showDiv) View.VISIBLE else View.GONE
+                    if (showDiv) {
+                        vDiv.setBackgroundColor(hairlineColor)
+                    }
+                }
                 if (action == null) {
                     btn.visibility = View.GONE
                     continue
                 }
-                val lower = action.title.lowercase()
-                val isDestructive = lower.contains("stop") ||
-                    lower.contains("end") ||
-                    lower.contains("cancel") ||
-                    lower.contains("exit") ||
-                    lower.contains("hang")
-                val isPrimary = idx == 0 || isDestructive
-                val btnBg = when {
-                    isDestructive -> Color.parseColor("#DC2626")
-                    isPrimary -> actionAccent
-                    else -> subtleBtnBg
-                }
-                val btnFg = when {
-                    isDestructive -> Color.WHITE
-                    isPrimary -> accentBtnFg
-                    else -> primaryFg
+                val btnLp = btn.layoutParams as? LinearLayout.LayoutParams
+                val desiredStartMargin = if (useHairlineFooter || idx == 0) 0 else dp(8)
+                if (btnLp != null && btnLp.marginStart != desiredStartMargin) {
+                    btnLp.marginStart = desiredStartMargin
+                    btn.layoutParams = btnLp
                 }
                 if (btn.visibility != View.VISIBLE) {
                     btn.visibility = View.VISIBLE
@@ -773,17 +815,48 @@ internal class FloatingLivePillCardView(
                 if (btn.text?.toString() != action.title) {
                     btn.text = action.title
                 }
-                btn.setTextColor(btnFg)
-                if (actionBtnBgColors[idx] != btnBg || btn.background == null) {
-                    actionBtnBgColors[idx] = btnBg
-                    btn.background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dp(99).toFloat()
-                        setColor(btnBg)
+                if (useHairlineFooter) {
+                    btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    btn.setPadding(dp(10), dp(10), dp(10), dp(4))
+                    btn.setTextColor(primaryFg)
+                    if (actionBtnBgColors[idx] != Color.TRANSPARENT) {
+                        actionBtnBgColors[idx] = Color.TRANSPARENT
+                        btn.background = null
+                    }
+                } else {
+                    btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    btn.setPadding(dp(12), dp(9), dp(12), dp(9))
+                    val lower = action.title.lowercase()
+                    val isDestructive = lower.contains("stop") ||
+                        lower.contains("end") ||
+                        lower.contains("cancel") ||
+                        lower.contains("exit") ||
+                        lower.contains("hang")
+                    val isPrimary = idx == 0 || isDestructive
+                    val btnBg = when {
+                        isDestructive -> Color.parseColor("#DC2626")
+                        isPrimary -> actionAccent
+                        else -> subtleBtnBg
+                    }
+                    val btnFg = when {
+                        isDestructive -> Color.WHITE
+                        isPrimary -> accentBtnFg
+                        else -> primaryFg
+                    }
+                    btn.setTextColor(btnFg)
+                    if (actionBtnBgColors[idx] != btnBg || btn.background == null) {
+                        actionBtnBgColors[idx] = btnBg
+                        btn.background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(99).toFloat()
+                            setColor(btnBg)
+                        }
                     }
                 }
             }
         } else {
+            actionTopDivider.visibility = View.GONE
+            actionVerticalDividers.forEach { it.visibility = View.GONE }
             actionButtonsRow.visibility = View.GONE
             for (btn in actionButtons) {
                 if (btn.visibility != View.GONE) {
@@ -993,6 +1066,68 @@ internal class FloatingLivePillCardView(
             .start()
     }
 
+    /**
+     * One UI 9.5 stacked-card carousel entrance: rises smoothly from beneath the outgoing card.
+     */
+    fun playStackFlipEnterAnimation() {
+        cardContainer.animate().cancel()
+        cardContainer.alpha = 0f
+        cardContainer.translationY = dp(28).toFloat()
+        cardContainer.scaleX = 0.92f
+        cardContainer.scaleY = 0.92f
+        post {
+            cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
+            cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
+            cardContainer.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(250L)
+                .setInterpolator(PathInterpolator(0.20f, 1.08f, 0.34f, 1.0f))
+                .start()
+        }
+    }
+
+    /**
+     * One UI 9.5 stacked-card carousel exit: slides gently forward/downward out of view.
+     */
+    fun playStackFlipExitAnimation(onDone: () -> Unit) {
+        cardContainer.animate().cancel()
+        cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
+        cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
+        cardContainer.animate()
+            .alpha(0f)
+            .translationY(dp(24).toFloat())
+            .scaleX(0.93f)
+            .scaleY(0.93f)
+            .setDuration(145L)
+            .setInterpolator(DecelerateInterpolator(1.5f))
+            .withEndAction { onDone() }
+            .start()
+    }
+
+    /**
+     * In-place vertical stack-flip morph when cycling directly between two non-media live cards.
+     */
+    fun playInPlaceStackSwapAnimation() {
+        cardContainer.animate().cancel()
+        cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
+        cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
+        cardContainer.alpha = 0.72f
+        cardContainer.translationY = dp(18).toFloat()
+        cardContainer.scaleX = 0.94f
+        cardContainer.scaleY = 0.94f
+        cardContainer.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(220L)
+            .setInterpolator(PathInterpolator(0.20f, 1.08f, 0.34f, 1.0f))
+            .start()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             onDismissRequested(true)
@@ -1015,6 +1150,16 @@ internal class FloatingLivePillCardView(
                 val dy = ev.rawY - swipeStartY
                 if (dy < -touchSlop * 2.2f && abs(dy) > abs(dx) * 1.4f) {
                     onDismissRequested(false)
+                    return true
+                }
+                if ((currentPill?.stackCount ?: 1) > 1 &&
+                    dy > touchSlop * 2.2f &&
+                    abs(dy) > abs(dx) * 1.35f
+                ) {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onCycleActivity(true)
+                    swipeStartX = ev.rawX
+                    swipeStartY = ev.rawY
                     return true
                 }
                 if ((currentPill?.stackCount ?: 1) > 1 &&

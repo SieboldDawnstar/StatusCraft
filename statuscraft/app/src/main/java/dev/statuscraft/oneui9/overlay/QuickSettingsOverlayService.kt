@@ -315,6 +315,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
     private var liveCardParams: WindowManager.LayoutParams? = null
     private var liveCardDismissing: Boolean = false
     private var lastLiveCardOutsideDismissElapsedMs: Long = 0L
+    private var pendingStackFlipSwitch: Boolean = false
     private var islandAlertView: DynamicIslandAlertView? = null
     private var islandAlertParams: WindowManager.LayoutParams? = null
     private var islandAlertDismissing: Boolean = false
@@ -450,31 +451,66 @@ class QuickSettingsOverlayService : AccessibilityService() {
     private val mediaListener: () -> Unit = {
         mainHandler.post {
             val mp = OverlayRenderBus.snapshot.config.mediaPlayer
+            val oneUi95Style = OverlayRenderBus.snapshot.config.dynamicIsland.compactLiveStyle == "oneui95_now_island"
             val openMediaCard = mediaCardView
-            if (openMediaCard != null) {
-                val snap = StatusCraftNotificationListener.activeMediaSnapshot
-                if (snap == null) {
-                    if (!mediaCardShowingDemo) {
-                        dismissMediaCard(animated = true)
+            if (openMediaCard != null && !mediaCardDismissing) {
+                val useFlip = pendingStackFlipSwitch
+                if (useFlip) {
+                    pendingStackFlipSwitch = false
+                    val activePill = StatusCraftNotificationListener.activeLivePill
+                    if (activePill != null && !activePill.isMedia) {
+                        mediaCardDismissing = true
+                        openMediaCard.playStackFlipExitAnimation {
+                            detachMediaCardImmediate()
+                            showLiveActivityCard(activePill, mp, fromStackFlip = true)
+                        }
+                    } else {
+                        val snap = StatusCraftNotificationListener.activeMediaSnapshot
+                        if (snap != null) {
+                            mediaCardShowingDemo = false
+                            openMediaCard.bindSnapshot(snap, mp)
+                            syncMediaProgressTicker(snap, mp)
+                        }
                     }
                 } else {
-                    mediaCardShowingDemo = false
-                    openMediaCard.bindSnapshot(snap, mp)
-                    syncMediaProgressTicker(snap, mp)
+                    val snap = StatusCraftNotificationListener.activeMediaSnapshot
+                    if (snap == null) {
+                        if (!mediaCardShowingDemo) {
+                            dismissMediaCard(animated = true)
+                        }
+                    } else {
+                        mediaCardShowingDemo = false
+                        openMediaCard.bindSnapshot(snap, mp)
+                        syncMediaProgressTicker(snap, mp)
+                    }
                 }
             }
             val openLiveCard = liveCardView
-            if (openLiveCard != null) {
+            if (openLiveCard != null && !liveCardDismissing) {
+                val useFlip = pendingStackFlipSwitch
+                pendingStackFlipSwitch = false
                 val pill = StatusCraftNotificationListener.activeLivePill
                 if (pill == null) {
                     dismissLiveActivityCard(animated = true)
                 } else if (pill.isMedia && mp.enabled && StatusCraftNotificationListener.activeMediaSnapshot != null) {
                     val mediaSnap = StatusCraftNotificationListener.activeMediaSnapshot!!
-                    detachLiveActivityCardImmediate()
-                    mediaCardShowingDemo = false
-                    showMediaCard(mediaSnap, mp)
+                    if (useFlip) {
+                        liveCardDismissing = true
+                        openLiveCard.playStackFlipExitAnimation {
+                            detachLiveActivityCardImmediate()
+                            mediaCardShowingDemo = false
+                            showMediaCard(mediaSnap, mp, fromStackFlip = true)
+                        }
+                    } else {
+                        detachLiveActivityCardImmediate()
+                        mediaCardShowingDemo = false
+                        showMediaCard(mediaSnap, mp)
+                    }
                 } else {
-                    openLiveCard.bindPill(pill, mp)
+                    openLiveCard.bindPill(pill, mp, oneUi95Style = oneUi95Style)
+                    if (useFlip) {
+                        openLiveCard.playInPlaceStackSwapAnimation()
+                    }
                     syncLiveCardChronoTicker(pill)
                 }
             }
@@ -2688,12 +2724,17 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
     }
 
-    private fun showMediaCard(mediaSnap: ActiveMediaSnapshot, mp: MediaPlayerConfig) {
+    private fun showMediaCard(
+        mediaSnap: ActiveMediaSnapshot,
+        mp: MediaPlayerConfig,
+        fromStackFlip: Boolean = false
+    ) {
         detachDynamicIslandAlertImmediate()
         detachDynamicIslandLivePillImmediate()
         detachLiveActivityCardImmediate()
         detachMediaCardImmediate()
         mediaCardDismissing = false
+        pendingStackFlipSwitch = false
         lastMediaCardOutsideDismissElapsedMs = 0L
 
         val displayW = windowManager.currentWindowMetrics.bounds.width()
@@ -2713,6 +2754,13 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 dismissMediaCard(animated = false)
                 if (!isDemo) {
                     StatusCraftNotificationListener.openActiveMediaApp(this)
+                }
+            },
+            onCycleActivity = { next ->
+                if (!mediaCardShowingDemo && StatusCraftNotificationListener.activeLivePills.size > 1) {
+                    scheduleMediaAutoDismiss(OverlayRenderBus.snapshot.config.mediaPlayer)
+                    pendingStackFlipSwitch = true
+                    StatusCraftNotificationListener.cycleActiveLivePill(next = next)
                 }
             },
             onUserInteraction = {
@@ -2745,9 +2793,13 @@ class QuickSettingsOverlayService : AccessibilityService() {
             windowManager.addView(card, lp)
             mediaCardView = card
             mediaCardParams = lp
-            card.playEnterAnimation(
-                fromDynamicIsland = OverlayRenderBus.snapshot.config.usesDynamicIslandLiveActivities()
-            )
+            if (fromStackFlip) {
+                card.playStackFlipEnterAnimation()
+            } else {
+                card.playEnterAnimation(
+                    fromDynamicIsland = OverlayRenderBus.snapshot.config.usesDynamicIslandLiveActivities()
+                )
+            }
             syncMediaProgressTicker(mediaSnap, mp)
             scheduleMediaAutoDismiss(mp)
         } catch (_: Throwable) {
@@ -2826,17 +2878,23 @@ class QuickSettingsOverlayService : AccessibilityService() {
         showLiveActivityCard(pill, mp)
     }
 
-    private fun showLiveActivityCard(pill: LiveNotificationPill, mp: MediaPlayerConfig) {
+    private fun showLiveActivityCard(
+        pill: LiveNotificationPill,
+        mp: MediaPlayerConfig,
+        fromStackFlip: Boolean = false
+    ) {
         detachDynamicIslandAlertImmediate()
         detachDynamicIslandLivePillImmediate()
         detachMediaCardImmediate()
         detachLiveActivityCardImmediate()
         liveCardDismissing = false
+        pendingStackFlipSwitch = false
         lastLiveCardOutsideDismissElapsedMs = 0L
 
         val displayW = windowManager.currentWindowMetrics.bounds.width()
         val cardW = (displayW - dp(24)).coerceIn(dp(276), dp(396))
         val topMargin = resolveStatusBarHeightPx() + dp(8)
+        val oneUi95Style = OverlayRenderBus.snapshot.config.dynamicIsland.compactLiveStyle == "oneui95_now_island"
 
         val card = FloatingLivePillCardView(
             context = this,
@@ -2864,13 +2922,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
             },
             onCycleActivity = { next ->
                 scheduleLiveCardAutoDismiss(OverlayRenderBus.snapshot.config.mediaPlayer)
+                pendingStackFlipSwitch = true
                 StatusCraftNotificationListener.cycleActiveLivePill(next = next)
             },
             onUserInteraction = {
                 scheduleLiveCardAutoDismiss(OverlayRenderBus.snapshot.config.mediaPlayer)
             }
         )
-        card.bindPill(pill, mp)
+        card.bindPill(pill, mp, oneUi95Style = oneUi95Style)
 
         val lp = WindowManager.LayoutParams(
             cardW,
@@ -2896,9 +2955,13 @@ class QuickSettingsOverlayService : AccessibilityService() {
             windowManager.addView(card, lp)
             liveCardView = card
             liveCardParams = lp
-            card.playEnterAnimation(
-                fromDynamicIsland = OverlayRenderBus.snapshot.config.usesDynamicIslandLiveActivities()
-            )
+            if (fromStackFlip) {
+                card.playStackFlipEnterAnimation()
+            } else {
+                card.playEnterAnimation(
+                    fromDynamicIsland = OverlayRenderBus.snapshot.config.usesDynamicIslandLiveActivities()
+                )
+            }
             syncLiveCardChronoTicker(pill)
             scheduleLiveCardAutoDismiss(mp)
         } catch (_: Throwable) {
@@ -3260,7 +3323,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
             return
         }
 
-        val secondary = if (di.showSplitBubble && pills.size >= 2) {
+        val isOneUi95 = di.compactLiveStyle == "oneui95_now_island"
+        val secondary = if (!isOneUi95 && di.showSplitBubble && pills.size >= 2) {
             pills.firstOrNull { it.notificationKey != primary.notificationKey }
         } else {
             null
@@ -3547,6 +3611,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         context: Context,
         private val onDismissRequested: (Boolean) -> Unit,
         private val onOpenAppRequested: () -> Unit,
+        private val onCycleActivity: ((Boolean) -> Unit)? = null,
         private val onUserInteraction: () -> Unit
     ) : FrameLayout(context) {
         private val cardContainer: MediaCardContainerLayout
@@ -3582,6 +3647,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(12f)
         private var swipeStartX = 0f
         private var swipeStartY = 0f
+        private var touchStartedInSeekBar = false
+        private val seekBarLoc = IntArray(2)
         private var currentSnap: ActiveMediaSnapshot? = null
         private var currentMp: MediaPlayerConfig = MediaPlayerConfig()
         private var useSeek15Mode: Boolean = false
@@ -4358,6 +4425,41 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 .start()
         }
 
+        fun playStackFlipEnterAnimation() {
+            cardContainer.animate().cancel()
+            cardContainer.alpha = 0f
+            cardContainer.translationY = dp(28).toFloat()
+            cardContainer.scaleX = 0.92f
+            cardContainer.scaleY = 0.92f
+            post {
+                cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
+                cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
+                cardContainer.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(250L)
+                    .setInterpolator(PathInterpolator(0.20f, 1.08f, 0.34f, 1.0f))
+                    .start()
+            }
+        }
+
+        fun playStackFlipExitAnimation(onDone: () -> Unit) {
+            cardContainer.animate().cancel()
+            cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
+            cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
+            cardContainer.animate()
+                .alpha(0f)
+                .translationY(dp(24).toFloat())
+                .scaleX(0.93f)
+                .scaleY(0.93f)
+                .setDuration(145L)
+                .setInterpolator(DecelerateInterpolator(1.5f))
+                .withEndAction { onDone() }
+                .start()
+        }
+
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                 onDismissRequested(true)
@@ -4374,12 +4476,42 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 MotionEvent.ACTION_DOWN -> {
                     swipeStartX = ev.rawX
                     swipeStartY = ev.rawY
+                    touchStartedInSeekBar = if (seekBar.visibility == View.VISIBLE && seekBar.height > 0) {
+                        seekBar.getLocationOnScreen(seekBarLoc)
+                        val pad = dp(10).toFloat()
+                        ev.rawY >= seekBarLoc[1] - pad && ev.rawY <= seekBarLoc[1] + seekBar.height + pad
+                    } else {
+                        false
+                    }
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = kotlin.math.abs(ev.rawX - swipeStartX)
+                    val dx = ev.rawX - swipeStartX
+                    val absDx = kotlin.math.abs(dx)
                     val dy = ev.rawY - swipeStartY
-                    if (dy < -touchSlop * 2.2f && kotlin.math.abs(dy) > dx * 1.4f) {
+                    val absDy = kotlin.math.abs(dy)
+                    if (dy < -touchSlop * 2.2f && absDy > absDx * 1.4f) {
                         onDismissRequested(false)
+                        return true
+                    }
+                    val canCycleStack = onCycleActivity != null &&
+                        !mediaCardShowingDemo &&
+                        StatusCraftNotificationListener.activeLivePills.size > 1
+                    if (canCycleStack && dy > touchSlop * 2.2f && absDy > absDx * 1.35f) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onCycleActivity.invoke(true)
+                        swipeStartX = ev.rawX
+                        swipeStartY = ev.rawY
+                        return true
+                    }
+                    if (canCycleStack &&
+                        !touchStartedInSeekBar &&
+                        absDx > touchSlop * 2.4f &&
+                        absDx > absDy * 1.5f
+                    ) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onCycleActivity.invoke(dx < 0f)
+                        swipeStartX = ev.rawX
+                        swipeStartY = ev.rawY
                         return true
                     }
                 }

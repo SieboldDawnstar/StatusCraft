@@ -36,11 +36,13 @@ import kotlin.math.sin
  * dual-activity split bubble anchored directly across the hardware camera cutout.
  *
  * - Idle: Detached completely (zero pixels, zero touch interception, zero CPU).
- * - Primary capsule: Left circular artwork/icon wing + seamless black lens bridge +
- *   Right live ticker (equalizer bars for media, ticking MM:SS chronometer for timers/calls/
- *   recorder, live score for sports, or compact label).
- * - Secondary split bubble: Detached circular capsule beside the primary pill when 2+ live
- *   activities are active; tapping it swaps the secondary activity into the primary slot.
+ * - One UI 9.5 Island (`oneui95_now_island`): Pitch-black hairline-bordered capsule hugging the
+ *   punch-hole with left album art + compact animated waveform bars and right track title for
+ *   media, clean circular app icon + white tabular timer for chronometers, unified single-pill
+ *   presentation (no detached split bubble), and elastic contract-swap-expand morph around the
+ *   camera cutout when swiping horizontally between live activities.
+ * - Classic One UI Capsule / OLED Wrap: Left icon wing + lens bridge + right ticker/equalizer,
+ *   plus optional detached circular secondary split bubble when 2+ live activities are running.
  */
 internal class DynamicIslandLiveView(
     context: Context,
@@ -53,7 +55,9 @@ internal class DynamicIslandLiveView(
 
     private val rootRow: LinearLayout
     private val primaryCapsule: LinearLayout
+    private val leftWing: LinearLayout
     private val leftIconView: CompactIslandBadgeView
+    private val leftMediaEqualizerView: CompactEqualizerView
     private val lensSpacer: View
     private val rightSlot: FrameLayout
     private val rightTickerText: TextView
@@ -70,10 +74,12 @@ internal class DynamicIslandLiveView(
     private var lastConfig: DynamicIslandConfig = DynamicIslandConfig()
     private var eqPhase = 0f
     private var lastPrimaryKey: String? = null
+    private var lastSwipeDirection: Int = 1 // 1 = next (swipe left), -1 = prev (swipe right)
     private var splitBubbleShown = false
     private val islandSpringOut = PathInterpolator(0.20f, 1.22f, 0.36f, 1.0f)
     private val islandCollapseIn = PathInterpolator(0.42f, 0.0f, 0.85f, 0.25f)
-    private val islandMorphCurve = PathInterpolator(0.22f, 1.08f, 0.36f, 1.0f)
+    private val islandMorphOut = PathInterpolator(0.18f, 1.16f, 0.34f, 1.0f)
+    private val islandPinchIn = PathInterpolator(0.40f, 0.0f, 0.75f, 0.22f)
 
     init {
         layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -107,8 +113,32 @@ internal class DynamicIslandLiveView(
             }
         }
 
+        leftWing = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
         leftIconView = CompactIslandBadgeView(context)
-        primaryCapsule.addView(leftIconView, LinearLayout.LayoutParams(dp(20), dp(20)))
+        leftWing.addView(leftIconView, LinearLayout.LayoutParams(dp(20), dp(20)))
+
+        // Compact 4-bar waveform beside album art in One UI 9.5 Island mode
+        leftMediaEqualizerView = CompactEqualizerView(context, barCount = 4).apply {
+            visibility = View.GONE
+        }
+        leftWing.addView(
+            leftMediaEqualizerView,
+            LinearLayout.LayoutParams(dp(14), dp(12)).apply {
+                marginStart = dp(5)
+            }
+        )
+
+        primaryCapsule.addView(
+            leftWing,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         // Bridge spanning across the hardware punch-hole camera cutout
         lensSpacer = View(context)
@@ -131,7 +161,7 @@ internal class DynamicIslandLiveView(
             LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         )
 
-        mediaEqualizerView = CompactEqualizerView(context).apply {
+        mediaEqualizerView = CompactEqualizerView(context, barCount = 3).apply {
             visibility = View.GONE
         }
         rightSlot.addView(
@@ -155,7 +185,7 @@ internal class DynamicIslandLiveView(
             )
         )
 
-        // Detached secondary split bubble for dual live activities
+        // Detached secondary split bubble for dual live activities (used in classic styles)
         splitBubble = FrameLayout(context).apply {
             elevation = dp(10).toFloat()
             visibility = View.GONE
@@ -200,12 +230,27 @@ internal class DynamicIslandLiveView(
         cfg: DynamicIslandConfig,
         cutoutBridgeWidthPx: Int
     ) {
+        val isOneUi95 = cfg.compactLiveStyle == "oneui95_now_island"
         val previousKey = lastPrimaryKey
         val activitySwapped = previousKey != null && previousKey != primary.notificationKey && isAttachedToWindow
         lastPrimaryKey = primary.notificationKey
         primaryPill = primary
-        secondaryPill = if (cfg.showSplitBubble) secondary else null
+        // One UI 9.5 Island uses a single unified swipe-to-cycle pill (no detached second bubble)
+        secondaryPill = if (!isOneUi95 && cfg.showSplitBubble) secondary else null
         lastConfig = cfg
+
+        val desiredHeight = if (isOneUi95) dp(30) else dp(28)
+        (primaryCapsule.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            if (lp.height != desiredHeight) {
+                lp.height = desiredHeight
+                primaryCapsule.layoutParams = lp
+            }
+        }
+        val padStart = if (isOneUi95) dp(7) else dp(6)
+        val padEnd = if (isOneUi95) dp(11) else dp(10)
+        if (primaryCapsule.paddingLeft != padStart || primaryCapsule.paddingRight != padEnd) {
+            primaryCapsule.setPadding(padStart, dp(4), padEnd, dp(4))
+        }
 
         val bridgeW = cutoutBridgeWidthPx.coerceIn(dp(36), dp(64))
         (lensSpacer.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
@@ -218,25 +263,50 @@ internal class DynamicIslandLiveView(
         val accent = normalizeAccent(primary.bgColor)
         applyCapsuleSurface(primaryCapsule, accent, cfg)
 
-        // Left wing icon / album art
+        // Left wing icon / album art (+ compact waveform bars in One UI 9.5 Island mode)
         val primaryBmp = primary.appIcon ?: primary.smallIcon
         val showLiveDot = primary.category == LivePillCategory.CALL ||
             primary.category == LivePillCategory.VOICE_RECORDER ||
             primary.category == LivePillCategory.SCREEN_RECORDING
-        leftIconView.setBadge(
-            bitmap = primaryBmp,
-            ringColor = if (showLiveDot || primary.isMedia) accent else Color.TRANSPARENT,
-            fallbackInitial = primary.text.firstOrNull()?.uppercaseChar()?.toString() ?: "•",
-            fallbackBg = accent
-        )
-
-        // Right wing ticker / equalizer
-        val widthScale = cfg.widthScale.coerceIn(0.85f, 1.15f)
-        rightTickerText.maxWidth = (dp(96) * widthScale).toInt().coerceAtLeast(dp(76))
         val isPlayingMedia = primary.isMedia && primary.isPlayingMedia
         val isPausedMedia = primary.isMedia && !primary.isPlayingMedia
+        val showLeftEq = isOneUi95 && (isPlayingMedia || isPausedMedia)
+        leftIconView.setBadge(
+            bitmap = primaryBmp,
+            ringColor = if (!isOneUi95 && (showLiveDot || primary.isMedia)) accent else Color.TRANSPARENT,
+            fallbackInitial = primary.text.firstOrNull()?.uppercaseChar()?.toString() ?: "•",
+            fallbackBg = accent,
+            roundedSquare = isOneUi95 && primary.isMedia
+        )
+        if (showLeftEq) {
+            leftMediaEqualizerView.visibility = View.VISIBLE
+            leftMediaEqualizerView.setVisual(accent = accent, playing = isPlayingMedia, phase = eqPhase)
+        } else {
+            leftMediaEqualizerView.visibility = View.GONE
+        }
+
+        // Right wing ticker / track title / equalizer
+        val widthScale = cfg.widthScale.coerceIn(0.85f, 1.15f)
+        val targetMaxW = (dp(if (isOneUi95) 86 else 96) * widthScale).toInt().coerceAtLeast(dp(72))
+        rightTickerText.maxWidth = targetMaxW
+        rightTickerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isOneUi95) 11.8f else 11.5f)
         val sports = primary.sportsScore
         when {
+            (isPlayingMedia || isPausedMedia) && isOneUi95 -> {
+                // One UI 9.5 style: Album art + waveform on left, crisp white track title on right
+                mediaEqualizerView.visibility = View.GONE
+                rightTickerText.visibility = View.VISIBLE
+                val rawTitle = primary.cardTitle.trim()
+                    .ifBlank { primary.text.trim() }
+                    .replace('\n', ' ')
+                    .replace(Regex("\\s+"), " ")
+                    .ifBlank { if (isPlayingMedia) "Playing" else "Paused" }
+                rightTickerText.text = rawTitle
+                rightTickerText.setTextColor(Color.WHITE)
+                rightTickerText.ellipsize = TextUtils.TruncateAt.MARQUEE
+                rightTickerText.marqueeRepeatLimit = -1
+                rightTickerText.isSelected = true
+            }
             isPlayingMedia || isPausedMedia -> {
                 rightTickerText.visibility = View.GONE
                 mediaEqualizerView.visibility = View.VISIBLE
@@ -245,29 +315,34 @@ internal class DynamicIslandLiveView(
             sports != null -> {
                 mediaEqualizerView.visibility = View.GONE
                 rightTickerText.visibility = View.VISIBLE
+                rightTickerText.ellipsize = TextUtils.TruncateAt.END
+                rightTickerText.isSelected = false
                 val scoreStr = "${sports.team1Score}-${sports.team2Score}"
                 rightTickerText.text = scoreStr
-                rightTickerText.setTextColor(accent)
+                rightTickerText.setTextColor(if (isOneUi95) Color.WHITE else accent)
             }
             primary.chronometerBaseMs > 0L -> {
                 mediaEqualizerView.visibility = View.GONE
                 rightTickerText.visibility = View.VISIBLE
+                rightTickerText.ellipsize = TextUtils.TruncateAt.END
+                rightTickerText.isSelected = false
                 rightTickerText.text = formatChrono(primary.chronometerBaseMs, primary.chronometerCountDown)
                 rightTickerText.setTextColor(
-                    if (primary.category == LivePillCategory.CALL ||
-                        primary.category == LivePillCategory.VOICE_RECORDER ||
-                        primary.category == LivePillCategory.SCREEN_RECORDING ||
-                        primary.category == LivePillCategory.TIMER
-                    ) {
-                        accent
-                    } else {
-                        Color.WHITE
+                    when {
+                        isOneUi95 -> Color.WHITE
+                        primary.category == LivePillCategory.CALL ||
+                            primary.category == LivePillCategory.VOICE_RECORDER ||
+                            primary.category == LivePillCategory.SCREEN_RECORDING ||
+                            primary.category == LivePillCategory.TIMER -> accent
+                        else -> Color.WHITE
                     }
                 )
             }
             else -> {
                 mediaEqualizerView.visibility = View.GONE
                 rightTickerText.visibility = View.VISIBLE
+                rightTickerText.ellipsize = TextUtils.TruncateAt.END
+                rightTickerText.isSelected = false
                 val cleanLabel = primary.text.trim()
                     .replace('\n', ' ')
                     .replace(Regex("\\s+"), " ")
@@ -279,7 +354,7 @@ internal class DynamicIslandLiveView(
         }
         primaryCapsule.requestLayout()
 
-        // Secondary split bubble with spring detach / retract animation
+        // Secondary split bubble with spring detach / retract animation (classic styles)
         val sec = secondaryPill
         if (sec != null) {
             val secAccent = normalizeAccent(sec.bgColor)
@@ -343,7 +418,7 @@ internal class DynamicIslandLiveView(
         }
 
         if (activitySwapped) {
-            playActivitySwapMorph()
+            playActivitySwapMorph(isOneUi95)
         }
     }
 
@@ -355,11 +430,13 @@ internal class DynamicIslandLiveView(
         val p = primaryPill ?: return false
         if (p.isMedia && p.isPlayingMedia) {
             eqPhase = (eqPhase + 0.55f) % 62.83f
-            mediaEqualizerView.setVisual(
-                accent = normalizeAccent(p.bgColor),
-                playing = true,
-                phase = eqPhase
-            )
+            val accent = normalizeAccent(p.bgColor)
+            if (leftMediaEqualizerView.visibility == View.VISIBLE) {
+                leftMediaEqualizerView.setVisual(accent = accent, playing = true, phase = eqPhase)
+            }
+            if (mediaEqualizerView.visibility == View.VISIBLE) {
+                mediaEqualizerView.setVisual(accent = accent, playing = true, phase = eqPhase)
+            }
             return false
         } else if (p.chronometerBaseMs > 0L && rightTickerText.visibility == View.VISIBLE) {
             val prevLen = rightTickerText.text?.length ?: 0
@@ -384,28 +461,36 @@ internal class DynamicIslandLiveView(
         )
     }
 
+    private fun resolveLeftWingWidthPx(): Int {
+        val measured = leftWing.measuredWidth
+        if (measured > 0) return measured
+        val iconW = leftIconView.layoutParams?.width ?: dp(20)
+        val eqExtra = if (leftMediaEqualizerView.visibility == View.VISIBLE) {
+            (leftMediaEqualizerView.layoutParams?.width ?: dp(14)) + dp(5)
+        } else {
+            0
+        }
+        return iconW + eqExtra
+    }
+
     private fun lensCenterFromViewLeftPx(): Int {
         val bridgeW = lensSpacer.measuredWidth.takeIf { it > 0 }
             ?: (lensSpacer.layoutParams?.width ?: dp(38))
-        val leftIconW = leftIconView.measuredWidth.takeIf { it > 0 }
-            ?: (leftIconView.layoutParams?.width ?: dp(20))
-        return paddingLeft + primaryCapsule.paddingLeft + leftIconW + (bridgeW / 2)
+        return paddingLeft + primaryCapsule.paddingLeft + resolveLeftWingWidthPx() + (bridgeW / 2)
     }
 
     private fun resolveLensPivotX(): Float {
         val bridgeW = lensSpacer.width.takeIf { it > 0 }
             ?: lensSpacer.measuredWidth.takeIf { it > 0 }
             ?: (lensSpacer.layoutParams?.width ?: dp(38))
-        val leftIconW = leftIconView.width.takeIf { it > 0 }
-            ?: leftIconView.measuredWidth.takeIf { it > 0 }
-            ?: (leftIconView.layoutParams?.width ?: dp(20))
-        return (primaryCapsule.paddingLeft + leftIconW + (bridgeW / 2f)).coerceAtLeast(1f)
+        val wingW = leftWing.width.takeIf { it > 0 } ?: resolveLeftWingWidthPx()
+        return (primaryCapsule.paddingLeft + wingW + (bridgeW / 2f)).coerceAtLeast(1f)
     }
 
     /**
      * Computes the horizontal WindowManager `lp.x` adjustment (with Gravity.CENTER_HORIZONTAL)
      * required to pin [lensSpacer]'s exact midpoint onto the screen's horizontal center,
-     * regardless of right-wing ticker width or whether the secondary split bubble is visible.
+     * regardless of left/right wing widths or whether the secondary split bubble is visible.
      */
     fun computeCutoutAlignmentOffsetXPx(): Int {
         measureForMetrics()
@@ -416,21 +501,23 @@ internal class DynamicIslandLiveView(
 
     fun computeReservedHalfWidthPx(): Int {
         measureForMetrics()
-        return lensCenterFromViewLeftPx().coerceAtLeast(dp(44)) + dp(6)
+        val leftHalf = lensCenterFromViewLeftPx()
+        val rightHalf = (measuredWidth - leftHalf).coerceAtLeast(0)
+        return maxOf(leftHalf, rightHalf).coerceAtLeast(dp(44)) + dp(6)
     }
 
     fun playEnterAnimation() {
         rootRow.animate().cancel()
         primaryCapsule.animate().cancel()
-        leftIconView.animate().cancel()
+        leftWing.animate().cancel()
         rightSlot.animate().cancel()
         splitBubble.animate().cancel()
 
         primaryCapsule.scaleX = 0.16f
         primaryCapsule.scaleY = 0.62f
         primaryCapsule.alpha = 0f
-        leftIconView.translationX = dp(10).toFloat()
-        leftIconView.alpha = 0f
+        leftWing.translationX = dp(10).toFloat()
+        leftWing.alpha = 0f
         rightSlot.translationX = -dp(10).toFloat()
         rightSlot.alpha = 0f
 
@@ -452,7 +539,7 @@ internal class DynamicIslandLiveView(
                 .setDuration(320L)
                 .setInterpolator(islandSpringOut)
                 .start()
-            leftIconView.animate()
+            leftWing.animate()
                 .translationX(0f)
                 .alpha(1f)
                 .setStartDelay(60L)
@@ -483,7 +570,7 @@ internal class DynamicIslandLiveView(
     fun playCollapseAnimation(onFinished: () -> Unit) {
         rootRow.animate().cancel()
         primaryCapsule.animate().cancel()
-        leftIconView.animate().cancel()
+        leftWing.animate().cancel()
         rightSlot.animate().cancel()
         splitBubble.animate().cancel()
 
@@ -500,7 +587,7 @@ internal class DynamicIslandLiveView(
                 .setInterpolator(islandCollapseIn)
                 .start()
         }
-        leftIconView.animate()
+        leftWing.animate()
             .translationX(dp(8).toFloat())
             .alpha(0f)
             .setDuration(120L)
@@ -525,28 +612,58 @@ internal class DynamicIslandLiveView(
             .start()
     }
 
-    private fun playActivitySwapMorph() {
+    /**
+     * Elastic One UI 9.5 contract-swap-expand morph around the physical camera punch-hole:
+     * pinches tightly inward toward the lens, then springs smoothly outward with directional
+     * content glide so switching activities feels alive and anchored to the cutout.
+     */
+    private fun playActivitySwapMorph(strongContract: Boolean) {
         primaryCapsule.animate().cancel()
-        primaryCapsule.pivotX = resolveLensPivotX()
-        primaryCapsule.pivotY = (primaryCapsule.height / 2f).coerceAtLeast(1f)
-        leftIconView.alpha = 0.25f
-        rightSlot.alpha = 0.25f
-        leftIconView.animate().alpha(1f).setDuration(180L).start()
-        rightSlot.animate().alpha(1f).setDuration(180L).start()
-        primaryCapsule.animate()
-            .scaleX(0.92f)
-            .scaleY(0.94f)
-            .setDuration(85L)
-            .setInterpolator(DecelerateInterpolator())
-            .withEndAction {
-                primaryCapsule.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(210L)
-                    .setInterpolator(islandMorphCurve)
-                    .start()
-            }
-            .start()
+        leftWing.animate().cancel()
+        rightSlot.animate().cancel()
+
+        val pinchScaleX = if (strongContract) 0.56f else 0.78f
+        val pinchScaleY = if (strongContract) 0.92f else 0.94f
+        val slideOffset = dp(if (strongContract) 11 else 7).toFloat() * lastSwipeDirection
+
+        post {
+            primaryCapsule.pivotX = resolveLensPivotX()
+            primaryCapsule.pivotY = (primaryCapsule.height / 2f).coerceAtLeast(1f)
+            leftWing.alpha = 0.25f
+            rightSlot.alpha = 0.08f
+            leftWing.translationX = dp(6).toFloat()
+            rightSlot.translationX = -slideOffset
+
+            primaryCapsule.animate()
+                .translationX(0f)
+                .scaleX(pinchScaleX)
+                .scaleY(pinchScaleY)
+                .setDuration(110L)
+                .setInterpolator(islandPinchIn)
+                .withEndAction {
+                    primaryCapsule.pivotX = resolveLensPivotX()
+                    primaryCapsule.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(265L)
+                        .setInterpolator(islandMorphOut)
+                        .start()
+                    leftWing.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(210L)
+                        .setInterpolator(DecelerateInterpolator(1.6f))
+                        .start()
+                    rightSlot.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setStartDelay(30L)
+                        .setDuration(220L)
+                        .setInterpolator(DecelerateInterpolator(1.7f))
+                        .start()
+                }
+                .start()
+        }
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -573,7 +690,11 @@ internal class DynamicIslandLiveView(
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.rawX - downX
                 if (swiped) {
-                    primaryCapsule.translationX = (dx * 0.25f).coerceIn(-dp(18).toFloat(), dp(18).toFloat())
+                    val dragShift = (dx * 0.22f).coerceIn(-dp(16).toFloat(), dp(16).toFloat())
+                    primaryCapsule.translationX = dragShift
+                    val squeeze = (1f - (abs(dx) / dp(160).toFloat()) * 0.14f).coerceIn(0.86f, 1f)
+                    primaryCapsule.pivotX = resolveLensPivotX()
+                    primaryCapsule.scaleX = squeeze
                     return true
                 }
             }
@@ -583,10 +704,12 @@ internal class DynamicIslandLiveView(
                     swiped = false
                     primaryCapsule.animate()
                         .translationX(0f)
-                        .setDuration(140L)
+                        .scaleX(1f)
+                        .setDuration(150L)
                         .setInterpolator(DecelerateInterpolator())
                         .start()
-                    if (abs(dx) >= dp(28)) {
+                    if (abs(dx) >= dp(26)) {
+                        lastSwipeDirection = if (dx < 0f) 1 else -1
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onSwipeCycle(dx < 0f)
                     }
@@ -598,23 +721,27 @@ internal class DynamicIslandLiveView(
     }
 
     private fun applyCapsuleSurface(target: View, accent: Int, cfg: DynamicIslandConfig) {
-        val isOledWrap = cfg.compactLiveStyle == "oled_dot_wrap" || cfg.visualStyle == "oled_seamless"
+        val isOneUi95 = cfg.compactLiveStyle == "oneui95_now_island"
+        val isOledWrap = isOneUi95 || cfg.compactLiveStyle == "oled_dot_wrap" || cfg.visualStyle == "oled_seamless"
         val bgColor = when {
+            isOneUi95 -> Color.BLACK
             cfg.visualStyle == "oneui_frosted" && cfg.compactLiveStyle != "oled_dot_wrap" ->
                 Color.argb(242, 20, 24, 34)
             else -> Color.BLACK
         }
         val strokeColor = when {
+            isOneUi95 -> Color.argb(56, 255, 255, 255)
             cfg.visualStyle == "app_tinted" ->
                 Color.argb(92, Color.red(accent), Color.green(accent), Color.blue(accent))
             isOledWrap -> Color.argb(46, 255, 255, 255)
             else -> Color.argb(62, 255, 255, 255)
         }
+        val strokePx = if (isOneUi95) dpF(0.85f).toInt().coerceAtLeast(1) else dp(1)
         target.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(99f)
             setColor(bgColor)
-            setStroke(dp(1), strokeColor)
+            setStroke(strokePx, strokeColor)
         }
     }
 
@@ -668,6 +795,7 @@ internal class DynamicIslandLiveView(
         private var ringColor: Int = Color.TRANSPARENT
         private var fallbackInitial: String = "•"
         private var fallbackBg: Int = Color.parseColor("#38BDF8")
+        private var roundedSquare: Boolean = false
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -681,11 +809,18 @@ internal class DynamicIslandLiveView(
         private val clipPath = Path()
         private val dstRect = RectF()
 
-        fun setBadge(bitmap: Bitmap?, ringColor: Int, fallbackInitial: String, fallbackBg: Int) {
+        fun setBadge(
+            bitmap: Bitmap?,
+            ringColor: Int,
+            fallbackInitial: String,
+            fallbackBg: Int,
+            roundedSquare: Boolean = false
+        ) {
             this.bitmap = bitmap
             this.ringColor = ringColor
             this.fallbackInitial = fallbackInitial
             this.fallbackBg = fallbackBg
+            this.roundedSquare = roundedSquare
             invalidate()
         }
 
@@ -696,7 +831,12 @@ internal class DynamicIslandLiveView(
             val inset = if (ringColor != Color.TRANSPARENT) w * 0.08f else 0f
             dstRect.set(inset, inset, w - inset, h - inset)
             clipPath.reset()
-            clipPath.addOval(dstRect, Path.Direction.CW)
+            if (roundedSquare) {
+                val cr = minOf(w, h) * 0.30f
+                clipPath.addRoundRect(dstRect, cr, cr, Path.Direction.CW)
+            } else {
+                clipPath.addOval(dstRect, Path.Direction.CW)
+            }
 
             val save = canvas.save()
             canvas.clipPath(clipPath)
@@ -705,7 +845,12 @@ internal class DynamicIslandLiveView(
                 canvas.drawBitmap(bmp, null, dstRect, paint)
             } else {
                 paint.color = fallbackBg
-                canvas.drawOval(dstRect, paint)
+                if (roundedSquare) {
+                    val cr = minOf(w, h) * 0.30f
+                    canvas.drawRoundRect(dstRect, cr, cr, paint)
+                } else {
+                    canvas.drawOval(dstRect, paint)
+                }
                 textPaint.textSize = minOf(w, h) * 0.50f
                 val fm = textPaint.fontMetrics
                 canvas.drawText(fallbackInitial, w / 2f, (h - fm.ascent - fm.descent) / 2f, textPaint)
@@ -715,18 +860,21 @@ internal class DynamicIslandLiveView(
             if (ringColor != Color.TRANSPARENT) {
                 ringPaint.color = ringColor
                 ringPaint.strokeWidth = (w * 0.08f).coerceAtLeast(1.5f)
-                canvas.drawOval(
-                    ringPaint.strokeWidth / 2f,
-                    ringPaint.strokeWidth / 2f,
-                    w - ringPaint.strokeWidth / 2f,
-                    h - ringPaint.strokeWidth / 2f,
-                    ringPaint
-                )
+                val half = ringPaint.strokeWidth / 2f
+                if (roundedSquare) {
+                    val cr = minOf(w, h) * 0.30f
+                    canvas.drawRoundRect(half, half, w - half, h - half, cr, cr, ringPaint)
+                } else {
+                    canvas.drawOval(half, half, w - half, h - half, ringPaint)
+                }
             }
         }
     }
 
-    private class CompactEqualizerView(context: Context) : View(context) {
+    private class CompactEqualizerView(
+        context: Context,
+        private val barCount: Int = 3
+    ) : View(context) {
         private var accent: Int = Color.parseColor("#22C55E")
         private var playing: Boolean = false
         private var phase: Float = 0f
@@ -747,16 +895,16 @@ internal class DynamicIslandLiveView(
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
             paint.color = accent
-            val barCount = 3
-            val gap = w * 0.16f
-            val barW = (w - gap * (barCount - 1)) / barCount
+            val count = barCount.coerceAtLeast(3)
+            val gap = w * 0.14f
+            val barW = (w - gap * (count - 1)) / count
             val r = barW / 2f
-            for (i in 0 until barCount) {
+            for (i in 0 until count) {
                 val frac = if (playing) {
-                    (0.32f + 0.64f * abs(sin(phase + i * 1.15f).toFloat())).coerceIn(0.24f, 1f)
+                    (0.28f + 0.68f * abs(sin(phase + i * 1.15f).toFloat())).coerceIn(0.22f, 1f)
                 } else {
-                    when (i) {
-                        1 -> 0.48f
+                    when (i % 3) {
+                        1 -> 0.50f
                         else -> 0.28f
                     }
                 }

@@ -701,7 +701,7 @@ data class DynamicIslandConfig(
     val showActionButtons: Boolean = true,
     val enableInlineQuickReply: Boolean = true,
     val showSplitBubble: Boolean = true,
-    val compactLiveStyle: String = "oneui_capsule", // "oneui_capsule" | "oled_dot_wrap"
+    val compactLiveStyle: String = "oneui_capsule", // "oneui_capsule" | "oled_dot_wrap" | "oneui95_now_island"
     val hideLivePillInFullscreen: Boolean = true,
     val swipeDismissCancelsNotification: Boolean = true,
     val hideInFullscreen: Boolean = true,
@@ -2247,6 +2247,7 @@ YWxzZX19
             put("showSplitBubble", di.showSplitBubble)
             put("compactLiveStyle", when (di.compactLiveStyle) {
                 "oled_dot_wrap" -> "oled_dot_wrap"
+                "oneui95_now_island" -> "oneui95_now_island"
                 else -> "oneui_capsule"
             })
             put("hideLivePillInFullscreen", di.hideLivePillInFullscreen)
@@ -3097,6 +3098,7 @@ YWxzZX19
                     showSplitBubble = diObj?.optBoolean("showSplitBubble", true) ?: true,
                     compactLiveStyle = when (diObj?.optString("compactLiveStyle", "oneui_capsule")?.trim()?.lowercase()) {
                         "oled_dot_wrap" -> "oled_dot_wrap"
+                        "oneui95_now_island" -> "oneui95_now_island"
                         else -> "oneui_capsule"
                     },
                     hideLivePillInFullscreen = diObj?.optBoolean("hideLivePillInFullscreen", true) ?: true,

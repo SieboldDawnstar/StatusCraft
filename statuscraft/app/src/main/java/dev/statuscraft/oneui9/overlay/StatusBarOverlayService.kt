@@ -1198,7 +1198,11 @@ class StatusBarOverlayService : Service() {
                 if (pill == null || shouldHideOverlayByContext()) {
                     dismissFallbackLiveActivityCard(animated = true)
                 } else {
-                    openFallbackCard.bindPill(pill, config.mediaPlayer)
+                    openFallbackCard.bindPill(
+                        pill,
+                        config.mediaPlayer,
+                        oneUi95Style = config.dynamicIsland.compactLiveStyle == "oneui95_now_island"
+                    )
                     syncFallbackLiveCardChronoTicker(pill)
                 }
             }
@@ -3323,7 +3327,11 @@ class StatusBarOverlayService : Service() {
                 scheduleFallbackLiveCardAutoDismiss(config.mediaPlayer)
             }
         )
-        card.bindPill(pill, mp)
+        card.bindPill(
+            pill,
+            mp,
+            oneUi95Style = config.dynamicIsland.compactLiveStyle == "oneui95_now_island"
+        )
 
         val lp = WindowManager.LayoutParams(
             cardW,
@@ -4193,7 +4201,8 @@ class StatusBarOverlayService : Service() {
             return
         }
 
-        val secondary = if (di.showSplitBubble && pills.size >= 2) {
+        val isOneUi95 = di.compactLiveStyle == "oneui95_now_island"
+        val secondary = if (!isOneUi95 && di.showSplitBubble && pills.size >= 2) {
             pills.firstOrNull { it.notificationKey != primary.notificationKey }
         } else {
             null
