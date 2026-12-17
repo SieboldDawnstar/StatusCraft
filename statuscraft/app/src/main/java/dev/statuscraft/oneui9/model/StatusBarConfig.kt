@@ -758,6 +758,7 @@ data class StatusBarConfig(
     val wifiStyle: String = "oneui9_arc",
     val batteryStyle: String = "oneui9_pill",
     val batteryPercentMode: String = "inside",
+    val hideBatteryIcon: Boolean = false,
     val iconScale: Float = 1f,
     val cornerRadius: Int = 80,
     val iconSpacing: Int = 6,
@@ -1742,6 +1743,7 @@ YWxzZX19
         root.put("wifiStyle", c.wifiStyle)
         root.put("batteryStyle", c.batteryStyle)
         root.put("batteryPercentMode", c.batteryPercentMode)
+        root.put("hideBatteryIcon", c.hideBatteryIcon)
         root.put("iconScale", c.iconScale.toDouble())
         root.put("cornerRadius", c.cornerRadius)
         root.put("iconSpacing", c.iconSpacing)
@@ -2345,6 +2347,7 @@ YWxzZX19
             wifiStyle = BuiltInIconPacks.normalizePackId(o.optString("wifiStyle", "oneui9_arc")),
             batteryStyle = BuiltInIconPacks.normalizeBatteryStyleId(o.optString("batteryStyle", "oneui9_pill")),
             batteryPercentMode = o.optString("batteryPercentMode", "inside"),
+            hideBatteryIcon = o.optBoolean("hideBatteryIcon", false),
             iconScale = o.optDouble("iconScale", 1.0).toFloat(),
             cornerRadius = o.optInt("cornerRadius", 80),
             iconSpacing = o.optInt("iconSpacing", 6),

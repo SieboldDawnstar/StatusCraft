@@ -542,7 +542,11 @@ object ConfigShareManager {
             else ->
                 c.signalStyle.replace("_", " ").replaceFirstChar { it.uppercase() }
         }
-        val bat = c.batteryStyle.replace("_", " ").replaceFirstChar { it.uppercase() }
+        val bat = if (c.hideBatteryIcon) {
+            "Hidden"
+        } else {
+            c.batteryStyle.replace("_", " ").replaceFirstChar { it.uppercase() }
+        }
         val clk = when {
             c.dualStatusBar.enabled && c.dualStatusBar.dualClockSide -> "Dual Status Bar Clock"
             c.usesSingleRowCustomClock() -> "Custom Status Bar Clock"

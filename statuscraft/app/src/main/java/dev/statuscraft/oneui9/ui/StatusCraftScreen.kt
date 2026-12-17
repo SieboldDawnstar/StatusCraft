@@ -281,7 +281,7 @@ private enum class OneUiSettingsPage(
         "Status Icons & Packs",
         "battery",
         0xFF16A34A,
-        listOf("battery", "charging", "percent", "pill", "ring", "neon", "glow", "shadow", "animation", "color rules", "test battery", "temperature", "temp", "wattage", "watts", "telemetry", "temp color", "wattage color", "temp size", "wattage size", "temp position", "wattage position", "velo", "plush", "halo", "slate", "pulse")
+        listOf("battery", "hide battery", "no battery", "hidden", "charging", "percent", "pill", "ring", "neon", "glow", "shadow", "animation", "color rules", "test battery", "temperature", "temp", "wattage", "watts", "telemetry", "temp color", "wattage color", "temp size", "wattage size", "temp position", "wattage position", "velo", "plush", "halo", "slate", "pulse")
     ),
     SYSTEM_LOGO(
         "System Icons & Custom Logo",
@@ -1247,18 +1247,31 @@ private fun OneUiSettingsHome(
                 "$sig · $wifi · $badge"
             }
             OneUiSettingsPage.BATTERY -> {
-                val bat = BATTERY_OPTIONS.firstOrNull { it.first == config.batteryStyle }?.second ?: config.batteryStyle
-                val pct = PERCENT_MODES.firstOrNull { it.first == config.batteryPercentMode }?.second ?: config.batteryPercentMode
-                val extras = buildList {
-                    if (config.batteryTelemetry.showTemperature) add("Temp")
-                    if (config.batteryTelemetry.showChargingWattage) add("Watts")
-                    if (config.topBatteryBar.enabled) add("Top Bar")
-                }
-                if (extras.isNotEmpty()) {
-                    "$bat · $pct % · ${extras.joinToString(" + ")}"
+                if (config.hideBatteryIcon) {
+                    val extras = buildList {
+                        if (config.dualStatusBar.enabled && config.dualStatusBar.ancientBatteryBar) add("Bottom Bar")
+                        if (config.topBatteryBar.enabled) add("Top Bar")
+                        if (config.dualStatusBar.enabled && config.dualStatusBar.layout == "ancient_logo_pct_top") add("Top %")
+                    }
+                    if (extras.isNotEmpty()) {
+                        "Icon Hidden · ${extras.joinToString(" + ")}"
+                    } else {
+                        "Icon Hidden"
+                    }
                 } else {
-                    val anim = ANIM_OPTIONS.firstOrNull { it.first == config.batteryChargingAnimation }?.second ?: "Static"
-                    "$bat · $pct % · $anim"
+                    val bat = BATTERY_OPTIONS.firstOrNull { it.first == config.batteryStyle }?.second ?: config.batteryStyle
+                    val pct = PERCENT_MODES.firstOrNull { it.first == config.batteryPercentMode }?.second ?: config.batteryPercentMode
+                    val extras = buildList {
+                        if (config.batteryTelemetry.showTemperature) add("Temp")
+                        if (config.batteryTelemetry.showChargingWattage) add("Watts")
+                        if (config.topBatteryBar.enabled) add("Top Bar")
+                    }
+                    if (extras.isNotEmpty()) {
+                        "$bat · $pct % · ${extras.joinToString(" + ")}"
+                    } else {
+                        val anim = ANIM_OPTIONS.firstOrNull { it.first == config.batteryChargingAnimation }?.second ?: "Static"
+                        "$bat · $pct % · $anim"
+                    }
                 }
             }
             OneUiSettingsPage.SVG_PACKS -> {
@@ -3494,7 +3507,10 @@ private class StatusBarPreviewView(context: Context) : View(context) {
     }
 
     private fun syncAnim() {
-        val shouldAnimate = sim.isCharging && cfg.batteryChargingAnimation != "none"
+        val shouldAnimate = sim.isCharging && (
+            (!cfg.hideBatteryIcon && cfg.batteryChargingAnimation != "none") ||
+                (cfg.dualStatusBar.enabled && cfg.dualStatusBar.ancientBatteryBar)
+        )
         if (shouldAnimate && animator == null) {
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 1650L
@@ -5236,60 +5252,77 @@ private fun CustomizerTab(
     if (activeSubMenu == null) {
     val isDarkUiBat = androidx.compose.foundation.isSystemInDarkTheme()
     SectionCard("Battery Style & Percentage") {
-        VisualPreviewGrid(
-            items = BATTERY_OPTIONS,
-            columns = 3
-        ) { (id, name), itemModifier ->
-            VisualStylePreviewCard(
-                label = name,
-                selected = config.batteryStyle == id && !config.customIconPack.useCustomBattery,
-                onClick = {
-                    onUpdateConfig(
-                        config.copy(
-                            batteryStyle = id,
-                            customIconPack = config.customIconPack.copy(useCustomBattery = false)
-                        )
-                    )
-                },
-                modifier = itemModifier,
-                previewHeightDp = 34
-            ) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx -> StyleGlyphPreviewView(ctx) },
-                    update = { v -> v.updatePreview("battery", id, config, sim, isDarkUiBat) }
-                )
-            }
-        }
-        OneUiSettingDivider()
-        Text("Percentage Readout Placement", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        OneUiSegmentedRow(
-            options = PERCENT_MODES,
-            selected = config.batteryPercentMode,
-            onSelect = { id -> onUpdateConfig(config.copy(batteryPercentMode = id)) }
+        OneUiToggleRow(
+            title = "Hide Battery Icon",
+            subtitle = "Removes the battery icon from the status bar while keeping AncientOS top % and battery progress bars",
+            checked = config.hideBatteryIcon,
+            onCheckedChange = { onUpdateConfig(config.copy(hideBatteryIcon = it)) }
         )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Separate Percentage Text Color", fontSize = 13.sp)
-            Switch(
-                checked = config.batteryPercentColorMode == "custom",
-                onCheckedChange = {
-                    onUpdateConfig(
-                        config.copy(batteryPercentColorMode = if (it) "custom" else "adaptive")
+        if (!config.hideBatteryIcon) {
+            OneUiSettingDivider()
+            VisualPreviewGrid(
+                items = BATTERY_OPTIONS,
+                columns = 3
+            ) { (id, name), itemModifier ->
+                VisualStylePreviewCard(
+                    label = name,
+                    selected = config.batteryStyle == id && !config.customIconPack.useCustomBattery,
+                    onClick = {
+                        onUpdateConfig(
+                            config.copy(
+                                batteryStyle = id,
+                                customIconPack = config.customIconPack.copy(useCustomBattery = false)
+                            )
+                        )
+                    },
+                    modifier = itemModifier,
+                    previewHeightDp = 34
+                ) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx -> StyleGlyphPreviewView(ctx) },
+                        update = { v -> v.updatePreview("battery", id, config, sim, isDarkUiBat) }
                     )
                 }
+            }
+            OneUiSettingDivider()
+            Text("Percentage Readout Placement", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            OneUiSegmentedRow(
+                options = PERCENT_MODES,
+                selected = config.batteryPercentMode,
+                onSelect = { id -> onUpdateConfig(config.copy(batteryPercentMode = id)) }
             )
         }
-        if (config.batteryPercentColorMode == "custom") {
-            OneUiSubMenuButton(
-                title = "Customize Percentage & Charge Colors",
-                summary = "Percent tint ${config.batteryPercentColor.uppercase()} · 4-band color thresholds",
-                onClick = { onOpenSubMenu(OneUiSubMenu.BATTERY_COLORS_RULES) }
-            )
+        val showPercentColorControls = !config.hideBatteryIcon ||
+            (config.dualStatusBar.enabled && config.dualStatusBar.layout == "ancient_logo_pct_top")
+        if (showPercentColorControls) {
+            if (config.hideBatteryIcon) {
+                OneUiSettingDivider()
+            } else {
+                Spacer(Modifier.height(4.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Separate Percentage Text Color", fontSize = 13.sp)
+                Switch(
+                    checked = config.batteryPercentColorMode == "custom",
+                    onCheckedChange = {
+                        onUpdateConfig(
+                            config.copy(batteryPercentColorMode = if (it) "custom" else "adaptive")
+                        )
+                    }
+                )
+            }
+            if (config.batteryPercentColorMode == "custom") {
+                OneUiSubMenuButton(
+                    title = "Customize Percentage & Charge Colors",
+                    summary = "Percent tint ${config.batteryPercentColor.uppercase()} · 4-band color thresholds",
+                    onClick = { onOpenSubMenu(OneUiSubMenu.BATTERY_COLORS_RULES) }
+                )
+            }
         }
     }
 
@@ -8237,6 +8270,15 @@ private fun CustomizerTab(
                 checked = dual.ancientBatteryBar,
                 onCheckedChange = {
                     onUpdateConfig(config.copy(dualStatusBar = dual.copy(ancientBatteryBar = it)))
+                }
+            )
+            OneUiSettingDivider()
+            OneUiToggleRow(
+                title = "Hide Battery Icon",
+                subtitle = "Removes the battery icon from the status bar (keeps AncientOS top % and bottom progress bar)",
+                checked = config.hideBatteryIcon,
+                onCheckedChange = {
+                    onUpdateConfig(config.copy(hideBatteryIcon = it))
                 }
             )
             OneUiSettingDivider()

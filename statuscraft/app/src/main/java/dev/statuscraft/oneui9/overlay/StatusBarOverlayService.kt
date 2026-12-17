@@ -3688,12 +3688,13 @@ class StatusBarOverlayService : Service() {
 
     private fun syncChargeAnimator() {
         val hideLockCharge = lockScreenActive && config.shouldHideChargingOnLockScreen()
-        val hasBatteryAnim = config.batteryChargingAnimation != "none"
+        val hasBatteryIconAnim = !config.hideBatteryIcon && config.batteryChargingAnimation != "none"
+        val hasAncientBarAnim = config.dualStatusBar.enabled && config.dualStatusBar.ancientBatteryBar
         val hasTopBarAnim = config.topBatteryBar.enabled && config.topBatteryBar.chargingAnimation
         val active = screenOn &&
             isCharging &&
             !hideLockCharge &&
-            (hasBatteryAnim || hasTopBarAnim) &&
+            (hasBatteryIconAnim || hasAncientBarAnim || hasTopBarAnim) &&
             !shouldHideOverlayByContext()
         if (active) {
             if (chargeAnimator == null) {

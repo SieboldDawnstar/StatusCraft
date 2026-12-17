@@ -496,7 +496,8 @@ object StatusBarRenderer {
         val scale = config.iconScale.coerceIn(0.75f, 1.35f)
         val batWScale = config.iconGeometry.battery.widthScale.coerceIn(0.6f, 1.5f)
         val sigWScale = config.iconGeometry.signal.widthScale.coerceIn(0.6f, 1.5f)
-        val batBaseW = when (config.batteryStyle) {
+        val showBattery = !config.hideBatteryIcon
+        val batBaseW = if (showBattery) when (config.batteryStyle) {
             "dotted_ring" -> 18f * max(batWScale, config.iconGeometry.battery.heightScale.coerceIn(0.6f, 1.5f))
             "circular_ring", "dash_gauge" -> 17f * batWScale
             "vertical_classic" -> 11f * batWScale
@@ -504,13 +505,13 @@ object StatusBarRenderer {
             "slate_pill", "pulse_pill" -> 21.5f * batWScale
             "text_only" -> 32f * batWScale
             else -> 30f * batWScale
-        }
-        val pctW = if (config.batteryPercentMode == "outside_left" || config.batteryPercentMode == "outside_right") {
+        } else 0f
+        val pctW = if (showBattery && (config.batteryPercentMode == "outside_left" || config.batteryPercentMode == "outside_right")) {
             39f
         } else 0f
         val bt = config.batteryTelemetry
-        val showTemp = shouldShowBatteryTemperature(config, sim)
-        val showWatts = shouldShowChargingWattage(config, sim)
+        val showTemp = showBattery && shouldShowBatteryTemperature(config, sim)
+        val showWatts = showBattery && shouldShowChargingWattage(config, sim)
         val tempScale = bt.temperatureSizeDp.coerceIn(7.0f, 15.0f) / 10.2f
         val wattScale = bt.wattageSizeDp.coerceIn(7.0f, 15.0f) / 10.2f
         val rawTempW = if (showTemp) ((if (bt.temperatureUnit.equals("f", ignoreCase = true)) 34f else 30f) * tempScale) else 0f
@@ -529,8 +530,8 @@ object StatusBarRenderer {
             (if (showWatts && bt.wattagePosition == "above_battery") rawWattW else 0f)
         val belowW = (if (showTemp && bt.temperaturePosition == "below_battery") rawTempW else 0f) +
             (if (showWatts && bt.wattagePosition == "below_battery") rawWattW else 0f)
-        val overBatExtraW = max(0f, max(aboveW, belowW) - batBaseW)
-        val batTotalW = batBaseW + pctW + inlineTempW + inlineWattW + stackedW + overBatExtraW
+        val overBatExtraW = if (showBattery) max(0f, max(aboveW, belowW) - batBaseW) else 0f
+        val batTotalW = if (showBattery) batBaseW + pctW + inlineTempW + inlineWattW + stackedW + overBatExtraW else 0f
         val showSignal = !sim.airplaneMode
         val sigOvScale = config.signalStyleOverride.scale.coerceIn(0.65f, 1.50f)
         val badgeOvScale = config.networkBadgeStyle.scale.coerceIn(0.65f, 1.50f)
@@ -580,7 +581,6 @@ object StatusBarRenderer {
         }
         val densityScale = config.iconRendering.densityScale.coerceIn(0.5f, 1.8f)
         val clampedSpacing = (config.iconSpacing.coerceIn(0, 16) * densityScale).coerceIn(0f, 22f)
-        val sigWithGapW = if (showSignal) sigTotalW + clampedSpacing else 0f
         val sysGapDp = max(2.0f, clampedSpacing * 0.72f)
         val sysGaps = max(0, sysCount - 1)
         val sysClusterW = if (sys.enabled && sysCount > 0) sysW + sysGapDp * sysGaps else 0f
@@ -605,8 +605,17 @@ object StatusBarRenderer {
         if (config.dualStatusBar.enabled) {
             val rowScale = (scale * config.dualStatusBar.rowScale.coerceIn(0.6f, 0.95f)).coerceIn(0.55f, 1.2f)
             val connW = sigTotalW + (if (sim.wifiEnabled) wifiW + (if (showSignal) clampedSpacing else 0f) else 0f)
-            val batAndSysW = batTotalW + (if (sysClusterW > 0f) sysClusterW + clampedSpacing else 0f)
-            val coreW = batTotalW + sigWithGapW + (if (sim.wifiEnabled) wifiW + clampedSpacing else 0f)
+            val batAndSysW = if (showBattery) {
+                batTotalW + (if (sysClusterW > 0f) sysClusterW + clampedSpacing else 0f)
+            } else {
+                sysClusterW
+            }
+            val coreItems = listOfNotNull(
+                if (showBattery) batTotalW else null,
+                if (showSignal) sigTotalW else null,
+                if (sim.wifiEnabled) wifiW else null
+            )
+            val coreW = coreItems.sum() + clampedSpacing * max(0, coreItems.size - 1)
             val layout = config.dualStatusBar.layout
             val isAncientDual = layout == "ancient_dual"
             val isAncientLogoPctTop = layout == "ancient_logo_pct_top"
@@ -624,12 +633,15 @@ object StatusBarRenderer {
             val weatherOnBottom = hasRightWeather && !weatherOnTop
             val (baseRow1W, baseRow2W) = when (layout) {
                 "ancient_logo_pct_top" -> {
-                    // Modeled after AncientOS screenshot: Row 1 [Weather?] [Logo] [57%], Row 2 [Speed+System] [Wi-Fi] [Signal] [Battery Icon] — Credit: AncientOS
+                    // Modeled after AncientOS screenshot: Row 1 [Weather?] [Logo] [57%], Row 2 [Speed+System] [Wi-Fi] [Signal] [Battery Icon?] — Credit: AncientOS
                     val pctTopW = if (sim.isCharging) 40f else 33f
-                    val batIconOnlyW = max(14f, batTotalW - pctW)
-                    val r2 = batIconOnlyW + sigWithGapW +
-                        (if (sim.wifiEnabled) wifiW + clampedSpacing else 0f) +
-                        (if (sysClusterW > 0f) sysClusterW + clampedSpacing else 0f)
+                    val r2Items = listOfNotNull(
+                        if (showBattery) max(14f, batTotalW - pctW) else null,
+                        if (showSignal) sigTotalW else null,
+                        if (sim.wifiEnabled) wifiW else null,
+                        if (sysClusterW > 0f) sysClusterW else null
+                    )
+                    val r2 = r2Items.sum() + clampedSpacing * max(0, r2Items.size - 1)
                     pctTopW to r2
                 }
                 "ancient_dual" -> {
@@ -650,7 +662,7 @@ object StatusBarRenderer {
                         sysNoSpeedRawW + sysGapDp * max(0, sysNoSpeedCount - 1)
                     } else 0f
                     val r1 = speedOnlyW + 4f // dual_margin_side top inset
-                    val r2 = coreW + (if (sysNoSpeedClusterW > 0f) sysNoSpeedClusterW + clampedSpacing else 0f)
+                    val r2 = coreW + (if (sysNoSpeedClusterW > 0f) sysNoSpeedClusterW + (if (coreItems.isNotEmpty()) clampedSpacing else 0f) else 0f)
                     r1 to r2
                 }
                 "battery_bottom" -> connW to batAndSysW
@@ -682,7 +694,11 @@ object StatusBarRenderer {
             return dp(density, totalDp.coerceIn(72f, maxDualDp)).roundToInt()
         }
 
-        val mainGaps = (if (showSignal) 1 else 0) + (if (sim.wifiEnabled) 1 else 0) + (if (sys.enabled && sysCount > 0) 1 else 0)
+        val mainCount = (if (showBattery) 1 else 0) +
+            (if (showSignal) 1 else 0) +
+            (if (sim.wifiEnabled) 1 else 0) +
+            (if (sys.enabled && sysCount > 0) 1 else 0)
+        val mainGaps = max(0, mainCount - 1)
         val spacingW = clampedSpacing * mainGaps + sysGapDp * sysGaps + 14f
         val totalDp = (batTotalW + sigTotalW + wifiW + sysW + inlineLogoW + weatherRightW + rightClockInlineDp + spacingW) * scale
         val maxSingleDp = if (hasRightClock) 430f else 380f
@@ -1316,7 +1332,7 @@ object StatusBarRenderer {
             cursorX -= tw + max(dp(density, 3.5f), spacing * 0.65f)
         }
 
-        if (includeBattery) {
+        if (includeBattery && !config.hideBatteryIcon) {
             val batH = measureBatteryHeightPx(density, config)
             val batDy = if (applyVAlign) {
                 resolveVerticalDeltaY(
@@ -7133,6 +7149,7 @@ object StatusBarRenderer {
         val previewCfg = config.copy(
             batteryStyle = styleId,
             batteryPercentMode = if (styleId == "text_only") "outside_left" else "inside",
+            hideBatteryIcon = false,
             customIconPack = config.customIconPack.copy(useCustomBattery = false),
             batteryTelemetry = config.batteryTelemetry.copy(
                 showTemperature = false,
@@ -7408,20 +7425,22 @@ object StatusBarRenderer {
 
         fun drawMiniCluster(target: Canvas): Float {
             var cursor = measureRight
-            cursor = drawBatteryCluster(
-                canvas = target,
-                rightEdge = cursor,
-                height = height,
-                density = density,
-                config = previewCfg,
-                sim = previewSim,
-                adaptiveFg = resolvedFg,
-                fgPaint = fgPaint,
-                mutedPaint = mutedPaint,
-                chargePhase = 0.45f,
-                suppressPercentText = false
-            )
-            cursor -= spacingPx
+            if (!previewCfg.hideBatteryIcon) {
+                cursor = drawBatteryCluster(
+                    canvas = target,
+                    rightEdge = cursor,
+                    height = height,
+                    density = density,
+                    config = previewCfg,
+                    sim = previewSim,
+                    adaptiveFg = resolvedFg,
+                    fgPaint = fgPaint,
+                    mutedPaint = mutedPaint,
+                    chargePhase = 0.45f,
+                    suppressPercentText = false
+                )
+                cursor -= spacingPx
+            }
             cursor = drawWifiCluster(
                 canvas = target,
                 rightEdge = cursor,
