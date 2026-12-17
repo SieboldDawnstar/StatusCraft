@@ -329,12 +329,11 @@ object StatusBarFontManager {
     }
 
     fun deleteImportedFont(context: Context, entry: ImportedFontEntry): List<ImportedFontEntry> {
-        runCatching { File(entry.filePath).delete() }
+        val safeFile = resolveSafeFontFile(context, entry.filePath)
+        runCatching { safeFile?.delete() }
         synchronized(rawFileTypefaceCache) {
             rawFileTypefaceCache.remove(entry.filePath)
-            runCatching { File(entry.filePath).canonicalPath }.getOrNull()?.let {
-                rawFileTypefaceCache.remove(it)
-            }
+            safeFile?.path?.let { rawFileTypefaceCache.remove(it) }
         }
         val prefix = "file:${entry.filePath}|"
         synchronized(weightedTypefaceCache) {

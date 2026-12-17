@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -1046,6 +1047,7 @@ internal class DynamicIslandAlertView(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         private val clipPath = Path()
+        private val srcRect = Rect()
         private val dstRect = RectF()
 
         fun setAvatar(bitmap: Bitmap?, fallbackInitial: String, fallbackBgColor: Int) {
@@ -1067,8 +1069,21 @@ internal class DynamicIslandAlertView(
             val bmp = bitmap
             val save = canvas.save()
             canvas.clipPath(clipPath)
-            if (bmp != null && !bmp.isRecycled) {
-                canvas.drawBitmap(bmp, null, dstRect, paint)
+            if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                val bw = bmp.width
+                val bh = bmp.height
+                val viewAspect = w / h
+                val bmpAspect = bw.toFloat() / bh.toFloat()
+                if (bmpAspect > viewAspect) {
+                    val cropW = (bh * viewAspect).toInt().coerceIn(1, bw)
+                    val left = (bw - cropW) / 2
+                    srcRect.set(left, 0, left + cropW, bh)
+                } else {
+                    val cropH = (bw / viewAspect).toInt().coerceIn(1, bh)
+                    val top = (bh - cropH) / 2
+                    srcRect.set(0, top, bw, top + cropH)
+                }
+                canvas.drawBitmap(bmp, srcRect, dstRect, paint)
             } else {
                 paint.color = fallbackBgColor
                 canvas.drawRect(dstRect, paint)

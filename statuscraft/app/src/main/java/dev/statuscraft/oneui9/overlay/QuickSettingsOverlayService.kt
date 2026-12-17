@@ -462,7 +462,19 @@ class QuickSettingsOverlayService : AccessibilityService() {
                         mediaCardDismissing = true
                         openMediaCard.playStackFlipExitAnimation {
                             detachMediaCardImmediate()
-                            showLiveActivityCard(activePill, mp, fromStackFlip = true)
+                            val latestSnap = OverlayRenderBus.snapshot
+                            val latestPill = StatusCraftNotificationListener.activeLivePill
+                            if (
+                                latestSnap.running &&
+                                !_shadeExpandedFlow.value &&
+                                !isDisplayOffOrDozeNow() &&
+                                latestPill != null &&
+                                !latestPill.isMedia
+                            ) {
+                                showLiveActivityCard(latestPill, latestSnap.config.mediaPlayer, fromStackFlip = true)
+                            } else {
+                                restoreCompactIslandIfApplicable()
+                            }
                         }
                     } else {
                         val snap = StatusCraftNotificationListener.activeMediaSnapshot
@@ -498,8 +510,21 @@ class QuickSettingsOverlayService : AccessibilityService() {
                         liveCardDismissing = true
                         openLiveCard.playStackFlipExitAnimation {
                             detachLiveActivityCardImmediate()
-                            mediaCardShowingDemo = false
-                            showMediaCard(mediaSnap, mp, fromStackFlip = true)
+                            val latestSnap = OverlayRenderBus.snapshot
+                            val latestMedia = StatusCraftNotificationListener.activeMediaSnapshot
+                            val latestMp = latestSnap.config.mediaPlayer
+                            if (
+                                latestSnap.running &&
+                                !_shadeExpandedFlow.value &&
+                                !isDisplayOffOrDozeNow() &&
+                                latestMp.enabled &&
+                                latestMedia != null
+                            ) {
+                                mediaCardShowingDemo = false
+                                showMediaCard(latestMedia, latestMp, fromStackFlip = true)
+                            } else {
+                                restoreCompactIslandIfApplicable()
+                            }
                         }
                     } else {
                         detachLiveActivityCardImmediate()

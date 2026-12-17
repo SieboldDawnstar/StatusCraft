@@ -167,8 +167,14 @@ object PresetAutoSwitchEngine {
             dualStatusBar = target.dualStatusBar.copy(
                 clockOffsetX = currentConfig.dualStatusBar.clockOffsetX,
                 clockOffsetY = currentConfig.dualStatusBar.clockOffsetY,
+                clockCenterOffsetX = currentConfig.dualStatusBar.clockCenterOffsetX,
                 singleRowNotifOffsetX = currentConfig.dualStatusBar.singleRowNotifOffsetX,
-                singleRowNotifOffsetY = currentConfig.dualStatusBar.singleRowNotifOffsetY
+                singleRowNotifOffsetY = currentConfig.dualStatusBar.singleRowNotifOffsetY,
+                ignoredNotificationPackages = currentConfig.dualStatusBar.ignoredNotificationPackages
+            ),
+            dynamicIsland = target.dynamicIsland.copy(
+                offsetYDp = currentConfig.dynamicIsland.offsetYDp,
+                mutedPackages = currentConfig.dynamicIsland.mutedPackages
             ),
             quickSettings = impQs.copy(
                 useCustomPosition = curQs.useCustomPosition,

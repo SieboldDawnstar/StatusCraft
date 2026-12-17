@@ -1267,7 +1267,12 @@ object StatusCraftAutomationEngine {
                 clockOffsetY = current.dualStatusBar.clockOffsetY,
                 clockCenterOffsetX = current.dualStatusBar.clockCenterOffsetX,
                 singleRowNotifOffsetX = current.dualStatusBar.singleRowNotifOffsetX,
-                singleRowNotifOffsetY = current.dualStatusBar.singleRowNotifOffsetY
+                singleRowNotifOffsetY = current.dualStatusBar.singleRowNotifOffsetY,
+                ignoredNotificationPackages = current.dualStatusBar.ignoredNotificationPackages
+            ),
+            dynamicIsland = target.dynamicIsland.copy(
+                offsetYDp = current.dynamicIsland.offsetYDp,
+                mutedPackages = current.dynamicIsland.mutedPackages
             ),
             quickSettings = impQs.copy(
                 useCustomPosition = curQs.useCustomPosition,
@@ -1284,7 +1289,9 @@ object StatusCraftAutomationEngine {
                     leftCutoutWidthDp = curHb.leftCutoutWidthDp,
                     leftCutoutHeightDp = curHb.leftCutoutHeightDp,
                     stockClockMaskWidthDp = curHb.stockClockMaskWidthDp,
-                    stockClockMaskHeightDp = curHb.stockClockMaskHeightDp
+                    stockClockMaskHeightDp = curHb.stockClockMaskHeightDp,
+                    stockClockMaskOffsetXDp = curHb.stockClockMaskOffsetXDp,
+                    stockClockMaskOffsetYDp = curHb.stockClockMaskOffsetYDp
                 )
             ),
             weatherBadge = target.weatherBadge.copy(

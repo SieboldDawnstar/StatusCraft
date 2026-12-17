@@ -1349,6 +1349,7 @@ internal class FloatingLivePillCardView(
         private val rectF = RectF()
         private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val drawRectF = RectF()
 
         fun setBitmap(bmp: Bitmap?, accent: Int) {
             bitmap = if (bmp != null && !bmp.isRecycled) bmp else null
@@ -1373,7 +1374,8 @@ internal class FloatingLivePillCardView(
                 val dstH = bmp.height * scale
                 val left = (w - dstW) / 2f
                 val top = (h - dstH) / 2f
-                canvas.drawBitmap(bmp, null, RectF(left, top, left + dstW, top + dstH), bmpPaint)
+                drawRectF.set(left, top, left + dstW, top + dstH)
+                canvas.drawBitmap(bmp, null, drawRectF, bmpPaint)
             } else {
                 bgPaint.color = accentColor
                 canvas.drawRect(rectF, bgPaint)

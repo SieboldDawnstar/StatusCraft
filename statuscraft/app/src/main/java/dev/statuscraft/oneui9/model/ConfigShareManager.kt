@@ -135,6 +135,9 @@ object ConfigShareManager {
             dualStatusBar = config.dualStatusBar.copy(
                 ignoredNotificationPackages = emptyList()
             ),
+            dynamicIsland = config.dynamicIsland.copy(
+                mutedPackages = emptyList()
+            ),
             overlayBehavior = config.overlayBehavior.copy(
                 excludedAppPackages = emptyList(),
                 perAppContrastOverrides = emptyMap()
@@ -471,8 +474,12 @@ object ConfigShareManager {
                 dualStatusBar = result.dualStatusBar.copy(
                     clockOffsetX = currentConfig.dualStatusBar.clockOffsetX,
                     clockOffsetY = currentConfig.dualStatusBar.clockOffsetY,
+                    clockCenterOffsetX = currentConfig.dualStatusBar.clockCenterOffsetX,
                     singleRowNotifOffsetX = currentConfig.dualStatusBar.singleRowNotifOffsetX,
                     singleRowNotifOffsetY = currentConfig.dualStatusBar.singleRowNotifOffsetY
+                ),
+                dynamicIsland = result.dynamicIsland.copy(
+                    offsetYDp = currentConfig.dynamicIsland.offsetYDp
                 ),
                 quickSettings = impQs.copy(
                     useCustomPosition = curQs.useCustomPosition,
@@ -509,6 +516,9 @@ object ConfigShareManager {
                 ),
                 dualStatusBar = result.dualStatusBar.copy(
                     ignoredNotificationPackages = currentConfig.dualStatusBar.ignoredNotificationPackages
+                ),
+                dynamicIsland = result.dynamicIsland.copy(
+                    mutedPackages = currentConfig.dynamicIsland.mutedPackages
                 ),
                 overlayBehavior = result.overlayBehavior.copy(
                     excludedAppPackages = currentConfig.overlayBehavior.excludedAppPackages,

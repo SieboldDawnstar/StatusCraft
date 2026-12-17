@@ -2112,10 +2112,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 if (aspect > 2.4f) return null
             }
             val size = 96
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            drawable.setBounds(0, 0, size, size)
-            drawable.draw(c)
+            val bmp = drawDrawableToSoftwareBitmap(drawable, size, size) ?: return null
             // Verify bitmap has meaningful non-transparent content and isn't a flat solid block
             var opaquePixels = 0
             var firstOpaqueColor = 0

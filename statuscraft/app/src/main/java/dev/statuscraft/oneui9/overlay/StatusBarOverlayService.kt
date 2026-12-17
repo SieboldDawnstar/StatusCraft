@@ -777,6 +777,7 @@ class StatusBarOverlayService : Service() {
     private var shizukuBridge: ShizukuBridge? = null
     private var yieldedToNativeNowBar: Boolean = false
     private var lastSentDisableSignature: String? = null
+    private var lastSentShizukuFullSyncSignature: String? = null
     private var lastPixelDisableReassertMs: Long = 0L
     private var lastObservedFullscreenActive: Boolean = false
     private var yieldExitRunnable: Runnable? = null
@@ -1393,11 +1394,14 @@ class StatusBarOverlayService : Service() {
         syncBurnInTicker()
         syncWeatherTicker(triggerImmediate = false)
         syncNativeNowBarYield(immediate = true)
-        syncShizukuDisableFlagsForCurrentState(force = true)
+        if (!syncShizukuFullConfigIfChanged()) {
+            syncShizukuDisableFlagsForCurrentState(force = true)
+        }
         syncBackdropOverlay()
         syncOverlayHostVisibility()
         applyWindowLayout()
         syncLeftLogoOverlay()
+        syncFallbackDynamicIslandLivePill()
         overlayView.syncLayerMode()
         syncChargeAnimator()
         publishRenderState(layoutChanged = true)
@@ -1875,6 +1879,7 @@ class StatusBarOverlayService : Service() {
 
         shizukuBridge = ShizukuBridge(this)
         syncNativeNowBarYield(immediate = true)
+        lastSentShizukuFullSyncSignature = buildShizukuFullSyncSignature(config)
         syncBackdropOverlay()
         syncOverlayHostVisibility()
         syncLeftLogoOverlay()
@@ -2872,6 +2877,42 @@ class StatusBarOverlayService : Service() {
             yieldExitRunnable = applyExit
             mainHandler.postDelayed(applyExit, NOW_BAR_YIELD_EXIT_DELAY_MS)
         }
+    }
+
+    private fun buildShizukuFullSyncSignature(cfg: StatusBarConfig): String {
+        return buildString {
+            append("auto=").append(if (cfg.autoHideStockIcons) 1 else 0)
+            append("|bl=").append(cfg.effectiveBlacklistString())
+            append("|clk=").append(if (cfg.shouldHideStockClock()) 1 else 0)
+            append("|notifs=").append(if (cfg.shouldReplaceStockNotifications()) 1 else 0)
+            append("|batPct=").append(if (cfg.shouldHideStockBatteryPercentInQs()) 1 else 0)
+            append("|px=").append(if (cfg.quickSettings.pixelCompat) 1 else 0)
+        }
+    }
+
+    private fun syncShizukuFullConfigIfChanged(): Boolean {
+        val signature = buildShizukuFullSyncSignature(config)
+        if (signature == lastSentShizukuFullSyncSignature) return false
+        lastSentShizukuFullSyncSignature = signature
+        val bridge = shizukuBridge ?: return false
+        if (!bridge.hasShizukuPermission()) return false
+        if (config.autoHideStockIcons) {
+            val hideClock = config.shouldHideStockClock() && !yieldedToNativeNowBar
+            val hideNotifs = config.shouldReplaceStockNotifications() && !yieldedToNativeNowBar
+            lastSentDisableSignature = "sys=1|clk=${if (hideClock) 1 else 0}|notifs=${if (hideNotifs) 1 else 0}"
+            bridge.hideReplacedStockIcons(
+                packageName = packageName,
+                blacklist = config.effectiveBlacklistString(),
+                hideClock = hideClock,
+                replaceStockNotifications = hideNotifs,
+                hideStockBatteryPercent = config.shouldHideStockBatteryPercentInQs(),
+                includePixelBatteryKey = config.quickSettings.pixelCompat
+            ) { }
+        } else {
+            lastSentDisableSignature = null
+            bridge.restoreStockStatusBar { }
+        }
+        return true
     }
 
     private fun syncShizukuDisableFlagsForCurrentState(force: Boolean = false) {
