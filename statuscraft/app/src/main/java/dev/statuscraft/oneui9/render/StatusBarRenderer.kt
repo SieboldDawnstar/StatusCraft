@@ -6185,10 +6185,10 @@ object StatusBarRenderer {
         val path = buildClockChipPath(rect, chip.shape, cornerPx, density)
 
         val fillAlphaInt = ((chip.fillAlpha.coerceIn(0, 100) / 100f) * 255f).roundToInt().coerceIn(0, 255)
-        val fillStart = safeColor(chip.fillColor, Color.parseColor("#161124"))
-        val fillEnd = safeColor(chip.fillGradientEndColor, Color.parseColor("#2E1065"))
-        val borderStart = safeColor(chip.borderColor, Color.parseColor("#A855F7"))
-        val borderEnd = safeColor(chip.borderGradientEndColor, Color.parseColor("#38BDF8"))
+        val fillStart = safeColor(chip.fillColor, Color.parseColor("#0B1626"))
+        val fillEnd = safeColor(chip.fillGradientEndColor, Color.parseColor("#12284A"))
+        val borderStart = safeColor(chip.borderColor, Color.parseColor("#38BDF8"))
+        val borderEnd = safeColor(chip.borderGradientEndColor, Color.parseColor("#6366F1"))
         val borderW = dp(density, chip.borderWidthDp.coerceIn(0.6f, 3.2f))
         val glowStrength = chip.glowIntensity.coerceIn(0.1f, 1.0f)
 

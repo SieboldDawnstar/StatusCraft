@@ -8987,6 +8987,12 @@ private fun CustomizerTab(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
+                        "Neon Blue" to ClockChipConfig(
+                            enabled = true, style = "neon_outline", shape = "pill",
+                            fillMode = "solid", fillColor = "#0B1626", fillAlpha = 78,
+                            borderMode = "solid", borderColor = "#38BDF8", borderWidthDp = 1.6f,
+                            glowEnabled = true, glowIntensity = 0.76f
+                        ),
                         "Neon Violet" to ClockChipConfig(
                             enabled = true, style = "neon_outline", shape = "pill",
                             fillMode = "solid", fillColor = "#161124", fillAlpha = 78,
@@ -9153,7 +9159,7 @@ private fun CustomizerTab(
                     val fillStartPreview = try {
                         Color(AndroidColor.parseColor(fillStartDraft.trim()))
                     } catch (_: Throwable) {
-                        Color(0xFF161124)
+                        Color(0xFF0B1626)
                     }
                     OutlinedTextField(
                         value = fillStartDraft,
@@ -9166,7 +9172,7 @@ private fun CustomizerTab(
                                 }
                             }
                         },
-                        label = { Text("$fillStartLabel Hex (e.g. #161124)", fontSize = 11.5.sp) },
+                        label = { Text("$fillStartLabel Hex (e.g. #0B1626)", fontSize = 11.5.sp) },
                         singleLine = true,
                         leadingIcon = {
                             Box(
@@ -9282,7 +9288,7 @@ private fun CustomizerTab(
                     val borderStartPreview = try {
                         Color(AndroidColor.parseColor(borderStartDraft.trim()))
                     } catch (_: Throwable) {
-                        Color(0xFFA855F7)
+                        Color(0xFF38BDF8)
                     }
                     OutlinedTextField(
                         value = borderStartDraft,
@@ -9295,7 +9301,7 @@ private fun CustomizerTab(
                                 }
                             }
                         },
-                        label = { Text("$borderStartLabel Hex (e.g. #A855F7)", fontSize = 11.5.sp) },
+                        label = { Text("$borderStartLabel Hex (e.g. #38BDF8)", fontSize = 11.5.sp) },
                         singleLine = true,
                         leadingIcon = {
                             Box(
@@ -9449,7 +9455,7 @@ private fun CustomizerTab(
                 )
 
                 ResetDefaultsButton(
-                    label = "Reset Clock Chip to Default Neon Violet",
+                    label = "Reset Clock Chip to Default Neon Blue",
                     onClick = { updateChip { ClockChipConfig(enabled = true) } }
                 )
             }

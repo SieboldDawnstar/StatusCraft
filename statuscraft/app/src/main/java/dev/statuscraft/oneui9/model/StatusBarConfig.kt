@@ -276,13 +276,13 @@ data class ClockChipConfig(
     val style: String = "neon_outline", // "neon_outline" | "solid_fill" | "frosted_glass" | "double_ring" | "accent_glow" | "cyber_brackets" | "split_accent" | "outline_clean" | "gradient_mesh" | "tactile_bevel"
     val shape: String = "pill", // "pill" | "rounded" | "chamfer" | "leaf" | "ticket" | "sharp"
     val fillMode: String = "solid", // "none" | "adaptive" | "solid" | "gradient"
-    val fillColor: String = "#161124",
-    val fillGradientEndColor: String = "#2E1065",
+    val fillColor: String = "#0B1626",
+    val fillGradientEndColor: String = "#12284A",
     val fillGradientAngle: Int = 0, // 0 | 45 | 90 | 135
     val fillAlpha: Int = 78, // 0..100
     val borderMode: String = "solid", // "none" | "adaptive" | "solid" | "gradient"
-    val borderColor: String = "#A855F7",
-    val borderGradientEndColor: String = "#38BDF8",
+    val borderColor: String = "#38BDF8",
+    val borderGradientEndColor: String = "#6366F1",
     val borderGradientAngle: Int = 0, // 0 | 45 | 90 | 135
     val borderWidthDp: Float = 1.6f, // 0.6..3.2
     val glowEnabled: Boolean = true,
@@ -2957,8 +2957,8 @@ YWxzZX19
                             "none", "adaptive", "solid", "gradient" -> chipObj.optString("fillMode", "solid")
                             else -> "solid"
                         },
-                        fillColor = chipObj.optString("fillColor", "#161124").ifBlank { "#161124" },
-                        fillGradientEndColor = chipObj.optString("fillGradientEndColor", "#2E1065").ifBlank { "#2E1065" },
+                        fillColor = chipObj.optString("fillColor", "#0B1626").ifBlank { "#0B1626" },
+                        fillGradientEndColor = chipObj.optString("fillGradientEndColor", "#12284A").ifBlank { "#12284A" },
                         fillGradientAngle = when (chipObj.optInt("fillGradientAngle", 0)) {
                             45, 90, 135 -> chipObj.optInt("fillGradientAngle", 0)
                             else -> 0
@@ -2968,8 +2968,8 @@ YWxzZX19
                             "none", "adaptive", "solid", "gradient" -> chipObj.optString("borderMode", "solid")
                             else -> "solid"
                         },
-                        borderColor = chipObj.optString("borderColor", "#A855F7").ifBlank { "#A855F7" },
-                        borderGradientEndColor = chipObj.optString("borderGradientEndColor", "#38BDF8").ifBlank { "#38BDF8" },
+                        borderColor = chipObj.optString("borderColor", "#38BDF8").ifBlank { "#38BDF8" },
+                        borderGradientEndColor = chipObj.optString("borderGradientEndColor", "#6366F1").ifBlank { "#6366F1" },
                         borderGradientAngle = when (chipObj.optInt("borderGradientAngle", 0)) {
                             45, 90, 135 -> chipObj.optInt("borderGradientAngle", 0)
                             else -> 0
