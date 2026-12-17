@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.LruCache
 import androidx.core.graphics.PathParser
+import dev.statuscraft.oneui9.model.ClockChipConfig
 import dev.statuscraft.oneui9.model.IconStyleOverride
 import dev.statuscraft.oneui9.model.ImportedSvgIcon
 import dev.statuscraft.oneui9.model.NetworkSpeedConfig
@@ -1549,14 +1550,16 @@ object StatusBarRenderer {
         }
         val timeW = timePaint.measureText(timeStr)
         val dateW = datePaint.measureText(dateStr)
+        val chipExtraDp = clockChipExtraWidthDp(config.dualStatusBar.clockChip)
         if (dateOnly) return dateW
-        if (stacked) return max(timeW, dateW)
+        if (stacked) return max(timeW, dateW) + chipExtraDp
         val showDate = config.dualStatusBar.singleRowShowDate
-        return if (showDate) {
+        val textW = if (showDate) {
             timeW + (5.0f * densityScale) + dateW
         } else {
             timeW
         }
+        return textW + chipExtraDp
     }
 
     private fun drawRightInlineClock(
@@ -1601,26 +1604,65 @@ object StatusBarRenderer {
             canvas.drawText(dateStr, leftX, centeredBaselineY(centerY, datePaint), datePaint)
             return dw
         }
+        val chip = config.dualStatusBar.clockChip
+        val chipInsetPx = dp(density, clockChipInsetDp(chip))
         val timeStr = sim.timeText.ifBlank { "09:41" }
         val tw = timePaint.measureText(timeStr)
         val showInlineDate = !timeOnly && config.dualStatusBar.singleRowShowDate
         val gapPx = dp(density, 5.0f * densityScale)
         if (!showInlineDate) {
-            val leftX = rightEdge - tw
+            val leftX = rightEdge - chipInsetPx - tw
+            if (chip.enabled) {
+                val halfH = timePaint.textSize * 0.50f
+                drawClockChipBackground(
+                    canvas = canvas,
+                    contentLeft = leftX,
+                    contentRight = leftX + tw,
+                    contentTop = centerY - halfH,
+                    contentBottom = centerY + halfH,
+                    containerHeight = centerY * 2f,
+                    density = density,
+                    chip = chip,
+                    adaptiveFg = adaptiveFg,
+                    darkBackdrop = sim.darkBackdrop
+                )
+            }
             applyClockTextStyle(timePaint, config, adaptiveFg, leftX, tw)
             canvas.drawText(timeStr, leftX, centeredBaselineY(centerY, timePaint), timePaint)
-            return tw
+            return tw + chipInsetPx * 2f
         }
         val dw = datePaint.measureText(dateStr)
-        val totalW = tw + gapPx + dw
-        val startX = rightEdge - totalW
-        // Render [Date] [Time] or [Time] [Date] — keep natural [Date] [Time] or [Time] [Date] matching left single-line
-        applyClockTextStyle(timePaint, config, adaptiveFg, startX, tw)
-        canvas.drawText(timeStr, startX, centeredBaselineY(centerY, timePaint), timePaint)
-        val dateX = startX + tw + gapPx
-        applyDateTextStyle(datePaint, config, adaptiveFg, dateX, dw, defaultAlpha = 246)
-        canvas.drawText(dateStr, dateX, centeredBaselineY(centerY, datePaint), datePaint)
-        return totalW
+        val contentW = tw + gapPx + dw
+        val startX = rightEdge - chipInsetPx - contentW
+        if (chip.enabled) {
+            val halfH = max(timePaint.textSize, datePaint.textSize) * 0.50f
+            drawClockChipBackground(
+                canvas = canvas,
+                contentLeft = startX,
+                contentRight = startX + contentW,
+                contentTop = centerY - halfH,
+                contentBottom = centerY + halfH,
+                containerHeight = centerY * 2f,
+                density = density,
+                chip = chip,
+                adaptiveFg = adaptiveFg,
+                darkBackdrop = sim.darkBackdrop
+            )
+        }
+        if (config.dualStatusBar.singleRowDateOrder == "date_first") {
+            applyDateTextStyle(datePaint, config, adaptiveFg, startX, dw, defaultAlpha = 246)
+            canvas.drawText(dateStr, startX, centeredBaselineY(centerY, datePaint), datePaint)
+            val timeX = startX + dw + gapPx
+            applyClockTextStyle(timePaint, config, adaptiveFg, timeX, tw)
+            canvas.drawText(timeStr, timeX, centeredBaselineY(centerY, timePaint), timePaint)
+        } else {
+            applyClockTextStyle(timePaint, config, adaptiveFg, startX, tw)
+            canvas.drawText(timeStr, startX, centeredBaselineY(centerY, timePaint), timePaint)
+            val dateX = startX + tw + gapPx
+            applyDateTextStyle(datePaint, config, adaptiveFg, dateX, dw, defaultAlpha = 246)
+            canvas.drawText(dateStr, dateX, centeredBaselineY(centerY, datePaint), datePaint)
+        }
+        return contentW + chipInsetPx * 2f
     }
 
     private fun drawRightStackedClockBlock(
@@ -1660,15 +1702,35 @@ object StatusBarRenderer {
         val dateStr = sim.dateText.ifBlank {
             formatDateForPreview(config.dualStatusBar.clockDateFormat, config.dualStatusBar.clockCustomDatePattern)
         }
+        val chip = config.dualStatusBar.clockChip
+        val chipInsetPx = dp(density, clockChipInsetDp(chip))
         val tw = timePaint.measureText(timeStr)
         val dw = datePaint.measureText(dateStr)
         val blockW = max(tw, dw)
+
+        if (chip.enabled) {
+            canvas.save()
+            canvas.scale(rowScale, 1f, width, height / 2f)
+            drawClockChipBackground(
+                canvas = canvas,
+                contentLeft = rightEdge - chipInsetPx - blockW,
+                contentRight = rightEdge - chipInsetPx,
+                contentTop = topCenterY - timePaint.textSize * rowScale * 0.48f,
+                contentBottom = bottomCenterY + datePaint.textSize * rowScale * 0.48f,
+                containerHeight = height,
+                density = density,
+                chip = chip,
+                adaptiveFg = adaptiveFg,
+                darkBackdrop = sim.darkBackdrop
+            )
+            canvas.restore()
+        }
 
         // Draw Time on topCenterY inside the exact same rowScale coordinate space anchored at `width`
         canvas.save()
         canvas.translate(0f, topCenterY - height / 2f)
         canvas.scale(rowScale, rowScale, width, height / 2f)
-        val timeLeft = rightEdge - tw
+        val timeLeft = rightEdge - chipInsetPx - tw
         applyClockTextStyle(timePaint, config, adaptiveFg, timeLeft, tw)
         canvas.drawText(timeStr, timeLeft, centeredBaselineY(height / 2f, timePaint), timePaint)
         canvas.restore()
@@ -1677,12 +1739,12 @@ object StatusBarRenderer {
         canvas.save()
         canvas.translate(0f, bottomCenterY - height / 2f)
         canvas.scale(rowScale, rowScale, width, height / 2f)
-        val dateLeft = rightEdge - dw
+        val dateLeft = rightEdge - chipInsetPx - dw
         applyDateTextStyle(datePaint, config, adaptiveFg, dateLeft, dw, defaultAlpha = 246)
         canvas.drawText(dateStr, dateLeft, centeredBaselineY(height / 2f, datePaint), datePaint)
         canvas.restore()
 
-        return blockW
+        return blockW + chipInsetPx * 2f
     }
 
     fun measureCenterClockHeightPx(
@@ -1727,13 +1789,14 @@ object StatusBarRenderer {
         }
         val tw = timePaint.measureText(timeStr)
         val dw = datePaint.measureText(dateStr)
+        val chipExtraPx = clockChipExtraWidthPx(density, config.dualStatusBar.clockChip)
         val contentW = when {
-            isDualCenter -> max(tw, dw)
-            config.dualStatusBar.singleRowShowDate -> tw + dp(density, 5.5f * densityScale) + dw
-            else -> tw
+            isDualCenter -> max(tw, dw) + chipExtraPx
+            config.dualStatusBar.singleRowShowDate -> tw + dp(density, 5.5f * densityScale) + dw + chipExtraPx
+            else -> tw + chipExtraPx
         }
         val padPx = dp(density, if (config.overlayMaskBackground) 18f else 10f)
-        return (contentW + padPx).coerceIn(dp(density, 40f), dp(density, 210f)).roundToInt()
+        return (contentW + padPx).coerceIn(dp(density, 40f), dp(density, 236f)).roundToInt()
     }
 
     fun drawCenterClock(
@@ -1750,6 +1813,7 @@ object StatusBarRenderer {
         val fontWeight = config.systemIcons.fontWeight.coerceIn(300, 800)
         val clockFontScale = resolveFontScale(config, StatusBarFontSlot.CLOCK)
         val isDualCenter = config.dualStatusBar.enabled && config.dualStatusBar.dualClockSide
+        val chip = config.dualStatusBar.clockChip
         val adaptiveFg = if (config.colorMode == "custom") {
             safeColor(config.customTintColor, Color.WHITE)
         } else {
@@ -1796,11 +1860,26 @@ object StatusBarRenderer {
                 textAlign = Paint.Align.LEFT
             }
             val tw = timePaint.measureText(timeStr)
+            val dw = datePaint.measureText(dateStr)
+            if (chip.enabled) {
+                val maxW = max(tw, dw)
+                drawClockChipBackground(
+                    canvas = canvas,
+                    contentLeft = (width - maxW) / 2f,
+                    contentRight = (width + maxW) / 2f,
+                    contentTop = topCenterY - timePaint.textSize * 0.48f,
+                    contentBottom = bottomCenterY + datePaint.textSize * 0.48f,
+                    containerHeight = height,
+                    density = density,
+                    chip = chip,
+                    adaptiveFg = adaptiveFg,
+                    darkBackdrop = sim.darkBackdrop
+                )
+            }
             val tx = (width - tw) / 2f
             applyClockTextStyle(timePaint, config, adaptiveFg, tx, tw)
             canvas.drawText(timeStr, tx, centeredBaselineY(topCenterY, timePaint), timePaint)
 
-            val dw = datePaint.measureText(dateStr)
             val dx = (width - dw) / 2f
             applyDateTextStyle(datePaint, config, adaptiveFg, dx, dw, defaultAlpha = 246)
             canvas.drawText(dateStr, dx, centeredBaselineY(bottomCenterY, datePaint), datePaint)
@@ -1829,6 +1908,21 @@ object StatusBarRenderer {
         val tw = timePaint.measureText(timeStr)
         if (!config.dualStatusBar.singleRowShowDate) {
             val tx = (width - tw) / 2f
+            if (chip.enabled) {
+                val halfH = timePaint.textSize * 0.50f
+                drawClockChipBackground(
+                    canvas = canvas,
+                    contentLeft = tx,
+                    contentRight = tx + tw,
+                    contentTop = centerY - halfH,
+                    contentBottom = centerY + halfH,
+                    containerHeight = height,
+                    density = density,
+                    chip = chip,
+                    adaptiveFg = adaptiveFg,
+                    darkBackdrop = sim.darkBackdrop
+                )
+            }
             applyClockTextStyle(timePaint, config, adaptiveFg, tx, tw)
             canvas.drawText(timeStr, tx, centeredBaselineY(centerY, timePaint), timePaint)
         } else {
@@ -1836,11 +1930,34 @@ object StatusBarRenderer {
             val dw = datePaint.measureText(dateStr)
             val totalW = tw + gapPx + dw
             val startX = (width - totalW) / 2f
-            applyClockTextStyle(timePaint, config, adaptiveFg, startX, tw)
-            canvas.drawText(timeStr, startX, centeredBaselineY(centerY, timePaint), timePaint)
-            val dx = startX + tw + gapPx
-            applyDateTextStyle(datePaint, config, adaptiveFg, dx, dw, defaultAlpha = 246)
-            canvas.drawText(dateStr, dx, centeredBaselineY(centerY, datePaint), datePaint)
+            if (chip.enabled) {
+                val halfH = max(timePaint.textSize, datePaint.textSize) * 0.50f
+                drawClockChipBackground(
+                    canvas = canvas,
+                    contentLeft = startX,
+                    contentRight = startX + totalW,
+                    contentTop = centerY - halfH,
+                    contentBottom = centerY + halfH,
+                    containerHeight = height,
+                    density = density,
+                    chip = chip,
+                    adaptiveFg = adaptiveFg,
+                    darkBackdrop = sim.darkBackdrop
+                )
+            }
+            if (config.dualStatusBar.singleRowDateOrder == "date_first") {
+                applyDateTextStyle(datePaint, config, adaptiveFg, startX, dw, defaultAlpha = 246)
+                canvas.drawText(dateStr, startX, centeredBaselineY(centerY, datePaint), datePaint)
+                val tx = startX + dw + gapPx
+                applyClockTextStyle(timePaint, config, adaptiveFg, tx, tw)
+                canvas.drawText(timeStr, tx, centeredBaselineY(centerY, timePaint), timePaint)
+            } else {
+                applyClockTextStyle(timePaint, config, adaptiveFg, startX, tw)
+                canvas.drawText(timeStr, startX, centeredBaselineY(centerY, timePaint), timePaint)
+                val dx = startX + tw + gapPx
+                applyDateTextStyle(datePaint, config, adaptiveFg, dx, dw, defaultAlpha = 246)
+                canvas.drawText(dateStr, dx, centeredBaselineY(centerY, datePaint), datePaint)
+            }
         }
     }
 
@@ -5031,6 +5148,7 @@ object StatusBarRenderer {
 
     fun resolveDatePattern(formatId: String, customPattern: String = "EEE, MMM d"): String = when (formatId) {
         "day_month_d" -> "EEE d MMM"
+        "day_month" -> "d MMM"
         "month_day" -> "MMM d"
         "day_short_num" -> "EEE M/d"
         "numeric_date" -> "M/d"
@@ -5515,6 +5633,7 @@ object StatusBarRenderer {
         val weatherTopW = if (weatherBeforeClock || weatherAfterClock) weatherWithGapPx else 0f
         val weatherBottomW = if (weatherBottomRow) weatherWithGapPx else 0f
 
+        val chipExtraPx = clockChipExtraWidthPx(density, config.dualStatusBar.clockChip)
         val baseStackWPx = when (config.dualStatusBar.clockLayout) {
             "ancient_big_day_clock" -> {
                 val now = currentReusableDate()
@@ -5528,16 +5647,16 @@ object StatusBarRenderer {
                 val bigDayW = bigDayPaint.measureText(dayNumStr)
                 val weekdayW = datePaint.measureText(weekdayStr)
                 val stackColW = max(weekdayW, timeWPx)
-                val bigBlockW = bigDayW + dp(density, 5.5f * densityScale) + stackColW
+                val bigBlockW = bigDayW + dp(density, 5.5f * densityScale) + stackColW + chipExtraPx
                 bigBlockW + logoTopW + logoBottomW + weatherTopW + weatherBottomW
             }
-            "ancient_clock_top_alerts_bottom" -> max(timeWPx + logoTopW + weatherTopW + dp(density, 4f), dp(density, 56f))
-            "clock_date_top_notifs_bottom" -> max(timeWPx + itemGapPx + dateWPx + logoTopW + weatherTopW, dp(density, 64f))
+            "ancient_clock_top_alerts_bottom" -> max(timeWPx + chipExtraPx + logoTopW + weatherTopW + dp(density, 4f), dp(density, 56f))
+            "clock_date_top_notifs_bottom" -> max(timeWPx + itemGapPx + dateWPx + chipExtraPx + logoTopW + weatherTopW, dp(density, 64f))
             "logo_top_clock_bottom" -> max(
                 logoTopW + dateWPx + (if (weatherAfterClock) weatherWithGapPx else 0f),
-                timeWPx + logoBottomW + (if (weatherBeforeClock || weatherBottomRow) weatherWithGapPx else 0f)
+                timeWPx + chipExtraPx + logoBottomW + (if (weatherBeforeClock || weatherBottomRow) weatherWithGapPx else 0f)
             )
-            else -> max(timeWPx + logoTopW + weatherTopW, logoBottomW + dateWPx + weatherBottomW)
+            else -> max(timeWPx + chipExtraPx + logoTopW + weatherTopW, logoBottomW + dateWPx + chipExtraPx + weatherBottomW)
         }
 
         val padPx = dp(density, if (config.overlayMaskBackground) 18f else 10f)
@@ -5623,6 +5742,7 @@ object StatusBarRenderer {
             }
             total += itemGapPx + datePaint.measureText(dateStr)
         }
+        total += clockChipExtraWidthPx(density, config.dualStatusBar.clockChip)
         return total
     }
 
@@ -5772,6 +5892,7 @@ object StatusBarRenderer {
         }
         val dateW = datePaint.measureText(dateStr)
 
+        val chipExtraPx = clockChipExtraWidthPx(density, config.dualStatusBar.clockChip)
         val stackWidthPx = when (config.dualStatusBar.clockLayout) {
             "ancient_big_day_clock" -> {
                 val now = currentReusableDate()
@@ -5796,7 +5917,7 @@ object StatusBarRenderer {
                 if (hasLeftBeforeClockWeather) w += leftWeatherWPx + itemGap
                 if (hasLeftLogo) w += logoW + itemGap
                 w += bigDayPaint.measureText(dayNumStr) + dp(density, 5.5f * densityScale)
-                w += max(weekdayPaint.measureText(weekdayStr), stackTimePaint.measureText(sim.timeText))
+                w += max(weekdayPaint.measureText(weekdayStr), stackTimePaint.measureText(sim.timeText)) + chipExtraPx
                 if (hasRightLogo || hasLeftBottomLogo) w += itemGap + logoW
                 if (hasLeftAfterClockWeather || hasLeftBottomWeather) w += itemGap + leftWeatherWPx
                 w
@@ -5806,7 +5927,7 @@ object StatusBarRenderer {
                     dateW +
                     (if (hasLeftAfterClockWeather) itemGap + leftWeatherWPx else 0f)
                 val row2W = (if (hasLeftBeforeClockWeather) leftWeatherWPx + itemGap else 0f) +
-                    timeW +
+                    timeW + chipExtraPx +
                     (if (hasLeftBottomLogo) itemGap + logoW else 0f) +
                     (if (hasLeftBottomWeather) itemGap + leftWeatherWPx else 0f)
                 max(row1W, row2W)
@@ -5814,11 +5935,11 @@ object StatusBarRenderer {
             else -> {
                 val row1W = (if (hasLeftBeforeClockWeather) leftWeatherWPx + itemGap else 0f) +
                     (if (hasLeftLogo) logoW + itemGap else 0f) +
-                    timeW +
+                    timeW + chipExtraPx +
                     (if (hasRightLogo) itemGap + logoW else 0f) +
                     (if (hasLeftAfterClockWeather) itemGap + leftWeatherWPx else 0f)
                 val row2W = (if (hasLeftBottomLogo) logoW + itemGap else 0f) +
-                    dateW +
+                    dateW + chipExtraPx +
                     (if (hasLeftBottomWeather) itemGap + leftWeatherWPx else 0f)
                 max(row1W, row2W)
             }
@@ -5912,6 +6033,503 @@ object StatusBarRenderer {
                 paint.alpha = if (dual.clockColorMode == "adaptive") defaultAlpha else 250
             }
         }
+    }
+
+    private fun clockChipInsetDp(chip: ClockChipConfig): Float {
+        if (!chip.enabled) return 0f
+        val padH = chip.paddingHorizontalDp.coerceIn(3f, 14f)
+        val outerMargin = if (chip.glowEnabled) 2.5f else 1.0f
+        return padH + outerMargin
+    }
+
+    private fun clockChipExtraWidthDp(chip: ClockChipConfig): Float = clockChipInsetDp(chip) * 2f
+
+    private fun clockChipExtraWidthPx(density: Float, chip: ClockChipConfig): Float =
+        dp(density, clockChipExtraWidthDp(chip))
+
+    private fun blendChipColors(c1: Int, c2: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val inv = 1f - t
+        val a = (Color.alpha(c1) * inv + Color.alpha(c2) * t).roundToInt().coerceIn(0, 255)
+        val r = (Color.red(c1) * inv + Color.red(c2) * t).roundToInt().coerceIn(0, 255)
+        val g = (Color.green(c1) * inv + Color.green(c2) * t).roundToInt().coerceIn(0, 255)
+        val b = (Color.blue(c1) * inv + Color.blue(c2) * t).roundToInt().coerceIn(0, 255)
+        return Color.argb(a, r, g, b)
+    }
+
+    private fun createChipLinearGradient(
+        rect: RectF,
+        angleDeg: Int,
+        startColor: Int,
+        endColor: Int,
+        midColor: Int? = null
+    ): LinearGradient {
+        val (x0, y0, x1, y1) = when (angleDeg) {
+            45 -> floatArrayOf(rect.left, rect.top, rect.right, rect.bottom)
+            90 -> floatArrayOf(rect.centerX(), rect.top, rect.centerX(), rect.bottom)
+            135 -> floatArrayOf(rect.left, rect.bottom, rect.right, rect.top)
+            else -> floatArrayOf(rect.left, rect.centerY(), rect.right, rect.centerY())
+        }
+        return if (midColor != null) {
+            LinearGradient(
+                x0, y0, x1, y1,
+                intArrayOf(startColor, midColor, endColor),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            LinearGradient(x0, y0, x1, y1, startColor, endColor, Shader.TileMode.CLAMP)
+        }
+    }
+
+    private fun buildClockChipPath(
+        rect: RectF,
+        shape: String,
+        cornerRadiusPx: Float,
+        density: Float
+    ): Path {
+        val path = Path()
+        val w = rect.width().coerceAtLeast(1f)
+        val h = rect.height().coerceAtLeast(1f)
+        val halfMin = min(w, h) / 2f
+        when (shape) {
+            "rounded" -> {
+                val r = cornerRadiusPx.coerceIn(dp(density, 1.5f), halfMin)
+                path.addRoundRect(rect, r, r, Path.Direction.CW)
+            }
+            "sharp" -> {
+                val r = dp(density, 1.8f).coerceAtMost(halfMin)
+                path.addRoundRect(rect, r, r, Path.Direction.CW)
+            }
+            "chamfer" -> {
+                val cut = (min(w, h) * 0.28f).coerceIn(dp(density, 2.5f), halfMin * 0.85f)
+                path.moveTo(rect.left + cut, rect.top)
+                path.lineTo(rect.right - cut, rect.top)
+                path.lineTo(rect.right, rect.top + cut)
+                path.lineTo(rect.right, rect.bottom - cut)
+                path.lineTo(rect.right - cut, rect.bottom)
+                path.lineTo(rect.left + cut, rect.bottom)
+                path.lineTo(rect.left, rect.bottom - cut)
+                path.lineTo(rect.left, rect.top + cut)
+                path.close()
+            }
+            "leaf" -> {
+                val bigR = halfMin
+                val smallR = (halfMin * 0.24f).coerceAtLeast(dp(density, 2.0f))
+                path.addRoundRect(
+                    rect,
+                    floatArrayOf(bigR, bigR, smallR, smallR, bigR, bigR, smallR, smallR),
+                    Path.Direction.CW
+                )
+            }
+            "ticket" -> {
+                val r = dp(density, 5.0f).coerceAtMost(halfMin * 0.65f)
+                val notchR = (h * 0.20f).coerceIn(dp(density, 2.0f), dp(density, 4.5f))
+                val cy = rect.centerY()
+                path.moveTo(rect.left + r, rect.top)
+                path.lineTo(rect.right - r, rect.top)
+                path.quadTo(rect.right, rect.top, rect.right, rect.top + r)
+                path.lineTo(rect.right, cy - notchR)
+                path.arcTo(
+                    RectF(rect.right - notchR, cy - notchR, rect.right + notchR, cy + notchR),
+                    270f, -180f, false
+                )
+                path.lineTo(rect.right, rect.bottom - r)
+                path.quadTo(rect.right, rect.bottom, rect.right - r, rect.bottom)
+                path.lineTo(rect.left + r, rect.bottom)
+                path.quadTo(rect.left, rect.bottom, rect.left, rect.bottom - r)
+                path.lineTo(rect.left, cy + notchR)
+                path.arcTo(
+                    RectF(rect.left - notchR, cy - notchR, rect.left + notchR, cy + notchR),
+                    90f, -180f, false
+                )
+                path.lineTo(rect.left, rect.top + r)
+                path.quadTo(rect.left, rect.top, rect.left + r, rect.top)
+                path.close()
+            }
+            else -> {
+                // "pill"
+                path.addRoundRect(rect, halfMin, halfMin, Path.Direction.CW)
+            }
+        }
+        return path
+    }
+
+    private fun drawClockChipBackground(
+        canvas: Canvas,
+        contentLeft: Float,
+        contentRight: Float,
+        contentTop: Float,
+        contentBottom: Float,
+        containerHeight: Float,
+        density: Float,
+        chip: ClockChipConfig,
+        adaptiveFg: Int,
+        darkBackdrop: Boolean
+    ) {
+        if (!chip.enabled) return
+        val padH = dp(density, chip.paddingHorizontalDp.coerceIn(3f, 14f))
+        val padV = dp(density, chip.paddingVerticalDp.coerceIn(1f, 6f))
+        val glowMargin = dp(density, if (chip.glowEnabled) 2.2f else 0.8f)
+        val rawTop = contentTop - padV
+        val rawBottom = contentBottom + padV
+        val clampedTop = rawTop.coerceAtLeast(glowMargin)
+        val clampedBottom = rawBottom.coerceAtMost((containerHeight - glowMargin).coerceAtLeast(clampedTop + dp(density, 10f)))
+        val rect = RectF(
+            contentLeft - padH,
+            clampedTop,
+            contentRight + padH,
+            clampedBottom
+        )
+        val cornerPx = dp(density, chip.cornerRadiusDp.coerceIn(2f, 16f))
+        val path = buildClockChipPath(rect, chip.shape, cornerPx, density)
+
+        val fillAlphaInt = ((chip.fillAlpha.coerceIn(0, 100) / 100f) * 255f).roundToInt().coerceIn(0, 255)
+        val fillStart = safeColor(chip.fillColor, Color.parseColor("#161124"))
+        val fillEnd = safeColor(chip.fillGradientEndColor, Color.parseColor("#2E1065"))
+        val borderStart = safeColor(chip.borderColor, Color.parseColor("#A855F7"))
+        val borderEnd = safeColor(chip.borderGradientEndColor, Color.parseColor("#38BDF8"))
+        val borderW = dp(density, chip.borderWidthDp.coerceIn(0.6f, 3.2f))
+        val glowStrength = chip.glowIntensity.coerceIn(0.1f, 1.0f)
+
+        val adaptiveFillBase = if (darkBackdrop) Color.parseColor("#181A24") else Color.parseColor("#EEF2F7")
+        val adaptiveBorderBase = adaptiveFg
+
+        fun buildFillPaint(alphaOverride: Int = fillAlphaInt, auroraMid: Boolean = false): Paint? {
+            if (chip.fillMode == "none" || alphaOverride <= 0) return null
+            return Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                when (chip.fillMode) {
+                    "adaptive" -> {
+                        color = adaptiveFillBase
+                        alpha = alphaOverride
+                    }
+                    "gradient" -> {
+                        val mid = if (auroraMid) blendChipColors(blendChipColors(fillStart, fillEnd, 0.5f), Color.WHITE, 0.22f) else null
+                        shader = createChipLinearGradient(rect, chip.fillGradientAngle, fillStart, fillEnd, mid)
+                        alpha = alphaOverride
+                    }
+                    else -> {
+                        color = fillStart
+                        alpha = alphaOverride
+                    }
+                }
+            }
+        }
+
+        fun buildBorderPaint(strokeW: Float, alphaOverride: Int = 255, fallbackToFill: Boolean = false): Paint? {
+            val effectiveMode = if (chip.borderMode == "none" && fallbackToFill && chip.fillMode != "none") {
+                chip.fillMode
+            } else {
+                chip.borderMode
+            }
+            if (effectiveMode == "none") return null
+            val useFillColors = chip.borderMode == "none" && fallbackToFill
+            val c0 = if (useFillColors) fillStart else borderStart
+            val c1 = if (useFillColors) fillEnd else borderEnd
+            val ang = if (useFillColors) chip.fillGradientAngle else chip.borderGradientAngle
+            return Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                when (effectiveMode) {
+                    "adaptive" -> {
+                        color = adaptiveBorderBase
+                        alpha = alphaOverride
+                    }
+                    "gradient" -> {
+                        shader = createChipLinearGradient(rect, ang, c0, c1)
+                        alpha = alphaOverride
+                    }
+                    else -> {
+                        color = c0
+                        alpha = alphaOverride
+                    }
+                }
+            }
+        }
+
+        fun drawLayeredGlow(targetPath: Path, strengthMult: Float = 1f) {
+            if (!chip.glowEnabled) return
+            val s = (glowStrength * strengthMult).coerceIn(0.05f, 1.25f)
+            val passSpecs = arrayOf(
+                Pair(borderW + dp(density, 4.4f * s), (42f * s).roundToInt().coerceIn(8, 95)),
+                Pair(borderW + dp(density, 2.4f * s), (86f * s).roundToInt().coerceIn(14, 145)),
+                Pair(borderW + dp(density, 1.0f * s), (138f * s).roundToInt().coerceIn(22, 195))
+            )
+            for ((wPx, a) in passSpecs) {
+                buildBorderPaint(wPx, a, fallbackToFill = true)?.let { gp ->
+                    canvas.drawPath(targetPath, gp)
+                }
+            }
+        }
+
+        when (chip.style) {
+            "neon_outline" -> {
+                // Screenshot-signature luminous neon outline pill with soft colored halo & incandescent inner filament
+                buildFillPaint()?.let { canvas.drawPath(path, it) }
+                drawLayeredGlow(path, 1.08f)
+                buildBorderPaint(borderW, 255)?.let { bp ->
+                    canvas.drawPath(path, bp)
+                    // Bright inner filament core for authentic neon-tube luminance
+                    val coreColor = when (chip.borderMode) {
+                        "gradient" -> Color.WHITE
+                        "adaptive" -> blendChipColors(adaptiveBorderBase, Color.WHITE, 0.55f)
+                        else -> blendChipColors(borderStart, Color.WHITE, 0.62f)
+                    }
+                    val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = (borderW * 0.36f).coerceIn(dp(density, 0.45f), dp(density, 0.95f))
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                        color = coreColor
+                        alpha = (165 + 65 * glowStrength).roundToInt().coerceIn(140, 235)
+                    }
+                    canvas.drawPath(path, corePaint)
+                }
+            }
+            "solid_fill" -> {
+                drawLayeredGlow(path, 0.85f)
+                val effectiveFill = buildFillPaint(alphaOverride = fillAlphaInt.coerceAtLeast(if (chip.fillMode == "none") 0 else 195))
+                    ?: if (chip.borderMode != "none") {
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            style = Paint.Style.FILL
+                            if (chip.borderMode == "gradient") {
+                                shader = createChipLinearGradient(rect, chip.borderGradientAngle, borderStart, borderEnd)
+                            } else {
+                                color = if (chip.borderMode == "adaptive") adaptiveBorderBase else borderStart
+                            }
+                            alpha = 230
+                        }
+                    } else null
+                effectiveFill?.let { canvas.drawPath(path, it) }
+                buildBorderPaint(borderW * 0.85f, 220)?.let { canvas.drawPath(path, it) }
+            }
+            "frosted_glass" -> {
+                drawLayeredGlow(path, 0.60f)
+                val glassAlpha = (fillAlphaInt * 0.58f).roundToInt().coerceIn(24, 150)
+                val baseGlass = buildFillPaint(glassAlpha) ?: Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = if (darkBackdrop) Color.WHITE else Color.BLACK
+                    alpha = 34
+                }
+                canvas.drawPath(path, baseGlass)
+                // Top glass specular wash
+                canvas.save()
+                canvas.clipPath(path)
+                val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    shader = LinearGradient(
+                        rect.left, rect.top, rect.left, rect.top + rect.height() * 0.52f,
+                        Color.argb(if (darkBackdrop) 58 else 92, 255, 255, 255),
+                        Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(rect.left, rect.top, rect.right, rect.centerY(), sheenPaint)
+                canvas.restore()
+                buildBorderPaint(borderW * 0.78f, 195)?.let { canvas.drawPath(path, it) }
+            }
+            "double_ring" -> {
+                buildFillPaint()?.let { canvas.drawPath(path, it) }
+                drawLayeredGlow(path, 0.80f)
+                buildBorderPaint(borderW * 0.92f, 248)?.let { canvas.drawPath(path, it) }
+                val inset = (borderW + dp(density, 1.5f)).coerceAtMost(min(rect.width(), rect.height()) * 0.24f)
+                val innerRect = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+                if (innerRect.width() > dp(density, 4f) && innerRect.height() > dp(density, 4f)) {
+                    val innerPath = buildClockChipPath(innerRect, chip.shape, (cornerPx - inset).coerceAtLeast(dp(density, 1.5f)), density)
+                    buildBorderPaint((borderW * 0.52f).coerceAtLeast(dp(density, 0.65f)), 165)?.let {
+                        canvas.drawPath(innerPath, it)
+                    }
+                }
+            }
+            "accent_glow" -> {
+                buildFillPaint()?.let { canvas.drawPath(path, it) }
+                // Subtle hairline frame
+                buildBorderPaint(dp(density, 0.75f), 85)?.let { canvas.drawPath(path, it) }
+                // Glowing accent bar along the bottom edge clipped inside the chip
+                canvas.save()
+                canvas.clipPath(path)
+                val barH = (borderW * 1.45f).coerceIn(dp(density, 1.8f), dp(density, 3.6f))
+                val barMargin = rect.width() * 0.14f
+                val barLeft = rect.left + barMargin
+                val barRight = rect.right - barMargin
+                val barY = rect.bottom - barH * 0.55f
+                if (chip.glowEnabled) {
+                    val glowRect = RectF(rect.left, rect.bottom - rect.height() * 0.52f, rect.right, rect.bottom)
+                    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.FILL
+                        val gCol = if (chip.borderMode == "none") fillStart else borderStart
+                        shader = LinearGradient(
+                            rect.centerX(), rect.bottom, rect.centerX(), glowRect.top,
+                            Color.argb((120 * glowStrength).roundToInt().coerceIn(25, 165), Color.red(gCol), Color.green(gCol), Color.blue(gCol)),
+                            Color.TRANSPARENT,
+                            Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawRect(glowRect, glowPaint)
+                }
+                buildBorderPaint(barH, 255, fallbackToFill = true)?.let { barPaint ->
+                    canvas.drawLine(barLeft, barY, barRight, barY, barPaint)
+                }
+                canvas.restore()
+            }
+            "cyber_brackets" -> {
+                buildFillPaint((fillAlphaInt * 0.68f).roundToInt())?.let { canvas.drawPath(path, it) }
+                val wing = (min(rect.width() * 0.22f, dp(density, 7.5f))).coerceAtLeast(dp(density, 3.5f))
+                val r = dp(density, 3.2f).coerceAtMost(rect.height() * 0.25f)
+                val bracketPath = Path().apply {
+                    // Left bracket [
+                    moveTo(rect.left + wing, rect.top)
+                    lineTo(rect.left + r, rect.top)
+                    quadTo(rect.left, rect.top, rect.left, rect.top + r)
+                    lineTo(rect.left, rect.bottom - r)
+                    quadTo(rect.left, rect.bottom, rect.left + r, rect.bottom)
+                    lineTo(rect.left + wing, rect.bottom)
+                    // Right bracket ]
+                    moveTo(rect.right - wing, rect.top)
+                    lineTo(rect.right - r, rect.top)
+                    quadTo(rect.right, rect.top, rect.right, rect.top + r)
+                    lineTo(rect.right, rect.bottom - r)
+                    quadTo(rect.right, rect.bottom, rect.right - r, rect.bottom)
+                    lineTo(rect.right - wing, rect.bottom)
+                }
+                drawLayeredGlow(bracketPath, 0.92f)
+                buildBorderPaint(borderW * 1.1f, 255, fallbackToFill = true)?.let { canvas.drawPath(bracketPath, it) }
+            }
+            "split_accent" -> {
+                drawLayeredGlow(path, 0.55f)
+                buildFillPaint()?.let { canvas.drawPath(path, it) }
+                canvas.save()
+                canvas.clipPath(path)
+                val railW = (borderW * 1.9f).coerceIn(dp(density, 2.4f), dp(density, 4.4f))
+                val railPadV = rect.height() * 0.16f
+                val railRect = RectF(
+                    rect.left + dp(density, 2.2f),
+                    rect.top + railPadV,
+                    rect.left + dp(density, 2.2f) + railW,
+                    rect.bottom - railPadV
+                )
+                val railPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    when (chip.borderMode) {
+                        "gradient" -> shader = createChipLinearGradient(railRect, 90, borderStart, borderEnd)
+                        "adaptive" -> color = adaptiveBorderBase
+                        "none" -> color = fillStart
+                        else -> color = borderStart
+                    }
+                    alpha = 255
+                }
+                canvas.drawRoundRect(railRect, railW / 2f, railW / 2f, railPaint)
+                canvas.restore()
+                buildBorderPaint(dp(density, 0.85f), 115)?.let { canvas.drawPath(path, it) }
+            }
+            "outline_clean" -> {
+                if (chip.fillMode != "none" && fillAlphaInt > 0) {
+                    buildFillPaint((fillAlphaInt * 0.35f).roundToInt())?.let { canvas.drawPath(path, it) }
+                }
+                if (chip.glowEnabled) drawLayeredGlow(path, 0.42f)
+                buildBorderPaint(borderW * 0.95f, 245, fallbackToFill = true)?.let { canvas.drawPath(path, it) }
+            }
+            "gradient_mesh" -> {
+                drawLayeredGlow(path, 0.95f)
+                val auroraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    val c0 = if (chip.fillMode == "none") borderStart else fillStart
+                    val c1 = when {
+                        chip.fillMode == "gradient" -> fillEnd
+                        chip.borderMode == "gradient" -> borderEnd
+                        else -> blendChipColors(c0, borderStart, 0.65f)
+                    }
+                    val mid = blendChipColors(blendChipColors(c0, c1, 0.5f), Color.WHITE, 0.18f)
+                    shader = createChipLinearGradient(rect, chip.fillGradientAngle, c0, c1, mid)
+                    alpha = fillAlphaInt.coerceAtLeast(180)
+                }
+                canvas.drawPath(path, auroraPaint)
+                canvas.save()
+                canvas.clipPath(path)
+                val topSheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    shader = LinearGradient(
+                        rect.left, rect.top, rect.left, rect.top + rect.height() * 0.45f,
+                        Color.argb(72, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(rect.left, rect.top, rect.right, rect.centerY(), topSheen)
+                canvas.restore()
+                buildBorderPaint(borderW * 0.85f, 215)?.let { canvas.drawPath(path, it) }
+            }
+            "tactile_bevel" -> {
+                // Raised tactile keycap bevel with subtle drop shadow, top highlight rim & bottom edge shade
+                val shadowPath = Path(path).apply { offset(0f, dp(density, 1.0f)) }
+                canvas.drawPath(shadowPath, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = Color.argb(if (darkBackdrop) 125 else 55, 0, 0, 0)
+                })
+                buildFillPaint(fillAlphaInt.coerceAtLeast(165))?.let { canvas.drawPath(path, it) }
+                canvas.save()
+                canvas.clipPath(path)
+                val bevelGrad = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    shader = LinearGradient(
+                        rect.left, rect.top, rect.left, rect.bottom,
+                        intArrayOf(Color.argb(54, 255, 255, 255), Color.TRANSPARENT, Color.argb(68, 0, 0, 0)),
+                        floatArrayOf(0f, 0.45f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(rect, bevelGrad)
+                canvas.restore()
+                if (chip.glowEnabled) drawLayeredGlow(path, 0.50f)
+                buildBorderPaint(borderW * 0.9f, 215)?.let { canvas.drawPath(path, it) }
+            }
+            else -> {
+                buildFillPaint()?.let { canvas.drawPath(path, it) }
+                drawLayeredGlow(path, 0.85f)
+                buildBorderPaint(borderW, 245)?.let { canvas.drawPath(path, it) }
+            }
+        }
+    }
+
+    fun drawClockChipStylePreview(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        density: Float,
+        chip: ClockChipConfig,
+        darkBackdrop: Boolean = true,
+        sampleText: String = "23:14"
+    ) {
+        val adaptiveFg = if (darkBackdrop) Color.WHITE else Color.parseColor("#0F172A")
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = adaptiveFg
+            textSize = dp(density, 11.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val tw = textPaint.measureText(sampleText)
+        val cx = width / 2f
+        val cy = height / 2f
+        val previewChip = chip.copy(
+            enabled = true,
+            paddingHorizontalDp = chip.paddingHorizontalDp.coerceIn(6f, 10f),
+            paddingVerticalDp = chip.paddingVerticalDp.coerceIn(2.5f, 4.5f)
+        )
+        val halfH = textPaint.textSize * 0.50f
+        drawClockChipBackground(
+            canvas = canvas,
+            contentLeft = cx - tw / 2f,
+            contentRight = cx + tw / 2f,
+            contentTop = cy - halfH,
+            contentBottom = cy + halfH,
+            containerHeight = height,
+            density = density,
+            chip = previewChip,
+            adaptiveFg = adaptiveFg,
+            darkBackdrop = darkBackdrop
+        )
+        canvas.drawText(sampleText, cx, centeredBaselineY(cy, textPaint), textPaint)
     }
 
     fun drawLeftClockCluster(
@@ -6046,29 +6664,66 @@ object StatusBarRenderer {
                     drawCustomLogoRightAnchored(canvas, x + logoW, centerY, density, config, adaptiveFg)
                     x += logoW + itemGap
                 }
+                val chip = config.dualStatusBar.clockChip
+                val chipInsetPx = dp(density, clockChipInsetDp(chip))
                 val baselineY = centeredBaselineY(centerY, timePaint)
                 val timeW = timePaint.measureText(sim.timeText)
-                applyClockTextStyle(timePaint, config, adaptiveFg, x, timeW)
-                canvas.drawText(sim.timeText, x, baselineY, timePaint)
-                if (debugLeftBoxes) {
-                    val th = timePaint.textSize
-                    drawDebugBoundingBox(canvas, x, centerY - th / 2f, x + timeW, centerY + th / 2f, density, amberStroke, amberFill)
-                }
-                x += timeW
-                if (config.dualStatusBar.singleRowShowDate) {
-                    x += itemGap
-                    val dateStr = sim.dateText.ifBlank {
+                val showInlineDate = config.dualStatusBar.singleRowShowDate
+                val dateStr = if (showInlineDate) {
+                    sim.dateText.ifBlank {
                         formatDateForPreview(config.dualStatusBar.clockDateFormat, config.dualStatusBar.clockCustomDatePattern)
                     }
-                    val dateW = datePaint.measureText(dateStr)
-                    applyDateTextStyle(datePaint, config, adaptiveFg, x, dateW, defaultAlpha = 246)
-                    canvas.drawText(dateStr, x, centeredBaselineY(centerY, datePaint), datePaint)
+                } else ""
+                val dateW = if (showInlineDate) datePaint.measureText(dateStr) else 0f
+                val clockContentW = if (showInlineDate) timeW + itemGap + dateW else timeW
+                val contentStartX = x + chipInsetPx
+                if (chip.enabled) {
+                    val halfH = (if (showInlineDate) max(timePaint.textSize, datePaint.textSize) else timePaint.textSize) * 0.50f
+                    drawClockChipBackground(
+                        canvas = canvas,
+                        contentLeft = contentStartX,
+                        contentRight = contentStartX + clockContentW,
+                        contentTop = centerY - halfH,
+                        contentBottom = centerY + halfH,
+                        containerHeight = height,
+                        density = density,
+                        chip = chip,
+                        adaptiveFg = adaptiveFg,
+                        darkBackdrop = sim.darkBackdrop
+                    )
+                }
+                if (showInlineDate && config.dualStatusBar.singleRowDateOrder == "date_first") {
+                    applyDateTextStyle(datePaint, config, adaptiveFg, contentStartX, dateW, defaultAlpha = 246)
+                    canvas.drawText(dateStr, contentStartX, centeredBaselineY(centerY, datePaint), datePaint)
                     if (debugLeftBoxes) {
                         val dh = datePaint.textSize
-                        drawDebugBoundingBox(canvas, x, centerY - dh / 2f, x + dateW, centerY + dh / 2f, density, amberStroke, amberFill)
+                        drawDebugBoundingBox(canvas, contentStartX, centerY - dh / 2f, contentStartX + dateW, centerY + dh / 2f, density, amberStroke, amberFill)
                     }
-                    x += dateW
+                    val timeX = contentStartX + dateW + itemGap
+                    applyClockTextStyle(timePaint, config, adaptiveFg, timeX, timeW)
+                    canvas.drawText(sim.timeText, timeX, baselineY, timePaint)
+                    if (debugLeftBoxes) {
+                        val th = timePaint.textSize
+                        drawDebugBoundingBox(canvas, timeX, centerY - th / 2f, timeX + timeW, centerY + th / 2f, density, amberStroke, amberFill)
+                    }
+                } else {
+                    applyClockTextStyle(timePaint, config, adaptiveFg, contentStartX, timeW)
+                    canvas.drawText(sim.timeText, contentStartX, baselineY, timePaint)
+                    if (debugLeftBoxes) {
+                        val th = timePaint.textSize
+                        drawDebugBoundingBox(canvas, contentStartX, centerY - th / 2f, contentStartX + timeW, centerY + th / 2f, density, amberStroke, amberFill)
+                    }
+                    if (showInlineDate) {
+                        val dateX = contentStartX + timeW + itemGap
+                        applyDateTextStyle(datePaint, config, adaptiveFg, dateX, dateW, defaultAlpha = 246)
+                        canvas.drawText(dateStr, dateX, centeredBaselineY(centerY, datePaint), datePaint)
+                        if (debugLeftBoxes) {
+                            val dh = datePaint.textSize
+                            drawDebugBoundingBox(canvas, dateX, centerY - dh / 2f, dateX + dateW, centerY + dh / 2f, density, amberStroke, amberFill)
+                        }
+                    }
                 }
+                x = contentStartX + clockContentW + chipInsetPx
                 if (hasRightLogo || hasLeftAfterClockWeather || hasLeftBottomWeather || singleRowNotifs || singleRowPillActive) {
                     x += itemGap
                 }
@@ -6336,6 +6991,8 @@ object StatusBarRenderer {
                     textAlign = Paint.Align.CENTER
                 }
 
+                val chip = config.dualStatusBar.clockChip
+                val chipInsetPx = dp(density, clockChipInsetDp(chip))
                 var x = startX
                 if (hasLeftBeforeClockWeather) {
                     drawWeatherBadgeLeftAnchored(canvas, x, midY, density, config, sim, adaptiveFg, rowScale)
@@ -6347,16 +7004,32 @@ object StatusBarRenderer {
                 }
 
                 val dayW = bigDayPaint.measureText(dayNumStr)
-                canvas.drawText(dayNumStr, x, centeredBaselineY(midY, bigDayPaint), bigDayPaint)
-                if (debugLeftBoxes) {
-                    drawDebugBoundingBox(canvas, x, midY - bigDaySizePx / 2f, x + dayW, midY + bigDaySizePx / 2f, density, amberStroke, amberFill)
-                }
-                x += dayW + dp(density, 5.5f * densityScale)
-
                 val weekdayW = weekdayPaint.measureText(weekdayStr)
                 val timeW = stackTimePaint.measureText(sim.timeText)
                 val stackColW = max(weekdayW, timeW)
-                val stackCx = x + stackColW / 2f
+                val dayGap = dp(density, 5.5f * densityScale)
+                val blockContentStartX = x + chipInsetPx
+                val blockContentW = dayW + dayGap + stackColW
+                if (chip.enabled) {
+                    drawClockChipBackground(
+                        canvas = canvas,
+                        contentLeft = blockContentStartX,
+                        contentRight = blockContentStartX + blockContentW,
+                        contentTop = min(midY - bigDaySizePx * 0.44f, topCenterY - weekdayPaint.textSize * 0.48f),
+                        contentBottom = max(midY + bigDaySizePx * 0.44f, bottomCenterY + stackTimePaint.textSize * 0.48f),
+                        containerHeight = height,
+                        density = density,
+                        chip = chip,
+                        adaptiveFg = adaptiveFg,
+                        darkBackdrop = sim.darkBackdrop
+                    )
+                }
+                canvas.drawText(dayNumStr, blockContentStartX, centeredBaselineY(midY, bigDayPaint), bigDayPaint)
+                if (debugLeftBoxes) {
+                    drawDebugBoundingBox(canvas, blockContentStartX, midY - bigDaySizePx / 2f, blockContentStartX + dayW, midY + bigDaySizePx / 2f, density, amberStroke, amberFill)
+                }
+                val stackLeft = blockContentStartX + dayW + dayGap
+                val stackCx = stackLeft + stackColW / 2f
                 applyDateTextStyle(weekdayPaint, config, adaptiveFg, stackCx - weekdayW / 2f, weekdayW, defaultAlpha = 245)
                 applyClockTextStyle(stackTimePaint, config, adaptiveFg, stackCx - timeW / 2f, timeW)
                 canvas.drawText(weekdayStr, stackCx, centeredBaselineY(topCenterY, weekdayPaint), weekdayPaint)
@@ -6364,10 +7037,10 @@ object StatusBarRenderer {
                 if (debugLeftBoxes) {
                     val wh = weekdayPaint.textSize
                     val th = stackTimePaint.textSize
-                    drawDebugBoundingBox(canvas, x, topCenterY - wh / 2f, x + stackColW, topCenterY + wh / 2f, density, amberStroke, amberFill)
-                    drawDebugBoundingBox(canvas, x, bottomCenterY - th / 2f, x + stackColW, bottomCenterY + th / 2f, density, amberStroke, amberFill)
+                    drawDebugBoundingBox(canvas, stackLeft, topCenterY - wh / 2f, stackLeft + stackColW, topCenterY + wh / 2f, density, amberStroke, amberFill)
+                    drawDebugBoundingBox(canvas, stackLeft, bottomCenterY - th / 2f, stackLeft + stackColW, bottomCenterY + th / 2f, density, amberStroke, amberFill)
                 }
-                x += stackColW
+                x = blockContentStartX + blockContentW + chipInsetPx
 
                 if (hasRightLogo || hasLeftBottomLogo) {
                     x += itemGap
@@ -6385,6 +7058,8 @@ object StatusBarRenderer {
                 // Modeled after AncientOS status_bar_dual.xml — Credit: AncientOS
                 // Row 1 (Top Left, indented by dual_margin_side): Single-line Clock
                 // Row 2 (Bottom Left): Custom Logo (left_bottom_row) + Notification Alert Icons / Live Pill
+                val chip = config.dualStatusBar.clockChip
+                val chipInsetPx = dp(density, clockChipInsetDp(chip))
                 val baselineY = centeredBaselineY(topCenterY, timePaint)
                 var x = startX + dp(density, 4f)
                 if (hasLeftBeforeClockWeather) {
@@ -6396,13 +7071,29 @@ object StatusBarRenderer {
                     x += logoW + itemGap
                 }
                 val timeW = timePaint.measureText(sim.timeText)
-                applyClockTextStyle(timePaint, config, adaptiveFg, x, timeW)
-                canvas.drawText(sim.timeText, x, baselineY, timePaint)
+                val timeStartX = x + chipInsetPx
+                if (chip.enabled) {
+                    val halfH = timePaint.textSize * 0.48f
+                    drawClockChipBackground(
+                        canvas = canvas,
+                        contentLeft = timeStartX,
+                        contentRight = timeStartX + timeW,
+                        contentTop = topCenterY - halfH,
+                        contentBottom = topCenterY + halfH,
+                        containerHeight = height,
+                        density = density,
+                        chip = chip,
+                        adaptiveFg = adaptiveFg,
+                        darkBackdrop = sim.darkBackdrop
+                    )
+                }
+                applyClockTextStyle(timePaint, config, adaptiveFg, timeStartX, timeW)
+                canvas.drawText(sim.timeText, timeStartX, baselineY, timePaint)
                 if (debugLeftBoxes) {
                     val th = timePaint.textSize
-                    drawDebugBoundingBox(canvas, x, topCenterY - th / 2f, x + timeW, topCenterY + th / 2f, density, amberStroke, amberFill)
+                    drawDebugBoundingBox(canvas, timeStartX, topCenterY - th / 2f, timeStartX + timeW, topCenterY + th / 2f, density, amberStroke, amberFill)
                 }
-                x += timeW
+                x = timeStartX + timeW + chipInsetPx
                 if (hasRightLogo) {
                     x += itemGap
                     drawCustomLogoRightAnchored(canvas, x + logoW, topCenterY, density, config, adaptiveFg)
@@ -6470,6 +7161,8 @@ object StatusBarRenderer {
                 }
             }
             "clock_date_top_notifs_bottom" -> {
+                val chip = config.dualStatusBar.clockChip
+                val chipInsetPx = dp(density, clockChipInsetDp(chip))
                 val baselineY = centeredBaselineY(topCenterY, timePaint)
                 var x = startX
                 if (hasLeftBeforeClockWeather) {
@@ -6481,25 +7174,66 @@ object StatusBarRenderer {
                     x += logoW + itemGap
                 }
                 val timeW = timePaint.measureText(sim.timeText)
-                applyClockTextStyle(timePaint, config, adaptiveFg, x, timeW)
-                canvas.drawText(sim.timeText, x, baselineY, timePaint)
-                if (debugLeftBoxes) {
-                    val th = timePaint.textSize
-                    drawDebugBoundingBox(canvas, x, topCenterY - th / 2f, x + timeW, topCenterY + th / 2f, density, amberStroke, amberFill)
-                }
-                x += timeW + itemGap
-                if (hasRightLogo) {
-                    drawCustomLogoRightAnchored(canvas, x + logoW, topCenterY, density, config, adaptiveFg)
-                    x += logoW + itemGap
-                }
                 val dateW = datePaint.measureText(dateStr)
-                applyDateTextStyle(datePaint, config, adaptiveFg, x, dateW)
-                canvas.drawText(dateStr, x, baselineY, datePaint)
-                if (debugLeftBoxes) {
-                    val dh = datePaint.textSize
-                    drawDebugBoundingBox(canvas, x, topCenterY - dh / 2f, x + dateW, topCenterY + dh / 2f, density, amberStroke, amberFill)
+                val innerLogoExtra = if (hasRightLogo) logoW + itemGap else 0f
+                val contentStartX = x + chipInsetPx
+                val contentTotalW = timeW + itemGap + innerLogoExtra + dateW
+                if (chip.enabled) {
+                    val halfH = max(timePaint.textSize, datePaint.textSize) * 0.48f
+                    drawClockChipBackground(
+                        canvas = canvas,
+                        contentLeft = contentStartX,
+                        contentRight = contentStartX + contentTotalW,
+                        contentTop = topCenterY - halfH,
+                        contentBottom = topCenterY + halfH,
+                        containerHeight = height,
+                        density = density,
+                        chip = chip,
+                        adaptiveFg = adaptiveFg,
+                        darkBackdrop = sim.darkBackdrop
+                    )
                 }
-                x += dateW
+                var cx = contentStartX
+                if (config.dualStatusBar.singleRowDateOrder == "date_first") {
+                    applyDateTextStyle(datePaint, config, adaptiveFg, cx, dateW)
+                    canvas.drawText(dateStr, cx, baselineY, datePaint)
+                    if (debugLeftBoxes) {
+                        val dh = datePaint.textSize
+                        drawDebugBoundingBox(canvas, cx, topCenterY - dh / 2f, cx + dateW, topCenterY + dh / 2f, density, amberStroke, amberFill)
+                    }
+                    cx += dateW + itemGap
+                    if (hasRightLogo) {
+                        drawCustomLogoRightAnchored(canvas, cx + logoW, topCenterY, density, config, adaptiveFg)
+                        cx += logoW + itemGap
+                    }
+                    applyClockTextStyle(timePaint, config, adaptiveFg, cx, timeW)
+                    canvas.drawText(sim.timeText, cx, baselineY, timePaint)
+                    if (debugLeftBoxes) {
+                        val th = timePaint.textSize
+                        drawDebugBoundingBox(canvas, cx, topCenterY - th / 2f, cx + timeW, topCenterY + th / 2f, density, amberStroke, amberFill)
+                    }
+                    cx += timeW
+                } else {
+                    applyClockTextStyle(timePaint, config, adaptiveFg, cx, timeW)
+                    canvas.drawText(sim.timeText, cx, baselineY, timePaint)
+                    if (debugLeftBoxes) {
+                        val th = timePaint.textSize
+                        drawDebugBoundingBox(canvas, cx, topCenterY - th / 2f, cx + timeW, topCenterY + th / 2f, density, amberStroke, amberFill)
+                    }
+                    cx += timeW + itemGap
+                    if (hasRightLogo) {
+                        drawCustomLogoRightAnchored(canvas, cx + logoW, topCenterY, density, config, adaptiveFg)
+                        cx += logoW + itemGap
+                    }
+                    applyDateTextStyle(datePaint, config, adaptiveFg, cx, dateW)
+                    canvas.drawText(dateStr, cx, baselineY, datePaint)
+                    if (debugLeftBoxes) {
+                        val dh = datePaint.textSize
+                        drawDebugBoundingBox(canvas, cx, topCenterY - dh / 2f, cx + dateW, topCenterY + dh / 2f, density, amberStroke, amberFill)
+                    }
+                    cx += dateW
+                }
+                x = cx + chipInsetPx
                 if (hasLeftAfterClockWeather) {
                     x += itemGap
                     drawWeatherBadgeLeftAnchored(canvas, x, topCenterY, density, config, sim, adaptiveFg, rowScale)
@@ -6562,6 +7296,29 @@ object StatusBarRenderer {
                 }
             }
             "clock_top_notifs_bottom" -> {
+                val chip = config.dualStatusBar.clockChip
+                val chipInsetPx = dp(density, clockChipInsetDp(chip))
+                val timeW = timePaint.measureText(sim.timeText)
+                val dateW = datePaint.measureText(dateStr)
+                val topLead = (if (hasLeftBeforeClockWeather) leftWeatherWPx + itemGap else 0f) +
+                    (if (hasLeftLogo) logoW + itemGap else 0f)
+                val botLead = if (hasLeftBottomLogo) logoW + itemGap else 0f
+                val chipLeftContent = startX + min(topLead, botLead) + chipInsetPx
+                val chipRightContent = max(startX + topLead + chipInsetPx + timeW, startX + botLead + chipInsetPx + dateW)
+                if (chip.enabled) {
+                    drawClockChipBackground(
+                        canvas = canvas,
+                        contentLeft = chipLeftContent,
+                        contentRight = chipRightContent,
+                        contentTop = topCenterY - timePaint.textSize * 0.48f,
+                        contentBottom = bottomCenterY + datePaint.textSize * 0.48f,
+                        containerHeight = height,
+                        density = density,
+                        chip = chip,
+                        adaptiveFg = adaptiveFg,
+                        darkBackdrop = sim.darkBackdrop
+                    )
+                }
                 var topX = startX
                 if (hasLeftBeforeClockWeather) {
                     drawWeatherBadgeLeftAnchored(canvas, topX, topCenterY, density, config, sim, adaptiveFg, rowScale)
@@ -6571,10 +7328,10 @@ object StatusBarRenderer {
                     drawCustomLogoRightAnchored(canvas, topX + logoW, topCenterY, density, config, adaptiveFg)
                     topX += logoW + itemGap
                 }
-                val timeW = timePaint.measureText(sim.timeText)
+                topX += chipInsetPx
                 applyClockTextStyle(timePaint, config, adaptiveFg, topX, timeW)
                 canvas.drawText(sim.timeText, topX, centeredBaselineY(topCenterY, timePaint), timePaint)
-                topX += timeW
+                topX += timeW + chipInsetPx
                 if (hasRightLogo) {
                     topX += itemGap
                     drawCustomLogoRightAnchored(canvas, topX + logoW, topCenterY, density, config, adaptiveFg)
@@ -6592,10 +7349,10 @@ object StatusBarRenderer {
                     drawCustomLogoRightAnchored(canvas, x + logoW, bottomCenterY, density, config, adaptiveFg)
                     x += logoW + itemGap
                 }
-                val dateW = datePaint.measureText(dateStr)
+                x += chipInsetPx
                 applyDateTextStyle(datePaint, config, adaptiveFg, x, dateW)
                 canvas.drawText(dateStr, x, centeredBaselineY(bottomCenterY, datePaint), datePaint)
-                x += dateW
+                x += dateW + chipInsetPx
                 if (hasLeftBottomWeather) {
                     x += itemGap
                     drawWeatherBadgeLeftAnchored(canvas, x, bottomCenterY, density, config, sim, adaptiveFg, rowScale)
@@ -6605,6 +7362,8 @@ object StatusBarRenderer {
                 drawSideAlertsBesideStack(max(row1W, row2W))
             }
             "logo_top_clock_bottom" -> {
+                val chip = config.dualStatusBar.clockChip
+                val chipInsetPx = dp(density, clockChipInsetDp(chip))
                 var x = startX
                 if (hasLeftLogo || hasRightLogo) {
                     drawCustomLogoRightAnchored(canvas, x + logoW, topCenterY, density, config, adaptiveFg)
@@ -6624,9 +7383,25 @@ object StatusBarRenderer {
                     bx += leftWeatherWPx + itemGap
                 }
                 val timeW = timePaint.measureText(sim.timeText)
-                applyClockTextStyle(timePaint, config, adaptiveFg, bx, timeW)
-                canvas.drawText(sim.timeText, bx, centeredBaselineY(bottomCenterY, timePaint), timePaint)
-                bx += timeW
+                val timeStartX = bx + chipInsetPx
+                if (chip.enabled) {
+                    val halfH = timePaint.textSize * 0.48f
+                    drawClockChipBackground(
+                        canvas = canvas,
+                        contentLeft = timeStartX,
+                        contentRight = timeStartX + timeW,
+                        contentTop = bottomCenterY - halfH,
+                        contentBottom = bottomCenterY + halfH,
+                        containerHeight = height,
+                        density = density,
+                        chip = chip,
+                        adaptiveFg = adaptiveFg,
+                        darkBackdrop = sim.darkBackdrop
+                    )
+                }
+                applyClockTextStyle(timePaint, config, adaptiveFg, timeStartX, timeW)
+                canvas.drawText(sim.timeText, timeStartX, centeredBaselineY(bottomCenterY, timePaint), timePaint)
+                bx = timeStartX + timeW + chipInsetPx
                 if (hasLeftBottomLogo) {
                     bx += itemGap
                     drawCustomLogoRightAnchored(canvas, bx + logoW, bottomCenterY, density, config, adaptiveFg)
@@ -6642,6 +7417,29 @@ object StatusBarRenderer {
             }
             else -> {
                 // clock_top_date_bottom
+                val chip = config.dualStatusBar.clockChip
+                val chipInsetPx = dp(density, clockChipInsetDp(chip))
+                val timeW = timePaint.measureText(sim.timeText)
+                val dateW = datePaint.measureText(dateStr)
+                val topLead = (if (hasLeftBeforeClockWeather) leftWeatherWPx + itemGap else 0f) +
+                    (if (hasLeftLogo) logoW + itemGap else 0f)
+                val botLead = if (hasLeftBottomLogo) logoW + itemGap else 0f
+                val chipLeftContent = startX + min(topLead, botLead) + chipInsetPx
+                val chipRightContent = max(startX + topLead + chipInsetPx + timeW, startX + botLead + chipInsetPx + dateW)
+                if (chip.enabled) {
+                    drawClockChipBackground(
+                        canvas = canvas,
+                        contentLeft = chipLeftContent,
+                        contentRight = chipRightContent,
+                        contentTop = topCenterY - timePaint.textSize * 0.48f,
+                        contentBottom = bottomCenterY + datePaint.textSize * 0.48f,
+                        containerHeight = height,
+                        density = density,
+                        chip = chip,
+                        adaptiveFg = adaptiveFg,
+                        darkBackdrop = sim.darkBackdrop
+                    )
+                }
                 var x = startX
                 if (hasLeftBeforeClockWeather) {
                     drawWeatherBadgeLeftAnchored(canvas, x, topCenterY, density, config, sim, adaptiveFg, rowScale)
@@ -6651,10 +7449,10 @@ object StatusBarRenderer {
                     drawCustomLogoRightAnchored(canvas, x + logoW, topCenterY, density, config, adaptiveFg)
                     x += logoW + itemGap
                 }
-                val timeW = timePaint.measureText(sim.timeText)
+                x += chipInsetPx
                 applyClockTextStyle(timePaint, config, adaptiveFg, x, timeW)
                 canvas.drawText(sim.timeText, x, centeredBaselineY(topCenterY, timePaint), timePaint)
-                x += timeW
+                x += timeW + chipInsetPx
                 if (hasRightLogo) {
                     x += itemGap
                     drawCustomLogoRightAnchored(canvas, x + logoW, topCenterY, density, config, adaptiveFg)
@@ -6671,10 +7469,10 @@ object StatusBarRenderer {
                     drawCustomLogoRightAnchored(canvas, bx + logoW, bottomCenterY, density, config, adaptiveFg)
                     bx += logoW + itemGap
                 }
-                val dateW = datePaint.measureText(dateStr)
+                bx += chipInsetPx
                 applyDateTextStyle(datePaint, config, adaptiveFg, bx, dateW)
                 canvas.drawText(dateStr, bx, centeredBaselineY(bottomCenterY, datePaint), datePaint)
-                bx += dateW
+                bx += dateW + chipInsetPx
                 if (hasLeftBottomWeather) {
                     bx += itemGap
                     drawWeatherBadgeLeftAnchored(canvas, bx, bottomCenterY, density, config, sim, adaptiveFg, rowScale)

@@ -278,7 +278,7 @@ private enum class OneUiSettingsPage(
         "Clock, Alerts & Media",
         "clock",
         0xFF0891B2,
-        listOf("clock", "time", "am", "pm", "am/pm", "seconds", "24h", "12h", "date", "format", "single line", "font size", "margin", "offset", "quickstar", "good lock", "position", "right", "center", "left", "hide clock", "move clock", "color", "tint", "gradient", "hex", "clock color", "date color")
+        listOf("clock", "time", "am", "pm", "am/pm", "seconds", "24h", "12h", "date", "format", "single line", "font size", "margin", "offset", "quickstar", "good lock", "position", "right", "center", "left", "hide clock", "move clock", "color", "tint", "gradient", "hex", "clock color", "date color", "chip", "clock chip", "pill", "neon", "outline", "border", "glow", "background", "badge", "capsule", "frosted", "bevel", "brackets")
     ),
     NOTIFICATIONS(
         "Notifications & Live Pill",
@@ -1375,6 +1375,7 @@ private fun OneUiSettingsHome(
                         if ((!dualClockOn || (config.isClockOnRight() && dual.clockRightRow != "stacked")) && dual.singleRowShowDate) add("Date")
                         if (dual.clockColorMode == "solid") add("Custom Color")
                         else if (dual.clockColorMode == "gradient") add("Gradient")
+                        if (dual.clockChip.enabled) add("Chip")
                     }
                     when {
                         config.usesDualLeftClock() -> {
@@ -3695,6 +3696,24 @@ private class StyleGlyphPreviewView(context: Context) : View(context) {
                 config = cfg,
                 logoId = styleId,
                 darkBackdrop = darkBackdrop
+            )
+            "clock_chip_style" -> StatusBarRenderer.drawClockChipStylePreview(
+                canvas = canvas,
+                width = w,
+                height = h,
+                density = d,
+                chip = cfg.dualStatusBar.clockChip.copy(enabled = true, style = styleId),
+                darkBackdrop = darkBackdrop,
+                sampleText = "23:14"
+            )
+            "clock_chip_shape" -> StatusBarRenderer.drawClockChipStylePreview(
+                canvas = canvas,
+                width = w,
+                height = h,
+                density = d,
+                chip = cfg.dualStatusBar.clockChip.copy(enabled = true, shape = styleId),
+                darkBackdrop = darkBackdrop,
+                sampleText = "23:14"
             )
         }
     }
@@ -8718,6 +8737,27 @@ private fun CustomizerTab(
                         }
                     )
                 }
+                if (dual.singleRowShowDate) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Inline Date Order", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "time_first" to "Time · Date (23:14 17 Dec)",
+                            "date_first" to "Date · Time (17 Dec 23:14)"
+                        ).forEach { (ordId, ordLabel) ->
+                            FilterChip(
+                                selected = dual.singleRowDateOrder == ordId,
+                                onClick = {
+                                    onUpdateConfig(config.copy(dualStatusBar = dual.copy(singleRowDateOrder = ordId)))
+                                },
+                                label = { Text(ordLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
             }
             }
         }
@@ -8755,6 +8795,7 @@ private fun CustomizerTab(
                         listOf(
                             "short_day_date" to "Mon, Nov 23",
                             "day_month_d" to "Mon 23 Nov",
+                            "day_month" to "17 Dec",
                             "month_day" to "Nov 23",
                             "day_short_num" to "Mon 11/23",
                             "numeric_date" to "11/23",
@@ -8905,6 +8946,515 @@ private fun CustomizerTab(
         }
 
         if (!clockHidden) {
+        val chip = dual.clockChip
+        fun updateChip(transform: (ClockChipConfig) -> ClockChipConfig) {
+            onUpdateConfig(config.copy(dualStatusBar = dual.copy(clockChip = transform(dual.clockChip))))
+        }
+        SectionCard(
+            title = "Clock Chip",
+            subtitle = "Wrap your clock in a glowing neon pill, frosted glass badge, gradient capsule, or custom frame"
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Enable Clock Chip",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Works on left, centered, right, single-line & dual-row clocks",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = chip.enabled,
+                    onCheckedChange = { enabled ->
+                        updateChip { it.copy(enabled = enabled) }
+                    }
+                )
+            }
+
+            if (chip.enabled) {
+                OneUiSettingDivider()
+                Text("Quick Chip Looks", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "Neon Violet" to ClockChipConfig(
+                            enabled = true, style = "neon_outline", shape = "pill",
+                            fillMode = "solid", fillColor = "#161124", fillAlpha = 78,
+                            borderMode = "solid", borderColor = "#A855F7", borderWidthDp = 1.6f,
+                            glowEnabled = true, glowIntensity = 0.78f
+                        ),
+                        "Cyber Gradient" to ClockChipConfig(
+                            enabled = true, style = "neon_outline", shape = "pill",
+                            fillMode = "gradient", fillColor = "#0C1426", fillGradientEndColor = "#1E1136", fillGradientAngle = 0, fillAlpha = 82,
+                            borderMode = "gradient", borderColor = "#38BDF8", borderGradientEndColor = "#A855F7", borderGradientAngle = 0, borderWidthDp = 1.6f,
+                            glowEnabled = true, glowIntensity = 0.72f
+                        ),
+                        "Aurora Glow" to ClockChipConfig(
+                            enabled = true, style = "gradient_mesh", shape = "pill",
+                            fillMode = "gradient", fillColor = "#6366F1", fillGradientEndColor = "#EC4899", fillGradientAngle = 45, fillAlpha = 88,
+                            borderMode = "gradient", borderColor = "#C4B5FD", borderGradientEndColor = "#F9A8D4", borderGradientAngle = 45, borderWidthDp = 1.1f,
+                            glowEnabled = true, glowIntensity = 0.65f
+                        ),
+                        "Sunset Pill" to ClockChipConfig(
+                            enabled = true, style = "solid_fill", shape = "pill",
+                            fillMode = "gradient", fillColor = "#F97316", fillGradientEndColor = "#EC4899", fillGradientAngle = 0, fillAlpha = 92,
+                            borderMode = "none", borderWidthDp = 1.2f,
+                            glowEnabled = true, glowIntensity = 0.50f
+                        ),
+                        "Emerald Matrix" to ClockChipConfig(
+                            enabled = true, style = "neon_outline", shape = "chamfer",
+                            fillMode = "solid", fillColor = "#052012", fillAlpha = 82,
+                            borderMode = "solid", borderColor = "#22C55E", borderWidthDp = 1.5f,
+                            glowEnabled = true, glowIntensity = 0.75f
+                        ),
+                        "Frosted Glass" to ClockChipConfig(
+                            enabled = true, style = "frosted_glass", shape = "pill",
+                            fillMode = "adaptive", fillAlpha = 60,
+                            borderMode = "adaptive", borderWidthDp = 1.0f,
+                            glowEnabled = false, glowIntensity = 0.35f
+                        ),
+                        "HyperOS Blue" to ClockChipConfig(
+                            enabled = true, style = "solid_fill", shape = "pill",
+                            fillMode = "gradient", fillColor = "#2563EB", fillGradientEndColor = "#1D4ED8", fillGradientAngle = 90, fillAlpha = 94,
+                            borderMode = "none", borderWidthDp = 1.0f,
+                            glowEnabled = false, glowIntensity = 0.4f
+                        ),
+                        "Crimson Brackets" to ClockChipConfig(
+                            enabled = true, style = "cyber_brackets", shape = "rounded",
+                            fillMode = "solid", fillColor = "#1E0910", fillAlpha = 75,
+                            borderMode = "gradient", borderColor = "#F43F5E", borderGradientEndColor = "#FB923C", borderGradientAngle = 0, borderWidthDp = 1.7f,
+                            glowEnabled = true, glowIntensity = 0.72f
+                        )
+                    ).forEach { (presetLabel, presetChip) ->
+                        AssistChip(
+                            onClick = {
+                                updateChip {
+                                    presetChip.copy(
+                                        paddingHorizontalDp = it.paddingHorizontalDp,
+                                        paddingVerticalDp = it.paddingVerticalDp
+                                    )
+                                }
+                            },
+                            label = { Text(presetLabel, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                OneUiSettingDivider()
+                Text("Chip Style", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                val chipStyles = listOf(
+                    "neon_outline" to "Neon Halo",
+                    "solid_fill" to "Solid Pill",
+                    "frosted_glass" to "Frosted Glass",
+                    "double_ring" to "Double Ring",
+                    "accent_glow" to "Underglow",
+                    "cyber_brackets" to "Cyber Brackets",
+                    "split_accent" to "Accent Rail",
+                    "outline_clean" to "Clean Outline",
+                    "gradient_mesh" to "Aurora Glow",
+                    "tactile_bevel" to "3D Bevel"
+                )
+                VisualPreviewGrid(items = chipStyles, columns = 2) { (styleId, styleLabel), itemModifier ->
+                    VisualStylePreviewCard(
+                        label = styleLabel,
+                        selected = chip.style == styleId,
+                        onClick = { updateChip { it.copy(style = styleId) } },
+                        modifier = itemModifier,
+                        previewHeightDp = 38
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 4.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0B0E17))
+                        ) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx -> StyleGlyphPreviewView(ctx) },
+                                update = { v -> v.updatePreview("clock_chip_style", styleId, config, sim, true) }
+                            )
+                        }
+                    }
+                }
+
+                OneUiSettingDivider()
+                Text("Chip Shape", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                val chipShapes = listOf(
+                    "pill" to "Pill",
+                    "rounded" to "Rounded",
+                    "chamfer" to "Chamfer",
+                    "leaf" to "Leaf",
+                    "ticket" to "Notched",
+                    "sharp" to "Sharp"
+                )
+                VisualPreviewGrid(items = chipShapes, columns = 3) { (shapeId, shapeLabel), itemModifier ->
+                    VisualStylePreviewCard(
+                        label = shapeLabel,
+                        selected = chip.shape == shapeId,
+                        onClick = { updateChip { it.copy(shape = shapeId) } },
+                        modifier = itemModifier,
+                        previewHeightDp = 34
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 2.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF0B0E17))
+                        ) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx -> StyleGlyphPreviewView(ctx) },
+                                update = { v -> v.updatePreview("clock_chip_shape", shapeId, config, sim, true) }
+                            )
+                        }
+                    }
+                }
+
+                OneUiSettingDivider()
+                Text("Background Fill", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "none" to "None",
+                        "adaptive" to "Adaptive",
+                        "solid" to "Solid Color",
+                        "gradient" to "2-Color Gradient"
+                    ).forEach { (fMode, fLabel) ->
+                        FilterChip(
+                            selected = chip.fillMode == fMode,
+                            onClick = { updateChip { it.copy(fillMode = fMode) } },
+                            label = { Text(fLabel, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                if (chip.fillMode == "solid" || chip.fillMode == "gradient") {
+                    val fillStartLabel = if (chip.fillMode == "gradient") "Fill Gradient Start" else "Fill Color"
+                    Text(fillStartLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    ColorSwatchRow(
+                        selectedHex = chip.fillColor,
+                        onSelect = { hex -> updateChip { it.copy(fillColor = hex) } }
+                    )
+                    var fillStartDraft by remember(chip.fillColor) { mutableStateOf(chip.fillColor) }
+                    val fillStartPreview = try {
+                        Color(AndroidColor.parseColor(fillStartDraft.trim()))
+                    } catch (_: Throwable) {
+                        Color(0xFF161124)
+                    }
+                    OutlinedTextField(
+                        value = fillStartDraft,
+                        onValueChange = { raw ->
+                            val cleaned = raw.trim().take(9)
+                            fillStartDraft = cleaned
+                            if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                                runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
+                                    updateChip { it.copy(fillColor = cleaned.uppercase()) }
+                                }
+                            }
+                        },
+                        label = { Text("$fillStartLabel Hex (e.g. #161124)", fontSize = 11.5.sp) },
+                        singleLine = true,
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(fillStartPreview)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (chip.fillMode == "gradient") {
+                    Text("Fill Gradient End", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    ColorSwatchRow(
+                        selectedHex = chip.fillGradientEndColor,
+                        onSelect = { hex -> updateChip { it.copy(fillGradientEndColor = hex) } }
+                    )
+                    var fillEndDraft by remember(chip.fillGradientEndColor) { mutableStateOf(chip.fillGradientEndColor) }
+                    val fillEndPreview = try {
+                        Color(AndroidColor.parseColor(fillEndDraft.trim()))
+                    } catch (_: Throwable) {
+                        Color(0xFF2E1065)
+                    }
+                    OutlinedTextField(
+                        value = fillEndDraft,
+                        onValueChange = { raw ->
+                            val cleaned = raw.trim().take(9)
+                            fillEndDraft = cleaned
+                            if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                                runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
+                                    updateChip { it.copy(fillGradientEndColor = cleaned.uppercase()) }
+                                }
+                            }
+                        },
+                        label = { Text("Fill Gradient End Hex (e.g. #2E1065)", fontSize = 11.5.sp) },
+                        singleLine = true,
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(fillEndPreview)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Fill Gradient Direction", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            0 to "Horizontal",
+                            45 to "Diagonal ↘",
+                            90 to "Vertical",
+                            135 to "Diagonal ↗"
+                        ).forEach { (ang, angLabel) ->
+                            FilterChip(
+                                selected = chip.fillGradientAngle == ang,
+                                onClick = { updateChip { it.copy(fillGradientAngle = ang) } },
+                                label = { Text(angLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+
+                if (chip.fillMode != "none") {
+                    LabeledSlider(
+                        label = "Fill Opacity",
+                        valueText = "${chip.fillAlpha}%",
+                        value = chip.fillAlpha.toFloat(),
+                        range = 0f..100f,
+                        onValueChange = { v ->
+                            updateChip { it.copy(fillAlpha = v.roundToInt().coerceIn(0, 100)) }
+                        }
+                    )
+                }
+
+                OneUiSettingDivider()
+                Text("Border & Accent", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "none" to "None",
+                        "adaptive" to "Adaptive",
+                        "solid" to "Solid Color",
+                        "gradient" to "2-Color Gradient"
+                    ).forEach { (bMode, bLabel) ->
+                        FilterChip(
+                            selected = chip.borderMode == bMode,
+                            onClick = { updateChip { it.copy(borderMode = bMode) } },
+                            label = { Text(bLabel, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                if (chip.borderMode == "solid" || chip.borderMode == "gradient") {
+                    val borderStartLabel = if (chip.borderMode == "gradient") "Border Gradient Start" else "Border / Glow Color"
+                    Text(borderStartLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    ColorSwatchRow(
+                        selectedHex = chip.borderColor,
+                        onSelect = { hex -> updateChip { it.copy(borderColor = hex) } }
+                    )
+                    var borderStartDraft by remember(chip.borderColor) { mutableStateOf(chip.borderColor) }
+                    val borderStartPreview = try {
+                        Color(AndroidColor.parseColor(borderStartDraft.trim()))
+                    } catch (_: Throwable) {
+                        Color(0xFFA855F7)
+                    }
+                    OutlinedTextField(
+                        value = borderStartDraft,
+                        onValueChange = { raw ->
+                            val cleaned = raw.trim().take(9)
+                            borderStartDraft = cleaned
+                            if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                                runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
+                                    updateChip { it.copy(borderColor = cleaned.uppercase()) }
+                                }
+                            }
+                        },
+                        label = { Text("$borderStartLabel Hex (e.g. #A855F7)", fontSize = 11.5.sp) },
+                        singleLine = true,
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(borderStartPreview)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (chip.borderMode == "gradient") {
+                    Text("Border Gradient End", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    ColorSwatchRow(
+                        selectedHex = chip.borderGradientEndColor,
+                        onSelect = { hex -> updateChip { it.copy(borderGradientEndColor = hex) } }
+                    )
+                    var borderEndDraft by remember(chip.borderGradientEndColor) { mutableStateOf(chip.borderGradientEndColor) }
+                    val borderEndPreview = try {
+                        Color(AndroidColor.parseColor(borderEndDraft.trim()))
+                    } catch (_: Throwable) {
+                        Color(0xFF38BDF8)
+                    }
+                    OutlinedTextField(
+                        value = borderEndDraft,
+                        onValueChange = { raw ->
+                            val cleaned = raw.trim().take(9)
+                            borderEndDraft = cleaned
+                            if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                                runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
+                                    updateChip { it.copy(borderGradientEndColor = cleaned.uppercase()) }
+                                }
+                            }
+                        },
+                        label = { Text("Border Gradient End Hex (e.g. #38BDF8)", fontSize = 11.5.sp) },
+                        singleLine = true,
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(borderEndPreview)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Border Gradient Direction", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            0 to "Horizontal",
+                            45 to "Diagonal ↘",
+                            90 to "Vertical",
+                            135 to "Diagonal ↗"
+                        ).forEach { (ang, angLabel) ->
+                            FilterChip(
+                                selected = chip.borderGradientAngle == ang,
+                                onClick = { updateChip { it.copy(borderGradientAngle = ang) } },
+                                label = { Text(angLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+
+                if (chip.borderMode != "none") {
+                    LabeledSlider(
+                        label = "Border Thickness",
+                        valueText = String.format("%.1fdp", chip.borderWidthDp),
+                        value = chip.borderWidthDp.coerceIn(0.6f, 3.2f),
+                        range = 0.6f..3.2f,
+                        onValueChange = { v ->
+                            val snapped = ((v * 10f).roundToInt() / 10f).coerceIn(0.6f, 3.2f)
+                            updateChip { it.copy(borderWidthDp = snapped) }
+                        }
+                    )
+                }
+
+                OneUiSettingDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Neon Outer Glow", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Soft luminous halo matching border or gradient colors",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = chip.glowEnabled,
+                        onCheckedChange = { g -> updateChip { it.copy(glowEnabled = g) } }
+                    )
+                }
+                if (chip.glowEnabled) {
+                    LabeledSlider(
+                        label = "Glow Intensity",
+                        valueText = "${(chip.glowIntensity * 100f).roundToInt()}%",
+                        value = chip.glowIntensity.coerceIn(0.1f, 1.0f),
+                        range = 0.1f..1.0f,
+                        onValueChange = { v ->
+                            val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(0.1f, 1.0f)
+                            updateChip { it.copy(glowIntensity = snapped) }
+                        }
+                    )
+                }
+
+                if (chip.shape == "rounded") {
+                    LabeledSlider(
+                        label = "Corner Radius",
+                        valueText = String.format("%.1fdp", chip.cornerRadiusDp),
+                        value = chip.cornerRadiusDp.coerceIn(2f, 16f),
+                        range = 2f..16f,
+                        onValueChange = { v ->
+                            val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(2f, 16f)
+                            updateChip { it.copy(cornerRadiusDp = snapped) }
+                        }
+                    )
+                }
+
+                LabeledSlider(
+                    label = "Horizontal Padding",
+                    valueText = String.format("%.1fdp", chip.paddingHorizontalDp),
+                    value = chip.paddingHorizontalDp.coerceIn(3f, 14f),
+                    range = 3f..14f,
+                    onValueChange = { v ->
+                        val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(3f, 14f)
+                        updateChip { it.copy(paddingHorizontalDp = snapped) }
+                    }
+                )
+
+                LabeledSlider(
+                    label = "Vertical Padding",
+                    valueText = String.format("%.1fdp", chip.paddingVerticalDp),
+                    value = chip.paddingVerticalDp.coerceIn(1f, 6f),
+                    range = 1f..6f,
+                    onValueChange = { v ->
+                        val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(1f, 6f)
+                        updateChip { it.copy(paddingVerticalDp = snapped) }
+                    }
+                )
+
+                ResetDefaultsButton(
+                    label = "Reset Clock Chip to Default Neon Violet",
+                    onClick = { updateChip { ClockChipConfig(enabled = true) } }
+                )
+            }
+        }
+
         SectionCard(
             title = "Clock & Date Colors",
             subtitle = "Tint your status bar clock with a solid color, 2-color gradient, and independent date color"

@@ -258,6 +258,8 @@ data class DualStatusBarConfig(
     val clockGradientEndColor: String = "#A855F7",
     val dateColorMode: String = "match_clock", // "match_clock" | "adaptive" | "custom"
     val dateCustomColor: String = "#94A3B8",
+    val singleRowDateOrder: String = "time_first", // "time_first" | "date_first"
+    val clockChip: ClockChipConfig = ClockChipConfig(),
     // Clock Position (Single-Line & Dual Status Bar)
     val clockPosition: String = "left", // "left" | "center" | "right_before_icons" | "right_before_battery" | "right_far_end" | "hidden"
     val clockRightRow: String = "top", // "top" | "bottom" | "stacked" (when dualStatusBar.enabled && clock is on right)
@@ -267,6 +269,27 @@ data class DualStatusBarConfig(
     val ancientBatteryBar: Boolean = false,
     val ancientBigDayColorMode: String = "custom",
     val ancientBigDayColor: String = "#7A82B8"
+)
+
+data class ClockChipConfig(
+    val enabled: Boolean = false,
+    val style: String = "neon_outline", // "neon_outline" | "solid_fill" | "frosted_glass" | "double_ring" | "accent_glow" | "cyber_brackets" | "split_accent" | "outline_clean" | "gradient_mesh" | "tactile_bevel"
+    val shape: String = "pill", // "pill" | "rounded" | "chamfer" | "leaf" | "ticket" | "sharp"
+    val fillMode: String = "solid", // "none" | "adaptive" | "solid" | "gradient"
+    val fillColor: String = "#161124",
+    val fillGradientEndColor: String = "#2E1065",
+    val fillGradientAngle: Int = 0, // 0 | 45 | 90 | 135
+    val fillAlpha: Int = 78, // 0..100
+    val borderMode: String = "solid", // "none" | "adaptive" | "solid" | "gradient"
+    val borderColor: String = "#A855F7",
+    val borderGradientEndColor: String = "#38BDF8",
+    val borderGradientAngle: Int = 0, // 0 | 45 | 90 | 135
+    val borderWidthDp: Float = 1.6f, // 0.6..3.2
+    val glowEnabled: Boolean = true,
+    val glowIntensity: Float = 0.72f, // 0.1..1.0
+    val cornerRadiusDp: Float = 10f, // 2..16 (for rounded shape)
+    val paddingHorizontalDp: Float = 7.5f, // 3..14
+    val paddingVerticalDp: Float = 2.5f // 1..6
 )
 
 data class StatusBarLogoConfig(
@@ -944,6 +967,7 @@ data class StatusBarConfig(
                 dualStatusBar.clockShowSeconds ||
                 dualStatusBar.clock24HourMode != "system" ||
                 dualStatusBar.clockColorMode != "adaptive" ||
+                dualStatusBar.clockChip.enabled ||
                 StatusBarFontManager.isSlotCustomized(this, StatusBarFontSlot.CLOCK)
             )
     }
@@ -2104,6 +2128,28 @@ YWxzZX19
             put("clockGradientEndColor", c.dualStatusBar.clockGradientEndColor)
             put("dateColorMode", c.dualStatusBar.dateColorMode)
             put("dateCustomColor", c.dualStatusBar.dateCustomColor)
+            put("singleRowDateOrder", c.dualStatusBar.singleRowDateOrder)
+            put("clockChip", JSONObject().apply {
+                val chip = c.dualStatusBar.clockChip
+                put("enabled", chip.enabled)
+                put("style", chip.style)
+                put("shape", chip.shape)
+                put("fillMode", chip.fillMode)
+                put("fillColor", chip.fillColor)
+                put("fillGradientEndColor", chip.fillGradientEndColor)
+                put("fillGradientAngle", chip.fillGradientAngle)
+                put("fillAlpha", chip.fillAlpha)
+                put("borderMode", chip.borderMode)
+                put("borderColor", chip.borderColor)
+                put("borderGradientEndColor", chip.borderGradientEndColor)
+                put("borderGradientAngle", chip.borderGradientAngle)
+                put("borderWidthDp", chip.borderWidthDp.toDouble())
+                put("glowEnabled", chip.glowEnabled)
+                put("glowIntensity", chip.glowIntensity.toDouble())
+                put("cornerRadiusDp", chip.cornerRadiusDp.toDouble())
+                put("paddingHorizontalDp", chip.paddingHorizontalDp.toDouble())
+                put("paddingVerticalDp", chip.paddingVerticalDp.toDouble())
+            })
             put("clockPosition", c.dualStatusBar.clockPosition)
             put("clockRightRow", c.dualStatusBar.clockRightRow)
             put("clockCenterOffsetX", c.dualStatusBar.clockCenterOffsetX)
@@ -2890,6 +2936,52 @@ YWxzZX19
                     else -> "match_clock"
                 },
                 dateCustomColor = dualObj?.optString("dateCustomColor", "#94A3B8")?.ifBlank { "#94A3B8" } ?: "#94A3B8",
+                singleRowDateOrder = when (dualObj?.optString("singleRowDateOrder", "time_first")) {
+                    "date_first" -> "date_first"
+                    else -> "time_first"
+                },
+                clockChip = dualObj?.optJSONObject("clockChip")?.let { chipObj ->
+                    ClockChipConfig(
+                        enabled = chipObj.optBoolean("enabled", false),
+                        style = when (chipObj.optString("style", "neon_outline")) {
+                            "neon_outline", "solid_fill", "frosted_glass", "double_ring",
+                            "accent_glow", "cyber_brackets", "split_accent", "outline_clean",
+                            "gradient_mesh", "tactile_bevel" -> chipObj.optString("style", "neon_outline")
+                            else -> "neon_outline"
+                        },
+                        shape = when (chipObj.optString("shape", "pill")) {
+                            "pill", "rounded", "chamfer", "leaf", "ticket", "sharp" -> chipObj.optString("shape", "pill")
+                            else -> "pill"
+                        },
+                        fillMode = when (chipObj.optString("fillMode", "solid")) {
+                            "none", "adaptive", "solid", "gradient" -> chipObj.optString("fillMode", "solid")
+                            else -> "solid"
+                        },
+                        fillColor = chipObj.optString("fillColor", "#161124").ifBlank { "#161124" },
+                        fillGradientEndColor = chipObj.optString("fillGradientEndColor", "#2E1065").ifBlank { "#2E1065" },
+                        fillGradientAngle = when (chipObj.optInt("fillGradientAngle", 0)) {
+                            45, 90, 135 -> chipObj.optInt("fillGradientAngle", 0)
+                            else -> 0
+                        },
+                        fillAlpha = chipObj.optInt("fillAlpha", 78).coerceIn(0, 100),
+                        borderMode = when (chipObj.optString("borderMode", "solid")) {
+                            "none", "adaptive", "solid", "gradient" -> chipObj.optString("borderMode", "solid")
+                            else -> "solid"
+                        },
+                        borderColor = chipObj.optString("borderColor", "#A855F7").ifBlank { "#A855F7" },
+                        borderGradientEndColor = chipObj.optString("borderGradientEndColor", "#38BDF8").ifBlank { "#38BDF8" },
+                        borderGradientAngle = when (chipObj.optInt("borderGradientAngle", 0)) {
+                            45, 90, 135 -> chipObj.optInt("borderGradientAngle", 0)
+                            else -> 0
+                        },
+                        borderWidthDp = chipObj.optDouble("borderWidthDp", 1.6).toFloat().coerceIn(0.6f, 3.2f),
+                        glowEnabled = chipObj.optBoolean("glowEnabled", true),
+                        glowIntensity = chipObj.optDouble("glowIntensity", 0.72).toFloat().coerceIn(0.1f, 1.0f),
+                        cornerRadiusDp = chipObj.optDouble("cornerRadiusDp", 10.0).toFloat().coerceIn(2f, 16f),
+                        paddingHorizontalDp = chipObj.optDouble("paddingHorizontalDp", 7.5).toFloat().coerceIn(3f, 14f),
+                        paddingVerticalDp = chipObj.optDouble("paddingVerticalDp", 2.5).toFloat().coerceIn(1f, 6f)
+                    )
+                } ?: ClockChipConfig(),
                 clockPosition = when (dualObj?.optString("clockPosition", "left")) {
                     "center", "right_before_icons", "right_before_battery", "right_far_end", "hidden" ->
                         dualObj.optString("clockPosition", "left")
