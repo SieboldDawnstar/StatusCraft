@@ -502,7 +502,7 @@ object StatusBarRenderer {
             "circular_ring", "dash_gauge" -> 17f * batWScale
             "vertical_classic" -> 11f * batWScale
             "velo_capsule", "plush_capsule", "halo_capsule" -> 13.5f * batWScale
-            "slate_pill", "pulse_pill" -> 21.5f * batWScale
+            "slate_pill", "pulse_pill", "prism_pill", "glyph_pill", "chip_badge", "apex_bar", "air_capsule", "pixel8_bar" -> 22.5f * batWScale
             "text_only" -> 32f * batWScale
             else -> 30f * batWScale
         } else 0f
@@ -538,7 +538,8 @@ object StatusBarRenderer {
         val badgeW = if (shouldShowNetworkBadge(config, sim)) {
             (sim.networkType.length * 7.4f + 5f) * badgeOvScale
         } else 0f
-        val sigTotalW = if (showSignal) (20f * sigWScale * sigOvScale) + badgeW else 0f
+        val sigBaseDp = if (config.signalStyle == "compact_quad") 11.5f else 20f
+        val sigTotalW = if (showSignal) (sigBaseDp * sigWScale * sigOvScale) + badgeW else 0f
         val wifiOvScale = config.wifiStyleOverride.scale.coerceIn(0.65f, 1.50f)
         val wifiBadgeOvScale = config.wifiBadgeStyle.scale.coerceIn(0.65f, 1.50f)
         val wifiStd = resolveVisibleWifiStandard(config, sim)
@@ -547,7 +548,8 @@ object StatusBarRenderer {
             wifiStd.length >= 2 -> 6.5f * wifiBadgeOvScale
             else -> 4.0f * wifiBadgeOvScale
         }
-        val wifiW = if (sim.wifiEnabled) (18f * wifiOvScale) + wifiStdExtraW else 0f
+        val wifiBaseDp = if (config.wifiStyle == "compact_quad") 11.5f else 18f
+        val wifiW = if (sim.wifiEnabled) (wifiBaseDp * wifiOvScale) + wifiStdExtraW else 0f
         var sysW = 0f
         var sysCount = 0
         val sys = config.systemIcons
@@ -1878,7 +1880,7 @@ object StatusBarRenderer {
             "minimal_bar" -> dp(density, 5.2f) * batHScale * batStrokeScale
             "vertical_classic" -> dp(density, 14.5f) * batHScale
             "velo_capsule", "plush_capsule", "halo_capsule" -> dp(density, 15.5f) * batHScale
-            "slate_pill", "pulse_pill" -> dp(density, 13.5f) * batHScale
+            "slate_pill", "pulse_pill", "prism_pill", "glyph_pill", "chip_badge", "apex_bar", "air_capsule", "pixel8_bar" -> dp(density, 13.5f) * batHScale
             "segmented_4" -> dp(density, 13.5f) * batHScale
             else -> dp(density, 14f) * batHScale
         }
@@ -1890,9 +1892,12 @@ object StatusBarRenderer {
         if (config.customIconPack.useCustomSignal && config.customIconPack.signalByLevel.isNotEmpty()) {
             return dp(density, 15f) * sigHScale
         }
+        if (BuiltInIconPacks.findPack(config.signalStyle) != null) {
+            return dp(density, PACK_ICON_BASELINE_DP) * sigHScale
+        }
         return when (config.signalStyle) {
-            "aosp_wedge" -> dp(density, 15f) * sigHScale
-            "velo", "plush", "halo", "slate", "pulse" -> dp(density, PACK_ICON_BASELINE_DP) * sigHScale
+            "aosp_wedge", "split_wedge" -> dp(density, 15f) * sigHScale
+            "compact_quad" -> dp(density, 12.0f) * sigHScale
             "minimal_dots" -> dp(density, 2.7f) * sigStrokeScale * sigHScale.coerceAtMost(1.25f)
             "stacked_dual" -> dp(density, 13.4f) * sigHScale
             else -> dp(density, 14.8f) * sigHScale
@@ -2612,6 +2617,314 @@ object StatusBarRenderer {
                     }
                 }
 
+                "prism_pill" -> {
+                    val iconW = dp(density, 22.5f) * batWScale
+                    val iconH = dp(density, 13.5f) * batHScale
+                    batLeft = cursorX - iconW
+                    val top = (height - iconH) / 2f
+                    val bodyPath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.PRISM_BATTERY_BODY_PATH)
+                    val innerPath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.PRISM_BATTERY_INNER_PATH)
+                    val capPath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.PRISM_BATTERY_CAP_PATH)
+                    if (bodyPath != null && innerPath != null) {
+                        canvas.save()
+                        canvas.translate(batLeft, top)
+                        canvas.scale(iconW / 24f, iconH / 16.5f)
+                        canvas.translate(0f, -3.75f)
+                        val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = adaptiveFg
+                            alpha = 52
+                            style = Paint.Style.FILL
+                        }
+                        canvas.drawPath(bodyPath, glassPaint)
+                        val innerLeft = 3.20f
+                        val innerRight = 17.40f
+                        val fillRight = innerLeft + (innerRight - innerLeft) * (pct / 100f)
+                        val bodyFillPaint = Paint(fillPaint).apply {
+                            style = Paint.Style.FILL
+                            if (config.batteryFillStyle == "gradient") {
+                                applyGradient(innerLeft, 6.60f, innerRight, 17.40f, this)
+                            }
+                        }
+                        canvas.save()
+                        canvas.clipPath(innerPath)
+                        canvas.drawRect(innerLeft - 0.5f, 5.5f, fillRight, 18.5f, bodyFillPaint)
+                        if (sim.isCharging && (config.batteryChargingAnimation == "energy_sweep" || config.batteryChargingAnimation == "fill_wave")) {
+                            val sxWave = innerLeft + (innerRight - innerLeft) * chargePhase
+                            val beam = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                shader = LinearGradient(
+                                    sxWave - 4f, 12f, sxWave + 4f, 12f,
+                                    Color.TRANSPARENT, Color.argb(180, 255, 255, 255), Shader.TileMode.CLAMP
+                                )
+                            }
+                            canvas.drawRect(innerLeft - 0.5f, 5.5f, fillRight, 18.5f, beam)
+                        }
+                        canvas.restore()
+                        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = adaptiveFg
+                            alpha = 185
+                            style = Paint.Style.STROKE
+                            strokeWidth = 1.45f * batStrokeScale
+                        }
+                        canvas.drawPath(bodyPath, rimPaint)
+                        if (capPath != null) {
+                            val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = if (pct >= 98) baseColor else adaptiveFg
+                                alpha = if (pct >= 98) 255 else 190
+                                style = Paint.Style.FILL
+                            }
+                            canvas.drawPath(capPath, capPaint)
+                        }
+                        canvas.restore()
+                    }
+                    if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
+                        val miniTxt = Paint(insideTextPaint).apply {
+                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            textSize = dp(density, 7.2f)
+                        }
+                        canvas.drawText("$pct", batLeft + iconW * 0.43f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                    }
+                }
+
+                "glyph_pill" -> {
+                    // Micro-dot matrix horizontal battery (6 cols x 3 rows + 2-dot right cap)
+                    val iconW = dp(density, 22.5f) * batWScale
+                    val iconH = dp(density, 12.5f) * batHScale
+                    batLeft = cursorX - iconW
+                    val top = (height - iconH) / 2f
+                    val cols = 6
+                    val rows = 3
+                    val bodyW = iconW * 0.84f
+                    val dotR = min(bodyW / (cols * 2.55f), iconH / (rows * 2.55f)) * batStrokeScale.coerceIn(0.8f, 1.25f)
+                    val activeCols = ((pct / 100f) * cols).roundToInt().coerceIn(if (pct > 0) 1 else 0, cols)
+                    val cellW = bodyW / cols
+                    val cellH = iconH / rows
+                    for (c in 0 until cols) {
+                        val active = c < activeCols
+                        val p = if (active) fillPaint else mutedPaint
+                        for (r in 0 until rows) {
+                            val cxDot = batLeft + cellW * (c + 0.5f)
+                            val cyDot = top + cellH * (r + 0.5f)
+                            canvas.drawCircle(cxDot, cyDot, dotR, p)
+                        }
+                    }
+                    // 2-dot micro terminal on the right
+                    val capX = batLeft + bodyW + dp(density, 2.0f) * batWScale
+                    val capPaint = if (pct >= 95) fillPaint else mutedPaint
+                    canvas.drawCircle(capX, height / 2f - cellH * 0.52f, dotR * 0.88f, capPaint)
+                    canvas.drawCircle(capX, height / 2f + cellH * 0.52f, dotR * 0.88f, capPaint)
+                    if (sim.isCharging && (config.batteryChargingAnimation == "energy_sweep" || config.batteryChargingAnimation == "fill_wave")) {
+                        val pulseCol = ((chargePhase * cols).toInt()).coerceIn(0, cols - 1)
+                        val hiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 255, 255, 255) }
+                        for (r in 0 until rows) {
+                            canvas.drawCircle(batLeft + cellW * (pulseCol + 0.5f), top + cellH * (r + 0.5f), dotR * 1.15f, hiPaint)
+                        }
+                    }
+                }
+
+                "chip_badge" -> {
+                    val iconW = dp(density, 22.5f) * batWScale
+                    val iconH = dp(density, 13.5f) * batHScale
+                    batLeft = cursorX - iconW
+                    val top = (height - iconH) / 2f
+                    val bodyW = iconW * 0.88f
+                    val rad = dp(density, 3.6f)
+                    val shellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = adaptiveFg
+                        alpha = 68
+                        style = Paint.Style.FILL
+                    }
+                    canvas.drawRoundRect(batLeft, top, batLeft + bodyW, top + iconH, rad, rad, shellPaint)
+                    val pad = dp(density, 2.0f)
+                    val innerL = batLeft + pad
+                    val innerR = batLeft + bodyW - pad
+                    val innerT = top + pad
+                    val innerB = top + iconH - pad
+                    val fillR = innerL + (innerR - innerL) * (pct / 100f)
+                    val innerRad = dp(density, 2.1f)
+                    val bodyFillPaint = Paint(fillPaint).apply {
+                        if (config.batteryFillStyle == "gradient") {
+                            applyGradient(innerL, innerT, innerR, innerB, this)
+                        }
+                    }
+                    if (fillR > innerL + 0.5f) {
+                        canvas.drawRoundRect(innerL, innerT, fillR, innerB, innerRad, innerRad, bodyFillPaint)
+                    }
+                    val capW = dp(density, 1.8f) * batWScale
+                    val capH = iconH * 0.42f
+                    canvas.drawRoundRect(
+                        batLeft + bodyW + dp(density, 1.0f),
+                        height / 2f - capH / 2f,
+                        batLeft + bodyW + dp(density, 1.0f) + capW,
+                        height / 2f + capH / 2f,
+                        dp(density, 0.9f), dp(density, 0.9f),
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = adaptiveFg; alpha = 195 }
+                    )
+                    if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
+                        val miniTxt = Paint(insideTextPaint).apply {
+                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            textSize = dp(density, 7.2f)
+                        }
+                        canvas.drawText("$pct", batLeft + bodyW / 2f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                    }
+                }
+
+                "apex_bar" -> {
+                    val iconW = dp(density, 22.5f) * batWScale
+                    val iconH = dp(density, 13.5f) * batHScale
+                    batLeft = cursorX - iconW
+                    val top = (height - iconH) / 2f
+                    val outlinePath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.APEX_BATTERY_OUTLINE_PATH)
+                    val innerPath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.APEX_BATTERY_INNER_PATH)
+                    val capPath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.APEX_BATTERY_CAP_PATH)
+                    if (outlinePath != null && innerPath != null) {
+                        canvas.save()
+                        canvas.translate(batLeft, top)
+                        canvas.scale(iconW / 24f, iconH / 16.5f)
+                        canvas.translate(0f, -3.75f)
+                        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = adaptiveFg
+                            alpha = 36
+                            style = Paint.Style.FILL
+                        }
+                        canvas.drawPath(innerPath, trackPaint)
+                        val innerLeft = 4.20f
+                        val innerRight = 17.30f
+                        val fillRight = innerLeft + (innerRight - innerLeft) * (pct / 100f)
+                        val bodyFillPaint = Paint(fillPaint).apply {
+                            style = Paint.Style.FILL
+                            if (config.batteryFillStyle == "gradient") {
+                                applyGradient(innerLeft, 7.10f, innerRight, 16.90f, this)
+                            }
+                        }
+                        canvas.save()
+                        canvas.clipPath(innerPath)
+                        canvas.drawRect(innerLeft - 0.5f, 6.0f, fillRight, 18.0f, bodyFillPaint)
+                        if (sim.isCharging && (config.batteryChargingAnimation == "energy_sweep" || config.batteryChargingAnimation == "fill_wave")) {
+                            val sxWave = innerLeft + (innerRight - innerLeft) * chargePhase
+                            val beam = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                shader = LinearGradient(
+                                    sxWave - 3.5f, 12f, sxWave + 3.5f, 12f,
+                                    Color.TRANSPARENT, Color.argb(185, 255, 255, 255), Shader.TileMode.CLAMP
+                                )
+                            }
+                            canvas.drawRect(innerLeft - 0.5f, 6.0f, fillRight, 18.0f, beam)
+                        }
+                        canvas.restore()
+                        val strokeCol = if (config.batteryColorRules.enabled || sim.isCharging || pct <= 15) baseColor else adaptiveFg
+                        val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = strokeCol
+                            style = Paint.Style.STROKE
+                            strokeWidth = 2.0f * batStrokeScale
+                            strokeCap = Paint.Cap.SQUARE
+                            strokeJoin = Paint.Join.MITER
+                        }
+                        canvas.drawPath(outlinePath, outlinePaint)
+                        if (capPath != null) {
+                            canvas.drawPath(capPath, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = strokeCol
+                                style = Paint.Style.FILL
+                            })
+                        }
+                        canvas.restore()
+                    }
+                    if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
+                        val miniTxt = Paint(insideTextPaint).apply {
+                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            textSize = dp(density, 7.0f)
+                        }
+                        canvas.drawText("$pct", batLeft + iconW * 0.44f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                    }
+                }
+
+                "air_capsule" -> {
+                    val iconW = dp(density, 22.5f) * batWScale
+                    val iconH = dp(density, 13.5f) * batHScale
+                    batLeft = cursorX - iconW
+                    val top = (height - iconH) / 2f
+                    val outlinePath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.AIR_BATTERY_BODY_PATH)
+                    val innerPath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.AIR_BATTERY_INNER_PATH)
+                    val capPath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.AIR_BATTERY_CAP_PATH)
+                    if (outlinePath != null && innerPath != null) {
+                        canvas.save()
+                        canvas.translate(batLeft, top)
+                        canvas.scale(iconW / 24f, iconH / 16.5f)
+                        canvas.translate(0f, -3.75f)
+                        val innerLeft = 4.40f
+                        val innerRight = 16.80f
+                        val fillRight = innerLeft + (innerRight - innerLeft) * (pct / 100f)
+                        val bodyFillPaint = Paint(fillPaint).apply {
+                            style = Paint.Style.FILL
+                            if (config.batteryFillStyle == "gradient") {
+                                applyGradient(innerLeft, 7.40f, innerRight, 16.60f, this)
+                            }
+                        }
+                        canvas.save()
+                        canvas.clipPath(innerPath)
+                        canvas.drawRect(innerLeft - 0.5f, 6.5f, fillRight, 17.5f, bodyFillPaint)
+                        canvas.restore()
+                        val strokeCol = if (config.batteryColorRules.enabled || sim.isCharging || pct <= 15) baseColor else adaptiveFg
+                        val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = strokeCol
+                            style = Paint.Style.STROKE
+                            strokeWidth = 1.55f * batStrokeScale
+                            strokeCap = Paint.Cap.ROUND
+                            strokeJoin = Paint.Join.ROUND
+                        }
+                        canvas.drawPath(outlinePath, outlinePaint)
+                        if (capPath != null) {
+                            canvas.drawPath(capPath, outlinePaint)
+                        }
+                        canvas.restore()
+                    }
+                    if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
+                        val miniTxt = Paint(insideTextPaint).apply {
+                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            textSize = dp(density, 7.0f)
+                        }
+                        canvas.drawText("$pct", batLeft + iconW * 0.44f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                    }
+                }
+
+                "pixel8_bar" -> {
+                    val iconW = dp(density, 22.5f) * batWScale
+                    val iconH = dp(density, 12.5f) * batHScale
+                    batLeft = cursorX - iconW
+                    val top = (height - iconH) / 2f
+                    val px = dp(density, 1.55f) * min(batWScale, batHScale)
+                    val bodyW = iconW - px * 1.8f
+                    val strokeCol = if (config.batteryColorRules.enabled || sim.isCharging || pct <= 15) baseColor else adaptiveFg
+                    val borderP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = strokeCol
+                        style = Paint.Style.STROKE
+                        strokeWidth = px
+                        strokeCap = Paint.Cap.SQUARE
+                        strokeJoin = Paint.Join.MITER
+                    }
+                    val inset = px / 2f
+                    canvas.drawRect(batLeft + inset, top + inset, batLeft + bodyW - inset, top + iconH - inset, borderP)
+                    // Pixel nub terminal
+                    canvas.drawRect(
+                        batLeft + bodyW,
+                        height / 2f - px * 1.4f,
+                        batLeft + bodyW + px * 1.4f,
+                        height / 2f + px * 1.4f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = strokeCol; style = Paint.Style.FILL }
+                    )
+                    // 5 crisp retro pixel blocks inside
+                    val segs = 5
+                    val activeSegs = ((pct / 100f) * segs).roundToInt().coerceIn(if (pct > 0) 1 else 0, segs)
+                    val innerL = batLeft + px * 1.7f
+                    val innerR = batLeft + bodyW - px * 1.7f
+                    val gapPx = px * 0.75f
+                    val segW = ((innerR - innerL) - gapPx * (segs - 1)) / segs
+                    val innerT = top + px * 1.7f
+                    val innerB = top + iconH - px * 1.7f
+                    for (s in 0 until segs) {
+                        val sx = innerL + s * (segW + gapPx)
+                        canvas.drawRect(sx, innerT, sx + segW, innerB, if (s < activeSegs) fillPaint else mutedPaint)
+                    }
+                }
+
                 "segmented_4" -> {
                     val bw = dp(density, 26f) * batWScale
                     val bh = dp(density, 13.5f) * batHScale
@@ -3140,6 +3453,30 @@ object StatusBarRenderer {
             config.signalStyle
         }
 
+        val builtInPack = BuiltInIconPacks.findPack(effectiveStyle)
+        if (builtInPack != null) {
+            val glyph = builtInPack.signalLevels[sim.signalLevel.coerceIn(0, 5)]
+                ?: builtInPack.signalLevels[5]
+                ?: builtInPack.signalLevels[4]
+            val w = dp(density, 16f) * sigWScale
+            val h = dp(density, PACK_ICON_BASELINE_DP) * sigHScale
+            val left = rightEdge - w
+            val top = (height - h) / 2f
+            if (glyph != null) {
+                BuiltInIconPacks.drawVectorGlyph(
+                    canvas = canvas,
+                    glyph = glyph,
+                    left = left,
+                    top = top,
+                    targetW = w,
+                    targetH = h,
+                    tintPaint = fgPaint,
+                    strokeScale = sigStrokeScale
+                )
+            }
+            return left
+        }
+
         return when (effectiveStyle) {
             "aosp_wedge" -> {
                 val w = dp(density, 16f) * sigWScale
@@ -3164,26 +3501,172 @@ object StatusBarRenderer {
                 left
             }
 
-            "velo", "plush", "halo", "slate", "pulse" -> {
-                val pack = BuiltInIconPacks.findPack(config.signalStyle)
-                val glyph = pack?.signalLevels?.get(sim.signalLevel.coerceIn(0, 5))
-                    ?: pack?.signalLevels?.get(5)
-                    ?: pack?.signalLevels?.get(4)
-                val w = dp(density, 16f) * sigWScale
-                val h = dp(density, PACK_ICON_BASELINE_DP) * sigHScale
+            "slanted_aero" -> {
+                val barCount = 5
+                val barW = dp(density, 2.25f) * sigWScale * sigStrokeScale
+                val gap = dp(density, 1.55f) * sigWScale
+                val skewPx = dp(density, 2.2f) * sigWScale
+                val totalW = barCount * barW + (barCount - 1) * gap + skewPx
+                val left = rightEdge - totalW
+                val heights = floatArrayOf(4.2f, 6.8f, 9.4f, 12.0f, 14.6f)
+                val maxH = heights.last() * sigHScale * density
+                val baseBottom = (height + maxH) / 2f
+                for (i in 0 until barCount) {
+                    val bh = heights[i] * sigHScale * density
+                    val bx = left + i * (barW + gap)
+                    val topShift = skewPx * (bh / maxH)
+                    val barPath = Path().apply {
+                        moveTo(bx + topShift, baseBottom - bh)
+                        lineTo(bx + topShift + barW, baseBottom - bh)
+                        lineTo(bx + barW, baseBottom)
+                        lineTo(bx, baseBottom)
+                        close()
+                    }
+                    canvas.drawPath(barPath, if (i < sim.signalLevel) fgPaint else mutedPaint)
+                }
+                left
+            }
+
+            "center_eq" -> {
+                val barCount = 5
+                val barW = dp(density, 2.25f) * sigWScale * sigStrokeScale
+                val gap = dp(density, 1.75f) * sigWScale
+                val totalW = barCount * barW + (barCount - 1) * gap
+                val left = rightEdge - totalW
+                val heights = floatArrayOf(4.2f, 7.0f, 9.8f, 12.4f, 14.8f)
+                val cy = height / 2f
+                val rad = barW / 2f
+                for (i in 0 until barCount) {
+                    val halfH = (heights[i] * sigHScale * density) / 2f
+                    val x = left + i * (barW + gap)
+                    canvas.drawRoundRect(x, cy - halfH, x + barW, cy + halfH, rad, rad, if (i < sim.signalLevel) fgPaint else mutedPaint)
+                }
+                left
+            }
+
+            "wireframe_hollow" -> {
+                val barCount = 5
+                val barW = dp(density, 2.55f) * sigWScale
+                val gap = dp(density, 1.65f) * sigWScale
+                val totalW = barCount * barW + (barCount - 1) * gap
+                val left = rightEdge - totalW
+                val heights = floatArrayOf(4.8f, 7.2f, 9.7f, 12.2f, 14.8f)
+                val maxH = heights.last() * sigHScale * density
+                val baseBottom = (height + maxH) / 2f
+                val rad = dp(density, 1.0f)
+                val sw = dp(density, 1.0f) * sigStrokeScale
+                val outlineP = Paint(fgPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    alpha = 210
+                }
+                for (i in 0 until barCount) {
+                    val bh = heights[i] * sigHScale * density
+                    val x = left + i * (barW + gap)
+                    if (i < sim.signalLevel) {
+                        canvas.drawRoundRect(x, baseBottom - bh, x + barW, baseBottom, rad, rad, fgPaint)
+                    } else {
+                        val ins = sw / 2f
+                        canvas.drawRoundRect(x + ins, baseBottom - bh + ins, x + barW - ins, baseBottom - ins, rad, rad, outlineP)
+                    }
+                }
+                left
+            }
+
+            "vu_segmented" -> {
+                val cols = 4
+                val colW = dp(density, 3.1f) * sigWScale
+                val gapX = dp(density, 1.6f) * sigWScale
+                val totalW = cols * colW + (cols - 1) * gapX
+                val left = rightEdge - totalW
+                val ticksPerCol = intArrayOf(2, 3, 4, 5)
+                val tickH = dp(density, 1.85f) * sigHScale
+                val gapY = dp(density, 1.25f) * sigHScale
+                val maxH = 5 * tickH + 4 * gapY
+                val baseBottom = (height + maxH) / 2f
+                val rad = dp(density, 0.55f)
+                val effLvl = ((sim.signalLevel * 4 + 4) / 5).coerceIn(0, 4)
+                for (c in 0 until cols) {
+                    val x = left + c * (colW + gapX)
+                    val p = if (c < effLvl) fgPaint else mutedPaint
+                    for (t in 0 until ticksPerCol[c]) {
+                        val b = baseBottom - t * (tickH + gapY)
+                        canvas.drawRoundRect(x, b - tickH, x + colW, b, rad, rad, p)
+                    }
+                }
+                left
+            }
+
+            "compact_quad" -> {
+                val cell = dp(density, 4.4f) * min(sigWScale, sigHScale)
+                val gap = dp(density, 1.7f) * sigWScale
+                val totalW = cell * 2f + gap
+                val left = rightEdge - totalW
+                val top = height / 2f - (cell * 2f + gap) / 2f
+                val rad = dp(density, 1.2f)
+                val effLvl = ((sim.signalLevel * 4 + 4) / 5).coerceIn(0, 4)
+                // Fill bottom-left (1), bottom-right (2), top-left (3), top-right (4)
+                val coords = arrayOf(
+                    left to (top + cell + gap),
+                    (left + cell + gap) to (top + cell + gap),
+                    left to top,
+                    (left + cell + gap) to top
+                )
+                for (i in 0 until 4) {
+                    val (cx, cy) = coords[i]
+                    canvas.drawRoundRect(cx, cy, cx + cell, cy + cell, rad, rad, if (i < effLvl) fgPaint else mutedPaint)
+                }
+                left
+            }
+
+            "split_wedge" -> {
+                val segs = 4
+                val w = dp(density, 16.5f) * sigWScale
+                val h = dp(density, 14.6f) * sigHScale
+                val gap = dp(density, 1.35f) * sigWScale
                 val left = rightEdge - w
-                val top = (height - h) / 2f
-                if (glyph != null) {
-                    BuiltInIconPacks.drawVectorGlyph(
-                        canvas = canvas,
-                        glyph = glyph,
-                        left = left,
-                        top = top,
-                        targetW = w,
-                        targetH = h,
-                        tintPaint = fgPaint,
-                        strokeScale = sigStrokeScale
-                    )
+                val bottom = (height + h) / 2f
+                val segW = (w - gap * (segs - 1)) / segs
+                val effLvl = ((sim.signalLevel * 4 + 4) / 5).coerceIn(0, 4)
+                for (i in 0 until segs) {
+                    val x0 = left + i * (segW + gap)
+                    val x1 = x0 + segW
+                    val y0 = bottom - h * ((x0 - left) / w).coerceAtLeast(0.14f)
+                    val y1 = bottom - h * ((x1 - left) / w).coerceAtMost(1f)
+                    val p = Path().apply {
+                        moveTo(x0, bottom)
+                        lineTo(x0, y0)
+                        lineTo(x1, y1)
+                        lineTo(x1, bottom)
+                        close()
+                    }
+                    canvas.drawPath(p, if (i < effLvl) fgPaint else mutedPaint)
+                }
+                left
+            }
+
+            "diamond_step" -> {
+                val count = 4
+                val sizes = floatArrayOf(2.4f, 3.2f, 4.1f, 5.0f)
+                val gap = dp(density, 1.45f) * sigWScale
+                val radii = FloatArray(count) { i -> dp(density, sizes[i]) * min(sigWScale, sigHScale) * 0.72f }
+                val totalW = radii.sum() * 2f + gap * (count - 1)
+                val left = rightEdge - totalW
+                val cy = height / 2f
+                val effLvl = ((sim.signalLevel * 4 + 4) / 5).coerceIn(0, 4)
+                var xCur = left
+                for (i in 0 until count) {
+                    val r = radii[i]
+                    val cx = xCur + r
+                    val d = Path().apply {
+                        moveTo(cx, cy - r)
+                        lineTo(cx + r, cy)
+                        lineTo(cx, cy + r)
+                        lineTo(cx - r, cy)
+                        close()
+                    }
+                    canvas.drawPath(d, if (i < effLvl) fgPaint else mutedPaint)
+                    xCur += r * 2f + gap
                 }
                 left
             }
@@ -3268,7 +3751,7 @@ object StatusBarRenderer {
             }
         } else mutedPaint
 
-        val w = dp(density, 16f)
+        val w = dp(density, if (config.wifiStyle == "compact_quad") 10.2f else 16f)
         val cx = rightEdge - w / 2f
         val cy = height / 2f + dp(density, 5f)
         val needsTransform = kotlin.math.abs(wifiScale - 1f) > 0.005f || wifiOffsetYPx != 0f
@@ -3278,23 +3761,203 @@ object StatusBarRenderer {
             canvas.scale(wifiScale, wifiScale, rightEdge, height / 2f)
         }
 
-        when (config.wifiStyle) {
-            "velo", "plush", "halo", "slate", "pulse" -> {
-                val pack = BuiltInIconPacks.findPack(config.wifiStyle)
-                val glyph = pack?.wifiLevels?.get(sim.wifiLevel.coerceIn(0, 4))
-                    ?: pack?.wifiLevels?.get(4)
-                if (glyph != null) {
-                    val sizeW = dp(density, 16f)
-                    val sizeH = dp(density, PACK_ICON_BASELINE_DP)
-                    BuiltInIconPacks.drawVectorGlyph(
-                        canvas = canvas,
-                        glyph = glyph,
-                        left = rightEdge - sizeW,
-                        top = (height - sizeH) / 2f,
-                        targetW = sizeW,
-                        targetH = sizeH,
-                        tintPaint = wifiFgPaint
-                    )
+        val wifiPack = BuiltInIconPacks.findPack(config.wifiStyle)
+        if (wifiPack != null) {
+            val glyph = wifiPack.wifiLevels[sim.wifiLevel.coerceIn(0, 4)]
+                ?: wifiPack.wifiLevels[4]
+            if (glyph != null) {
+                val sizeW = dp(density, 16f)
+                val sizeH = dp(density, PACK_ICON_BASELINE_DP)
+                BuiltInIconPacks.drawVectorGlyph(
+                    canvas = canvas,
+                    glyph = glyph,
+                    left = rightEdge - sizeW,
+                    top = (height - sizeH) / 2f,
+                    targetW = sizeW,
+                    targetH = sizeH,
+                    tintPaint = wifiFgPaint
+                )
+            }
+        } else when (config.wifiStyle) {
+            "slanted_aero" -> {
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.skew(-0.22f, 0f)
+                canvas.translate(-cx, -cy)
+                val sw = dp(density, 1.75f)
+                val arcFg = Paint(wifiFgPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.ROUND
+                }
+                val arcMuted = Paint(wifiMutedPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.ROUND
+                }
+                for (arcIdx in 1..3) {
+                    val r = dp(density, arcIdx * 3.05f + 0.85f)
+                    val p = if (arcIdx < sim.wifiLevel) arcFg else arcMuted
+                    canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -138f, 96f, false, p)
+                }
+                canvas.drawCircle(cx, cy, dp(density, 1.35f), if (sim.wifiLevel >= 1) wifiFgPaint else wifiMutedPaint)
+                canvas.restore()
+            }
+
+            "sonar_ripple" -> {
+                val centerY = height / 2f + dp(density, 1.0f)
+                val thinFg = Paint(wifiFgPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = dp(density, 1.15f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                val thinMuted = Paint(wifiMutedPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = dp(density, 1.15f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                val r1 = dp(density, 3.0f)
+                val r2 = dp(density, 5.2f)
+                val r3 = dp(density, 7.3f)
+                canvas.drawCircle(cx, centerY, dp(density, 1.35f), if (sim.wifiLevel >= 1) wifiFgPaint else wifiMutedPaint)
+                canvas.drawArc(cx - r1, centerY - r1, cx + r1, centerY + r1, -165f, 150f, false, if (sim.wifiLevel >= 2) thinFg else thinMuted)
+                canvas.drawArc(cx - r2, centerY - r2, cx + r2, centerY + r2, -165f, 150f, false, if (sim.wifiLevel >= 3) thinFg else thinMuted)
+                val outerP = Paint(if (sim.wifiLevel >= 4) thinFg else thinMuted).apply {
+                    pathEffect = DashPathEffect(floatArrayOf(dp(density, 2.4f), dp(density, 1.8f)), 0f)
+                }
+                canvas.drawArc(cx - r3, centerY - r3, cx + r3, centerY + r3, -170f, 160f, false, outerP)
+            }
+
+            "wireframe_hollow" -> {
+                val swSolid = dp(density, 1.85f)
+                val swWire = dp(density, 0.85f)
+                val arcFg = Paint(wifiFgPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = swSolid
+                    strokeCap = Paint.Cap.ROUND
+                }
+                val wireOutline = Paint(wifiFgPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = swWire
+                    strokeCap = Paint.Cap.ROUND
+                    alpha = 205
+                }
+                for (arcIdx in 1..3) {
+                    val r = dp(density, arcIdx * 3.15f + 0.9f)
+                    if (arcIdx < sim.wifiLevel) {
+                        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -135f, 90f, false, arcFg)
+                    } else {
+                        val ro = r + dp(density, 0.65f)
+                        val ri = r - dp(density, 0.65f)
+                        canvas.drawArc(cx - ro, cy - ro, cx + ro, cy + ro, -135f, 90f, false, wireOutline)
+                        canvas.drawArc(cx - ri, cy - ri, cx + ri, cy + ri, -135f, 90f, false, wireOutline)
+                    }
+                }
+                if (sim.wifiLevel >= 1) {
+                    canvas.drawCircle(cx, cy, dp(density, 1.35f), wifiFgPaint)
+                } else {
+                    canvas.drawCircle(cx, cy, dp(density, 1.35f), wireOutline)
+                }
+            }
+
+            "vu_segmented" -> {
+                val sw = dp(density, 1.75f)
+                val dashEff = DashPathEffect(floatArrayOf(dp(density, 2.1f), dp(density, 1.35f)), 0f)
+                val arcFg = Paint(wifiFgPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.BUTT
+                    pathEffect = dashEff
+                }
+                val arcMuted = Paint(wifiMutedPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.BUTT
+                    pathEffect = dashEff
+                }
+                for (arcIdx in 1..3) {
+                    val r = dp(density, arcIdx * 3.15f + 0.85f)
+                    canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -138f, 96f, false, if (arcIdx < sim.wifiLevel) arcFg else arcMuted)
+                }
+                val dotSz = dp(density, 2.2f)
+                canvas.drawRect(cx - dotSz / 2f, cy - dotSz / 2f, cx + dotSz / 2f, cy + dotSz / 2f, if (sim.wifiLevel >= 1) wifiFgPaint else wifiMutedPaint)
+            }
+
+            "compact_quad" -> {
+                // Ultra-narrow stacked vertical meter + micro top arc (~10dp wide for Dual Status Bar)
+                val segW = dp(density, 7.6f)
+                val segH = dp(density, 2.0f)
+                val gap = dp(density, 1.35f)
+                val totalH = 4 * segH + 3 * gap
+                val topY = height / 2f - totalH / 2f
+                val widths = floatArrayOf(1.0f, 0.80f, 0.58f, 0.34f)
+                for (idx in 0 until 4) {
+                    val pw = segW * widths[idx]
+                    val y = topY + idx * (segH + gap)
+                    val active = (4 - idx) <= sim.wifiLevel
+                    canvas.drawRoundRect(cx - pw / 2f, y, cx + pw / 2f, y + segH, dp(density, 0.9f), dp(density, 0.9f), if (active) wifiFgPaint else wifiMutedPaint)
+                }
+            }
+
+            "split_wedge" -> {
+                // Wide, low-slung thick OxygenOS/HyperOS curved bands
+                val sw = dp(density, 2.25f)
+                val bandCy = height / 2f + dp(density, 5.4f)
+                val arcFg = Paint(wifiFgPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.BUTT
+                }
+                val arcMuted = Paint(wifiMutedPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.BUTT
+                }
+                val radii = floatArrayOf(dp(density, 4.3f), dp(density, 7.6f), dp(density, 10.9f))
+                for (idx in 0 until 3) {
+                    val r = radii[idx]
+                    val p = if ((idx + 2) <= sim.wifiLevel) arcFg else arcMuted
+                    canvas.drawArc(cx - r, bandCy - r, cx + r, bandCy + r, -132f, 84f, false, p)
+                }
+                canvas.drawCircle(cx, bandCy - dp(density, 0.3f), dp(density, 1.55f), if (sim.wifiLevel >= 1) wifiFgPaint else wifiMutedPaint)
+            }
+
+            "diamond_step" -> {
+                // Nested 45° diamond-chevron V-arcs above a rotated center diamond
+                val sw = dp(density, 1.65f)
+                val chevFg = Paint(wifiFgPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.SQUARE
+                    strokeJoin = Paint.Join.MITER
+                }
+                val chevMuted = Paint(wifiMutedPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = sw
+                    strokeCap = Paint.Cap.SQUARE
+                    strokeJoin = Paint.Join.MITER
+                }
+                val baseY = height / 2f + dp(density, 4.8f)
+                val dr = dp(density, 1.65f)
+                val diamond = Path().apply {
+                    moveTo(cx, baseY - dr)
+                    lineTo(cx + dr, baseY)
+                    lineTo(cx, baseY + dr)
+                    lineTo(cx - dr, baseY)
+                    close()
+                }
+                canvas.drawPath(diamond, if (sim.wifiLevel >= 1) wifiFgPaint else wifiMutedPaint)
+                val spans = floatArrayOf(dp(density, 3.6f), dp(density, 5.8f), dp(density, 7.8f))
+                val peaks = floatArrayOf(dp(density, 4.2f), dp(density, 7.4f), dp(density, 10.6f))
+                for (i in 0 until 3) {
+                    val peakY = baseY - peaks[i]
+                    val wingY = peakY + spans[i] * 0.58f
+                    val ch = Path().apply {
+                        moveTo(cx - spans[i], wingY)
+                        lineTo(cx, peakY)
+                        lineTo(cx + spans[i], wingY)
+                    }
+                    canvas.drawPath(ch, if ((i + 2) <= sim.wifiLevel) chevFg else chevMuted)
                 }
             }
 
@@ -3909,7 +4572,11 @@ object StatusBarRenderer {
                 }
 
                 "rotation" -> if (shouldShowRotationIcon(config, sim)) {
-                    drawStyledSystemIcon("rotation") { rightAnchor, iconStrokeP, iconSolidP, _, _ ->
+                    drawStyledSystemIcon("rotation") { rightAnchor, iconStrokeP, iconSolidP, _, drawPackAt ->
+                        val packW = drawPackAt("rotation", rightAnchor)
+                        if (packW > 0f) {
+                            packW
+                        } else {
                         val boxW = dp(density, SYSTEM_ICON_BASELINE_DP)
                         val left = rightAnchor - boxW
                         val cx = left + boxW / 2f
@@ -4003,6 +4670,7 @@ object StatusBarRenderer {
                             canvas.drawCircle(cx, cy + phoneH / 2f - dp(density, 1.25f), dp(density, 0.52f), iconSolidP)
                         }
                         boxW
+                        }
                     }
                 }
 
@@ -7217,7 +7885,7 @@ object StatusBarRenderer {
             signalStyleOverride = IconStyleOverride()
         )
         val previewSim = SimulationState(
-            signalLevel = 4,
+            signalLevel = if (styleId == "wireframe_hollow") 3 else 4,
             sim2Level = 3,
             dualSim = styleId == "stacked_dual",
             darkBackdrop = darkBackdrop
@@ -7271,7 +7939,7 @@ object StatusBarRenderer {
         )
         val previewSim = SimulationState(
             wifiEnabled = true,
-            wifiLevel = 4,
+            wifiLevel = if (styleId == "wireframe_hollow") 3 else 4,
             darkBackdrop = darkBackdrop
         )
         val measureRight = dp(density, 80f)

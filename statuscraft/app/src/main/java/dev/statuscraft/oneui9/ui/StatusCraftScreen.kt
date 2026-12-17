@@ -122,6 +122,19 @@ private val SIGNAL_OPTIONS = listOf(
     "halo" to "Halo",
     "slate" to "Slate",
     "pulse" to "Pulse",
+    "prism" to "Prism",
+    "glyph" to "Glyph",
+    "chip" to "Chip",
+    "apex" to "Apex",
+    "air" to "Air",
+    "pixel8" to "8-Bit",
+    "slanted_aero" to "Slanted Aero",
+    "center_eq" to "Center EQ",
+    "wireframe_hollow" to "Wireframe",
+    "vu_segmented" to "VU Meter",
+    "compact_quad" to "Compact Quad",
+    "split_wedge" to "Split Wedge",
+    "diamond_step" to "Diamond Step",
     "minimal_dots" to "Minimal Dots",
     "matrix_blocks" to "Matrix Blocks",
     "stacked_dual" to "Stacked Dual"
@@ -135,6 +148,19 @@ private val WIFI_OPTIONS = listOf(
     "halo" to "Halo",
     "slate" to "Slate",
     "pulse" to "Pulse",
+    "prism" to "Prism",
+    "glyph" to "Glyph",
+    "chip" to "Chip",
+    "apex" to "Apex",
+    "air" to "Air",
+    "pixel8" to "8-Bit",
+    "slanted_aero" to "Slanted Aero",
+    "sonar_ripple" to "Sonar Ripple",
+    "wireframe_hollow" to "Wireframe",
+    "vu_segmented" to "VU Segmented",
+    "compact_quad" to "Compact Meter",
+    "split_wedge" to "Split Fan",
+    "diamond_step" to "Diamond Chevron",
     "minimal_bars" to "Minimal Bars",
     "sharp_chevron" to "Sharp Chevron",
     "ios_solid" to "iOS Solid",
@@ -152,6 +178,12 @@ private val BATTERY_OPTIONS = listOf(
     "halo_capsule" to "Halo Capsule",
     "slate_pill" to "Slate Pill",
     "pulse_pill" to "Pulse Pill",
+    "prism_pill" to "Prism Duotone",
+    "glyph_pill" to "Glyph Matrix",
+    "chip_badge" to "Chip Badge",
+    "apex_bar" to "Apex Chassis",
+    "air_capsule" to "Air Hairline",
+    "pixel8_bar" to "8-Bit Pixel",
     "vertical_classic" to "Vertical",
     "circular_ring" to "Circular Ring",
     "dotted_ring" to "Dotted Ring",
@@ -274,28 +306,28 @@ private enum class OneUiSettingsPage(
         "Status Icons & Packs",
         "wifi",
         0xFF2563EB,
-        listOf("signal", "wifi", "wi-fi", "5g", "lte", "4g", "network", "badge", "cellular", "bars", "dual sim", "velo", "plush", "halo", "slate", "pulse")
+        listOf("signal", "wifi", "wi-fi", "5g", "lte", "4g", "network", "badge", "cellular", "bars", "dual sim", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "aero", "slanted", "equalizer", "wireframe", "hollow", "vu", "segmented", "compact", "split", "wedge", "diamond", "sonar", "ripple")
     ),
     BATTERY(
         "Battery & Charging",
         "Status Icons & Packs",
         "battery",
         0xFF16A34A,
-        listOf("battery", "hide battery", "no battery", "hidden", "charging", "percent", "pill", "ring", "neon", "glow", "shadow", "animation", "color rules", "test battery", "temperature", "temp", "wattage", "watts", "telemetry", "temp color", "wattage color", "temp size", "wattage size", "temp position", "wattage position", "velo", "plush", "halo", "slate", "pulse")
+        listOf("battery", "hide battery", "no battery", "hidden", "charging", "percent", "pill", "ring", "neon", "glow", "shadow", "animation", "color rules", "test battery", "temperature", "temp", "wattage", "watts", "telemetry", "temp color", "wattage color", "temp size", "wattage size", "temp position", "wattage position", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit")
     ),
     SYSTEM_LOGO(
         "System Icons & Custom Logo",
         "Status Icons & Packs",
         "sparkle",
         0xFF0D9488,
-        listOf("system", "speed", "vpn", "alarm", "bluetooth", "mute", "dnd", "nfc", "airplane", "hotspot", "battery saver", "rotation", "dual sim", "logo", "emblem", "velo", "plush", "halo", "slate", "pulse", "icon pack")
+        listOf("system", "speed", "vpn", "alarm", "bluetooth", "mute", "dnd", "nfc", "airplane", "hotspot", "battery saver", "rotation", "dual sim", "logo", "emblem", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "icon pack")
     ),
     SVG_PACKS(
         "Custom SVG Packs & Store",
         "Status Icons & Packs",
         "pack",
         0xFF7C3AED,
-        listOf("svg", "store", "pack", "import", "custom icon", "slot", "online", "velo", "plush", "halo", "slate", "pulse", "built-in")
+        listOf("svg", "store", "pack", "import", "custom icon", "slot", "online", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "built-in")
     ),
     QUICK_TAP(
         "Quick Tap Actions",
@@ -6915,6 +6947,12 @@ private fun CustomizerTab(
                 "halo" to "Halo",
                 "slate" to "Slate",
                 "pulse" to "Pulse",
+                "prism" to "Prism",
+                "glyph" to "Glyph",
+                "chip" to "Chip",
+                "apex" to "Apex",
+                "air" to "Air",
+                "pixel8" to "8-Bit",
                 "custom_image" to (if (!logo.customImageDataUrl.isNullOrBlank()) "Change Image" else "Pick Image...")
             )
         }

@@ -1159,6 +1159,120 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
+    PresetMeta("prism_pack", "Prism Icon Pack", "Icon Packs", "Duotone layered-glass signal, Wi-Fi arcs, frosted pill battery & soft translucent system icons") { c ->
+        c.copy(
+            presetId = "prism_pack",
+            signalStyle = "prism",
+            wifiStyle = "prism",
+            batteryStyle = "prism_pill",
+            batteryPercentMode = "outside_left",
+            cornerRadius = 85,
+            iconSpacing = 6,
+            colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryFillStyle = "solid",
+            batteryChargingAnimation = "pulse_bolt",
+            batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
+            batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "prism"),
+            customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
+        )
+    },
+    PresetMeta("glyph_pack", "Glyph Icon Pack", "Icon Packs", "Precision micro-dot matrix signal, dotted Wi-Fi fan, dot-grid battery & matrix system icons") { c ->
+        c.copy(
+            presetId = "glyph_pack",
+            signalStyle = "glyph",
+            wifiStyle = "glyph",
+            batteryStyle = "glyph_pill",
+            batteryPercentMode = "outside_left",
+            cornerRadius = 85,
+            iconSpacing = 6,
+            colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryFillStyle = "solid",
+            batteryChargingAnimation = "pulse_bolt",
+            batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
+            batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "glyph"),
+            customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
+        )
+    },
+    PresetMeta("chip_pack", "Chip Icon Pack", "Icon Packs", "Tactile solid squircle badges with clean negative-space cutouts across signal, Wi-Fi & system icons") { c ->
+        c.copy(
+            presetId = "chip_pack",
+            signalStyle = "chip",
+            wifiStyle = "chip",
+            batteryStyle = "chip_badge",
+            batteryPercentMode = "outside_left",
+            cornerRadius = 85,
+            iconSpacing = 6,
+            colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryFillStyle = "solid",
+            batteryChargingAnimation = "pulse_bolt",
+            batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
+            batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "chip"),
+            customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
+        )
+    },
+    PresetMeta("apex_pack", "Apex Icon Pack", "Icon Packs", "45° chamfered technical geometry with beveled octagons, angled signal bars & industrial battery") { c ->
+        c.copy(
+            presetId = "apex_pack",
+            signalStyle = "apex",
+            wifiStyle = "apex",
+            batteryStyle = "apex_bar",
+            batteryPercentMode = "outside_left",
+            cornerRadius = 25,
+            iconSpacing = 6,
+            colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryFillStyle = "solid",
+            batteryChargingAnimation = "pulse_bolt",
+            batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
+            batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "apex"),
+            customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
+        )
+    },
+    PresetMeta("air_pack", "Air Icon Pack", "Icon Packs", "Ultra-minimal open hairline strokes with rounded caps across signal, Wi-Fi, battery & system icons") { c ->
+        c.copy(
+            presetId = "air_pack",
+            signalStyle = "air",
+            wifiStyle = "air",
+            batteryStyle = "air_capsule",
+            batteryPercentMode = "outside_left",
+            cornerRadius = 90,
+            iconSpacing = 6,
+            colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryFillStyle = "solid",
+            batteryChargingAnimation = "pulse_bolt",
+            batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
+            batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "air"),
+            customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
+        )
+    },
+    PresetMeta("pixel8_pack", "8-Bit Icon Pack", "Icon Packs", "Retro pixel-grid snapped blocks for signal stairs, stepped Wi-Fi waves, segmented battery & system icons") { c ->
+        c.copy(
+            presetId = "pixel8_pack",
+            signalStyle = "pixel8",
+            wifiStyle = "pixel8",
+            batteryStyle = "pixel8_bar",
+            batteryPercentMode = "outside_left",
+            cornerRadius = 10,
+            iconSpacing = 6,
+            colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryFillStyle = "solid",
+            batteryChargingAnimation = "pulse_bolt",
+            batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
+            batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "pixel8"),
+            customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
+        )
+    },
     PresetMeta("oneui9_refined", "One UI 9 Refined", "OneUI Stock", "Stock-refined pill battery and tapered 5-bar signal") { c ->
         c.copy(
             presetId = "oneui9_refined",

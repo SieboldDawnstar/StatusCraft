@@ -177,6 +177,56 @@ object BuiltInIconPacks {
     private fun circlePath(cx: Float, cy: Float, r: Float): String =
         "M${cx - r},$cy A$r,$r 0 1 1 ${cx + r},$cy A$r,$r 0 1 1 ${cx - r},$cy Z"
 
+    private fun rectPath(x: Float, y: Float, w: Float, h: Float): String =
+        "M$x,$y H${x + w} V${y + h} H$x Z"
+
+    private fun roundedRectPath(x: Float, y: Float, w: Float, h: Float, r: Float): String {
+        val rr = r.coerceAtMost(minOf(w, h) / 2f)
+        val x2 = x + w
+        val y2 = y + h
+        return "M${x + rr},$y H${x2 - rr} A$rr,$rr 0 0 1 $x2,${y + rr} V${y2 - rr} A$rr,$rr 0 0 1 ${x2 - rr},$y2 H${x + rr} A$rr,$rr 0 0 1 $x,${y2 - rr} V${y + rr} A$rr,$rr 0 0 1 ${x + rr},$y Z"
+    }
+
+    private fun chamferRectPath(x: Float, y: Float, w: Float, h: Float, c: Float): String {
+        val cc = c.coerceAtMost(minOf(w, h) / 2f)
+        val x2 = x + w
+        val y2 = y + h
+        return "M${x + cc},$y H${x2 - cc} L$x2,${y + cc} V${y2 - cc} L${x2 - cc},$y2 H${x + cc} L$x,${y2 - cc} V${y + cc} Z"
+    }
+
+    private fun dotClusterPath(points: List<Pair<Float, Float>>, r: Float): String =
+        points.joinToString(" ") { (cx, cy) -> circlePath(cx, cy, r) }
+
+    /** Builds a crisp 24x24 pixel-art path from 12x12 integer grid cells (each cell = 2x2 units). */
+    private fun pixelGridPath(cells: List<Pair<Int, Int>>, cellSize: Float = 2f, origin: Float = 0f): String =
+        cells.joinToString(" ") { (gx, gy) ->
+            rectPath(origin + gx * cellSize, origin + gy * cellSize, cellSize, cellSize)
+        }
+
+    // Prism: Frosted duotone rounded pill shell + solid cap
+    const val PRISM_BATTERY_BODY_PATH =
+        "M5.20,5.20 H15.40 A3.60,3.60 0 0 1 19.00,8.80 V15.20 A3.60,3.60 0 0 1 15.40,18.80 H5.20 A3.60,3.60 0 0 1 1.60,15.20 V8.80 A3.60,3.60 0 0 1 5.20,5.20 Z"
+    const val PRISM_BATTERY_INNER_PATH =
+        "M5.40,6.60 H15.20 A2.20,2.20 0 0 1 17.40,8.80 V15.20 A2.20,2.20 0 0 1 15.20,17.40 H5.40 A2.20,2.20 0 0 1 3.20,15.20 V8.80 A2.20,2.20 0 0 1 5.40,6.60 Z"
+    const val PRISM_BATTERY_CAP_PATH =
+        "M20.60,9.40 A1.40,1.40 0 0 1 22.00,10.80 V13.20 A1.40,1.40 0 0 1 20.60,14.60 H20.10 V9.40 Z"
+
+    // Apex: 45-degree chamfered technical battery chassis + notched cap
+    const val APEX_BATTERY_OUTLINE_PATH =
+        "M4.60,5.00 H16.80 L19.40,7.60 V16.40 L16.80,19.00 H4.60 L2.00,16.40 V7.60 Z"
+    const val APEX_BATTERY_INNER_PATH =
+        "M5.40,7.10 H16.10 L17.30,8.30 V15.70 L16.10,16.90 H5.40 L4.20,15.70 V8.30 Z"
+    const val APEX_BATTERY_CAP_PATH =
+        "M20.60,9.20 H21.60 L22.40,10.00 V14.00 L21.60,14.80 H20.60 Z"
+
+    // Air: Ultra-thin hairline rounded capsule + delicate floating terminal
+    const val AIR_BATTERY_BODY_PATH =
+        "M5.60,5.40 H15.60 A3.40,3.40 0 0 1 19.00,8.80 V15.20 A3.40,3.40 0 0 1 15.60,18.60 H5.60 A3.40,3.40 0 0 1 2.20,15.20 V8.80 A3.40,3.40 0 0 1 5.60,5.40 Z"
+    const val AIR_BATTERY_INNER_PATH =
+        "M6.00,7.40 H15.20 A1.60,1.60 0 0 1 16.80,9.00 V15.00 A1.60,1.60 0 0 1 15.20,16.60 H6.00 A1.60,1.60 0 0 1 4.40,15.00 V9.00 A1.60,1.60 0 0 1 6.00,7.40 Z"
+    const val AIR_BATTERY_CAP_PATH =
+        "M21.20,9.60 V14.40"
+
     // Velo: Soft rounded vertical capsule + round top terminal + crisp bolt
     const val VELO_BATTERY_BODY_PATH =
         "M9.75,5.25 H14.25 A4.25,4.25 0 0 1 18.50,9.50 V16.25 A4.25,4.25 0 0 1 14.25,20.50 H9.75 A4.25,4.25 0 0 1 5.50,16.25 V9.50 A4.25,4.25 0 0 1 9.75,5.25 Z"
@@ -762,12 +812,737 @@ object BuiltInIconPacks {
         ))
     )
 
+    // -------------------------------------------------------------------------
+    // 6. PRISM — Duotone layered glass (translucent 30% base + solid 100% accent)
+    // -------------------------------------------------------------------------
+    private fun prismSignalGlyph(level: Int): VectorGlyph {
+        val tray = roundedRectPath(2.0f, 3.0f, 20.0f, 18.0f, 4.2f)
+        val layers = mutableListOf(
+            VectorLayer(tray, fill = true, fillAlpha = 0.20f)
+        )
+        val xs = floatArrayOf(5.3f, 9.6f, 13.9f, 18.2f)
+        val tops = floatArrayOf(14.5f, 11.7f, 8.9f, 6.1f)
+        for (i in 0 until 4) {
+            val active = (i + 1) <= level
+            layers += VectorLayer(
+                "M${xs[i]},${tops[i]} V17.80",
+                stroke = true,
+                strokeWidth = 2.65f,
+                strokeAlpha = if (active) 1.0f else 0.28f
+            )
+        }
+        return VectorGlyph(24f, 24f, layers)
+    }
+
+    private fun prismWifiGlyph(level: Int): VectorGlyph = VectorGlyph(24f, 24f, listOf(
+        VectorLayer(
+            "M2.00,8.80 C7.50,3.20 16.50,3.20 22.00,8.80 L12.00,20.40 Z",
+            fill = true,
+            fillAlpha = if (level == 0) 0.14f else 0.22f
+        ),
+        VectorLayer(circlePath(12.0f, 18.60f, 1.85f), fill = true, fillAlpha = if (level >= 1) 1.0f else 0.28f),
+        VectorLayer("M8.25,14.55 A5.50,5.50 0 0 1 15.75,14.55", stroke = true, strokeWidth = 2.40f, strokeAlpha = if (level >= 2) 1.0f else 0.26f),
+        VectorLayer("M5.35,11.20 A9.60,9.60 0 0 1 18.65,11.20", stroke = true, strokeWidth = 2.40f, strokeAlpha = if (level >= 3) 1.0f else 0.26f),
+        VectorLayer("M2.65,8.00 A13.60,13.60 0 0 1 21.35,8.00", stroke = true, strokeWidth = 2.40f, strokeAlpha = if (level >= 4) 1.0f else 0.26f)
+    ))
+
+    private val PRISM_PACK = BuiltInPackSpec(
+        id = "prism",
+        displayName = "Prism",
+        batteryStyleId = "prism_pill",
+        batteryLabel = "Prism Duotone",
+        subtitle = "Two-tone layered glass fills with crisp solid foreground accents across every status & system icon",
+        credit = "StatusCraft Original",
+        signalLevels = (0..5).associateWith { lvl -> prismSignalGlyph(lvl.coerceAtMost(4)) },
+        wifiLevels = (0..4).associateWith { prismWifiGlyph(it) },
+        systemIcons = mapOf(
+            "airplane" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M3.20,14.40 L12.00,8.40 L20.80,14.40 L20.80,16.40 L12.00,13.20 L3.20,16.40 Z", fill = true, fillAlpha = 0.30f),
+                VectorLayer("M12.00,3.20 V20.40", stroke = true, strokeWidth = 2.60f),
+                VectorLayer("M8.40,19.80 L12.00,17.80 L15.60,19.80", stroke = true, strokeWidth = 2.25f)
+            )),
+            "hotspot" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(12.0f, 12.0f, 8.6f), fill = true, fillAlpha = 0.22f),
+                VectorLayer(circlePath(12.0f, 12.0f, 2.2f), fill = true),
+                VectorLayer("M7.90,15.80 A5.60,5.60 0 0 1 7.90,8.20 M16.10,8.20 A5.60,5.60 0 0 1 16.10,15.80", stroke = true, strokeWidth = 2.25f)
+            )),
+            "battery_saver" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M12.00,2.80 L20.20,6.20 V12.40 C20.20,17.00 16.60,20.20 12.00,21.40 C7.40,20.20 3.80,17.00 3.80,12.40 V6.20 Z", fill = true, fillAlpha = 0.28f),
+                VectorLayer("M12.00,2.80 L20.20,6.20 V12.40 C20.20,17.00 16.60,20.20 12.00,21.40 C7.40,20.20 3.80,17.00 3.80,12.40 V6.20 Z", stroke = true, strokeWidth = 1.90f),
+                VectorLayer("M12.00,8.60 V15.40 M8.60,12.00 H15.40", stroke = true, strokeWidth = 2.40f)
+            )),
+            "vpn" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(8.2f, 12.0f, 4.8f), fill = true, fillAlpha = 0.30f),
+                VectorLayer(circlePath(8.2f, 12.0f, 4.8f), stroke = true, strokeWidth = 2.15f),
+                VectorLayer("M13.00,12.00 H21.20 M17.60,12.00 V16.00 M20.60,12.00 V15.20", stroke = true, strokeWidth = 2.35f)
+            )),
+            "volume_mute" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M3.40,9.20 H7.40 L13.20,4.60 V19.40 L7.40,14.80 H3.40 Z", fill = true, fillAlpha = 0.32f),
+                VectorLayer("M3.40,9.20 H7.40 L13.20,4.60 V19.40 L7.40,14.80 H3.40 Z", stroke = true, strokeWidth = 1.90f),
+                VectorLayer("M16.20,9.30 L21.00,14.70 M21.00,9.30 L16.20,14.70", stroke = true, strokeWidth = 2.35f)
+            )),
+            "volume_vibrate" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(roundedRectPath(7.2f, 4.0f, 9.6f, 16.0f, 2.4f), fill = true, fillAlpha = 0.30f),
+                VectorLayer(roundedRectPath(7.2f, 4.0f, 9.6f, 16.0f, 2.4f), stroke = true, strokeWidth = 2.00f),
+                VectorLayer("M4.10,7.60 L2.90,10.20 L4.10,12.80 L2.90,15.40 M19.90,7.60 L21.10,10.20 L19.90,12.80 L21.10,15.40", stroke = true, strokeWidth = 2.10f)
+            )),
+            "dnd" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(12.0f, 12.0f, 8.8f), fill = true, fillAlpha = 0.28f),
+                VectorLayer(circlePath(12.0f, 12.0f, 8.8f), stroke = true, strokeWidth = 2.00f),
+                VectorLayer("M7.40,12.00 H16.60", stroke = true, strokeWidth = 2.65f)
+            )),
+            "bluetooth" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(roundedRectPath(4.0f, 2.4f, 16.0f, 19.2f, 6.4f), fill = true, fillAlpha = 0.22f),
+                VectorLayer("M7.80,8.20 L16.20,15.80 L12.00,19.40 V4.60 L16.20,8.20 L7.80,15.80", stroke = true, strokeWidth = 2.25f)
+            )),
+            "alarm" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(12.0f, 13.0f, 7.6f), fill = true, fillAlpha = 0.28f),
+                VectorLayer(circlePath(12.0f, 13.0f, 7.6f), stroke = true, strokeWidth = 2.00f),
+                VectorLayer("M4.20,6.20 L7.40,3.60 M19.80,6.20 L16.60,3.60", stroke = true, strokeWidth = 2.25f),
+                VectorLayer("M12.00,9.00 V13.10 L14.90,14.80", stroke = true, strokeWidth = 2.25f)
+            )),
+            "nfc" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(roundedRectPath(3.2f, 3.2f, 17.6f, 17.6f, 4.5f), fill = true, fillAlpha = 0.26f),
+                VectorLayer(roundedRectPath(3.2f, 3.2f, 17.6f, 17.6f, 4.5f), stroke = true, strokeWidth = 1.95f),
+                VectorLayer("M8.80,8.20 V15.80 M8.80,8.40 L15.20,15.60 M15.20,8.20 V15.80", stroke = true, strokeWidth = 2.20f)
+            )),
+            "rotation" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(12.0f, 12.0f, 8.2f), fill = true, fillAlpha = 0.22f),
+                VectorLayer("M18.60,9.40 A7.20,7.20 0 1 0 19.00,13.60", stroke = true, strokeWidth = 2.15f),
+                VectorLayer("M16.20,6.20 L19.20,9.60 L15.20,10.20", stroke = true, strokeWidth = 2.10f)
+            ))
+        ),
+        emblem = VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M12.00,2.60 L20.80,12.00 L12.00,21.40 L3.20,12.00 Z", fill = true, fillAlpha = 0.28f),
+            VectorLayer("M12.00,2.60 L20.80,12.00 L12.00,21.40 L3.20,12.00 Z", stroke = true, strokeWidth = 2.00f),
+            VectorLayer("M12.00,6.80 L16.80,12.00 L12.00,17.20 L7.20,12.00 Z", fill = true)
+        ))
+    )
+
+    // -------------------------------------------------------------------------
+    // 7. GLYPH — Micro-dot matrix (Nothing OS inspired fine circular dot grid)
+    // -------------------------------------------------------------------------
+    private fun glyphSignalGlyph(level: Int): VectorGlyph {
+        val xs = floatArrayOf(4.0f, 8.0f, 12.0f, 16.0f, 20.0f)
+        val dotCounts = intArrayOf(1, 2, 3, 4, 5)
+        val baseY = 19.6f
+        val stepY = 3.55f
+        val activePts = mutableListOf<Pair<Float, Float>>()
+        val mutedPts = mutableListOf<Pair<Float, Float>>()
+        for (col in 0 until 5) {
+            val isActive = (col + 1) <= level
+            val target = if (isActive) activePts else mutedPts
+            for (row in 0 until dotCounts[col]) {
+                target += xs[col] to (baseY - row * stepY)
+            }
+        }
+        val layers = mutableListOf<VectorLayer>()
+        if (mutedPts.isNotEmpty()) {
+            layers += VectorLayer(dotClusterPath(mutedPts, 1.18f), fill = true, fillAlpha = 0.28f)
+        }
+        if (activePts.isNotEmpty()) {
+            layers += VectorLayer(dotClusterPath(activePts, 1.18f), fill = true, fillAlpha = 1.0f)
+        }
+        return VectorGlyph(24f, 24f, layers)
+    }
+
+    private fun glyphWifiGlyph(level: Int): VectorGlyph {
+        val r = 1.18f
+        val b1 = listOf(12.0f to 19.4f)
+        val b2 = listOf(8.6f to 15.6f, 12.0f to 14.5f, 15.4f to 15.6f)
+        val b3 = listOf(5.8f to 12.3f, 8.8f to 10.6f, 12.0f to 10.0f, 15.2f to 10.6f, 18.2f to 12.3f)
+        val b4 = listOf(3.0f to 9.1f, 6.0f to 7.0f, 9.0f to 5.8f, 12.0f to 5.4f, 15.0f to 5.8f, 18.0f to 7.0f, 21.0f to 9.1f)
+        return VectorGlyph(24f, 24f, listOf(
+            VectorLayer(dotClusterPath(b1, r), fill = true, fillAlpha = if (level >= 1) 1.0f else 0.28f),
+            VectorLayer(dotClusterPath(b2, r), fill = true, fillAlpha = if (level >= 2) 1.0f else 0.28f),
+            VectorLayer(dotClusterPath(b3, r), fill = true, fillAlpha = if (level >= 3) 1.0f else 0.28f),
+            VectorLayer(dotClusterPath(b4, r), fill = true, fillAlpha = if (level >= 4) 1.0f else 0.28f)
+        ))
+    }
+
+    private val GLYPH_PACK = BuiltInPackSpec(
+        id = "glyph",
+        displayName = "Glyph",
+        batteryStyleId = "glyph_pill",
+        batteryLabel = "Glyph Matrix",
+        subtitle = "Crisp micro-dot matrix signal, curved dot-arc Wi-Fi, dotted battery meter & dot-grid system icons",
+        credit = "StatusCraft Original",
+        signalLevels = (0..5).associateWith { glyphSignalGlyph(it) },
+        wifiLevels = (0..4).associateWith { glyphWifiGlyph(it) },
+        systemIcons = mapOf(
+            "airplane" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    12f to 4f, 12f to 7.2f, 12f to 10.4f, 12f to 13.6f, 12f to 16.8f, 12f to 20f,
+                    8.8f to 10.4f, 5.6f to 12.2f, 2.8f to 14.0f,
+                    15.2f to 10.4f, 18.4f to 12.2f, 21.2f to 14.0f,
+                    9.0f to 19.6f, 15.0f to 19.6f
+                ), 1.15f), fill = true)
+            )),
+            "hotspot" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    12f to 12f,
+                    8.4f to 9.2f, 7.6f to 12f, 8.4f to 14.8f,
+                    15.6f to 9.2f, 16.4f to 12f, 15.6f to 14.8f,
+                    5.2f to 6.8f, 3.8f to 10.0f, 3.8f to 14.0f, 5.2f to 17.2f,
+                    18.8f to 6.8f, 20.2f to 10.0f, 20.2f to 14.0f, 18.8f to 17.2f
+                ), 1.15f), fill = true)
+            )),
+            "battery_saver" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    12f to 3.4f, 8.4f to 4.8f, 15.6f to 4.8f, 5.2f to 6.8f, 18.8f to 6.8f,
+                    5.2f to 10.4f, 18.8f to 10.4f, 5.8f to 14.0f, 18.2f to 14.0f,
+                    7.8f to 17.2f, 16.2f to 17.2f, 10.2f to 19.6f, 13.8f to 19.6f, 12f to 20.8f
+                ), 1.05f), fill = true, fillAlpha = 0.55f),
+                VectorLayer(dotClusterPath(listOf(
+                    12f to 9.0f, 12f to 12.0f, 12f to 15.0f, 9.0f to 12.0f, 15.0f to 12.0f
+                ), 1.18f), fill = true)
+            )),
+            "vpn" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    7.2f to 8.0f, 4.6f to 10.0f, 4.6f to 14.0f, 7.2f to 16.0f, 9.8f to 14.0f, 9.8f to 10.0f,
+                    12.8f to 12.0f, 15.8f to 12.0f, 18.8f to 12.0f, 21.4f to 12.0f,
+                    17.4f to 15.0f, 20.6f to 15.0f
+                ), 1.15f), fill = true)
+            )),
+            "volume_mute" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    4.0f to 10.2f, 4.0f to 13.8f, 7.2f to 10.2f, 7.2f to 13.8f,
+                    10.4f to 7.4f, 10.4f to 10.6f, 10.4f to 13.4f, 10.4f to 16.6f,
+                    13.2f to 5.6f, 13.2f to 18.4f,
+                    16.8f to 9.4f, 20.4f to 14.6f, 20.4f to 9.4f, 16.8f to 14.6f, 18.6f to 12.0f
+                ), 1.12f), fill = true)
+            )),
+            "volume_vibrate" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    9.0f to 5.2f, 12.0f to 5.2f, 15.0f to 5.2f,
+                    9.0f to 8.6f, 15.0f to 8.6f,
+                    9.0f to 12.0f, 15.0f to 12.0f,
+                    9.0f to 15.4f, 15.0f to 15.4f,
+                    9.0f to 18.8f, 12.0f to 18.8f, 15.0f to 18.8f,
+                    4.4f to 8.6f, 4.4f to 12.0f, 4.4f to 15.4f,
+                    19.6f to 8.6f, 19.6f to 12.0f, 19.6f to 15.4f
+                ), 1.12f), fill = true)
+            )),
+            "dnd" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    12f to 3.6f, 16.2f to 4.8f, 19.2f to 7.8f, 20.4f to 12f,
+                    19.2f to 16.2f, 16.2f to 19.2f, 12f to 20.4f, 7.8f to 19.2f,
+                    4.8f to 16.2f, 3.6f to 12f, 4.8f to 7.8f, 7.8f to 4.8f
+                ), 1.10f), fill = true, fillAlpha = 0.55f),
+                VectorLayer(dotClusterPath(listOf(
+                    7.8f to 12f, 10.6f to 12f, 13.4f to 12f, 16.2f to 12f
+                ), 1.18f), fill = true)
+            )),
+            "bluetooth" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    12f to 4.0f, 12f to 7.2f, 12f to 10.4f, 12f to 13.6f, 12f to 16.8f, 12f to 20.0f,
+                    14.8f to 6.4f, 17.2f to 8.6f, 14.8f to 10.6f,
+                    14.8f to 13.4f, 17.2f to 15.4f, 14.8f to 17.6f,
+                    8.6f to 8.6f, 8.6f to 15.4f
+                ), 1.12f), fill = true)
+            )),
+            "alarm" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    5.2f to 4.8f, 18.8f to 4.8f,
+                    12f to 6.0f, 15.8f to 7.2f, 18.2f to 10.2f, 18.8f to 13.8f,
+                    16.8f to 17.2f, 13.6f to 19.4f, 10.4f to 19.4f, 7.2f to 17.2f,
+                    5.2f to 13.8f, 5.8f to 10.2f, 8.2f to 7.2f
+                ), 1.05f), fill = true, fillAlpha = 0.55f),
+                VectorLayer(dotClusterPath(listOf(
+                    12f to 9.6f, 12f to 12.8f, 14.8f to 14.4f
+                ), 1.16f), fill = true)
+            )),
+            "nfc" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    5.4f to 6.0f, 5.4f to 9.6f, 5.4f to 13.2f, 5.4f to 16.8f,
+                    8.8f to 8.6f, 11.4f to 11.2f, 14.0f to 13.8f, 16.2f to 16.2f,
+                    18.6f to 6.0f, 18.6f to 9.6f, 18.6f to 13.2f, 18.6f to 16.8f
+                ), 1.15f), fill = true)
+            )),
+            "rotation" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(dotClusterPath(listOf(
+                    12f to 4.2f, 15.8f to 5.4f, 18.4f to 8.2f,
+                    18.8f to 15.0f, 16.0f to 18.4f, 12f to 19.8f,
+                    8.0f to 18.4f, 5.2f to 15.2f, 4.8f to 11.2f, 6.6f to 7.4f, 9.2f to 5.2f,
+                    18.8f to 5.4f, 15.8f to 8.4f
+                ), 1.10f), fill = true)
+            ))
+        ),
+        emblem = VectorGlyph(24f, 24f, listOf(
+            VectorLayer(dotClusterPath(listOf(
+                12f to 4.0f, 16.0f to 5.2f, 18.8f to 8.0f, 20.0f to 12.0f,
+                18.8f to 16.0f, 16.0f to 18.8f, 12.0f to 20.0f, 8.0f to 18.8f,
+                5.2f to 16.0f, 4.0f to 12.0f, 5.2f to 8.0f, 8.0f to 5.2f,
+                12.0f to 9.2f, 14.8f to 12.0f, 12.0f to 14.8f, 9.2f to 12.0f
+            ), 1.18f), fill = true)
+        ))
+    )
+
+    // -------------------------------------------------------------------------
+    // 8. CHIP — Knockout squircle badges (bold negative-space cutouts)
+    // -------------------------------------------------------------------------
+    private val CHIP_BADGE_SHELL = roundedRectPath(2.0f, 2.0f, 20.0f, 20.0f, 5.4f)
+
+    private fun chipSignalGlyph(level: Int): VectorGlyph {
+        val barCutouts = StringBuilder(CHIP_BADGE_SHELL)
+        val xs = floatArrayOf(5.2f, 8.8f, 12.4f, 16.0f)
+        val hs = floatArrayOf(4.2f, 6.8f, 9.4f, 12.0f)
+        val layers = mutableListOf<VectorLayer>()
+        // Punch all 4 bar slots cleanly out of a crisp recessed squircle chip, then fill active slots solid
+        for (i in 0 until 4) {
+            barCutouts.append(" ").append(roundedRectPath(xs[i], 18.0f - hs[i], 2.5f, hs[i], 1.1f))
+        }
+        layers += VectorLayer(barCutouts.toString(), fill = true, fillAlpha = 0.34f, evenOdd = true)
+        for (i in 0 until 4) {
+            if ((i + 1) <= level) {
+                layers += VectorLayer(roundedRectPath(xs[i], 18.0f - hs[i], 2.5f, hs[i], 1.1f), fill = true)
+            }
+        }
+        return VectorGlyph(24f, 24f, layers)
+    }
+
+    private fun chipWifiGlyph(level: Int): VectorGlyph = VectorGlyph(24f, 24f, listOf(
+        VectorLayer(CHIP_BADGE_SHELL, fill = true, fillAlpha = 0.28f),
+        VectorLayer(circlePath(12.0f, 17.50f, 1.65f), fill = true, fillAlpha = if (level >= 1) 1.0f else 0.25f),
+        VectorLayer("M8.60,14.10 A4.90,4.90 0 0 1 15.40,14.10", stroke = true, strokeWidth = 2.25f, strokeAlpha = if (level >= 2) 1.0f else 0.25f),
+        VectorLayer("M6.20,11.15 A8.30,8.30 0 0 1 17.80,11.15", stroke = true, strokeWidth = 2.25f, strokeAlpha = if (level >= 3) 1.0f else 0.25f),
+        VectorLayer("M4.20,8.45 A11.40,11.40 0 0 1 19.80,8.45", stroke = true, strokeWidth = 2.25f, strokeAlpha = if (level >= 4) 1.0f else 0.25f)
+    ))
+
+    private val CHIP_PACK = BuiltInPackSpec(
+        id = "chip",
+        displayName = "Chip",
+        batteryStyleId = "chip_badge",
+        batteryLabel = "Chip Badge",
+        subtitle = "Tactile squircle badges with negative-space knockout silhouettes for maximum small-size legibility",
+        credit = "StatusCraft Original",
+        signalLevels = (0..5).associateWith { lvl -> chipSignalGlyph(lvl.coerceAtMost(4)) },
+        wifiLevels = (0..4).associateWith { chipWifiGlyph(it) },
+        systemIcons = mapOf(
+            "airplane" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL M12.00,5.20 L13.40,10.20 L18.40,12.60 V14.20 L13.30,12.80 L13.10,16.40 L15.10,17.70 V18.80 L12.00,18.00 L8.90,18.80 V17.70 L10.90,16.40 L10.70,12.80 L5.60,14.20 V12.60 L10.60,10.20 Z",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "hotspot" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL ${circlePath(12.0f, 12.0f, 6.2f)} ${circlePath(12.0f, 12.0f, 3.6f)} ${circlePath(12.0f, 12.0f, 1.7f)}",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "battery_saver" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL M10.60,6.60 H13.40 V10.60 H17.40 V13.40 H13.40 V17.40 H10.60 V13.40 H6.60 V10.60 H10.60 Z",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "vpn" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL ${circlePath(8.6f, 12.0f, 3.3f)} ${rectPath(11.4f, 10.9f, 7.6f, 2.2f)} ${rectPath(15.2f, 12.6f, 1.8f, 2.8f)} ${rectPath(17.4f, 12.6f, 1.6f, 2.2f)}",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "volume_mute" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL M5.20,9.80 H8.40 L12.80,6.40 V17.60 L8.40,14.20 H5.20 Z M15.20,9.20 L16.60,10.60 L18.00,9.20 L19.20,10.40 L17.80,11.80 L19.20,13.20 L18.00,14.40 L16.60,13.00 L15.20,14.40 L14.00,13.20 L15.40,11.80 L14.00,10.40 Z",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "volume_vibrate" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL ${roundedRectPath(8.6f, 5.6f, 6.8f, 12.8f, 1.4f)} ${rectPath(5.4f, 8.2f, 1.8f, 7.6f)} ${rectPath(16.8f, 8.2f, 1.8f, 7.6f)}",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "dnd" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL ${roundedRectPath(6.2f, 10.4f, 11.6f, 3.2f, 1.6f)}",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "bluetooth" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL M11.20,5.20 L16.80,9.20 L13.40,12.00 L16.80,14.80 L11.20,18.80 V13.60 L8.40,15.80 L7.20,14.40 L10.20,12.00 L7.20,9.60 L8.40,8.20 L11.20,10.40 Z",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "alarm" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL ${circlePath(12.0f, 12.4f, 6.2f)} ${circlePath(12.0f, 12.4f, 4.2f)}",
+                    fill = true,
+                    evenOdd = true
+                ),
+                VectorLayer("M12.00,9.60 V12.50 L14.10,13.90", stroke = true, strokeWidth = 1.95f)
+            )),
+            "nfc" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL M6.60,6.60 H9.00 L15.00,14.20 V6.60 H17.40 V17.40 H15.00 L9.00,9.80 V17.40 H6.60 Z",
+                    fill = true,
+                    evenOdd = true
+                )
+            )),
+            "rotation" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(
+                    "$CHIP_BADGE_SHELL ${circlePath(12.0f, 12.0f, 6.0f)} ${circlePath(12.0f, 12.0f, 3.8f)}",
+                    fill = true,
+                    evenOdd = true
+                )
+            ))
+        ),
+        emblem = VectorGlyph(24f, 24f, listOf(
+            VectorLayer(
+                "$CHIP_BADGE_SHELL M12.00,6.20 L17.60,12.00 L12.00,17.80 L6.40,12.00 Z",
+                fill = true,
+                evenOdd = true
+            )
+        ))
+    )
+
+    // -------------------------------------------------------------------------
+    // 9. APEX — Chamfered 45° technical geometry (zero soft curves)
+    // -------------------------------------------------------------------------
+    private fun apexSignalGlyph(level: Int): VectorGlyph {
+        // 4 diagonal-sliced chamfered trapezoid bars
+        val bars = listOf(
+            "M2.60,16.80 L5.80,14.20 V20.40 H2.60 Z",
+            "M7.40,13.00 L10.60,10.40 V20.40 H7.40 Z",
+            "M12.20,9.20 L15.40,6.60 V20.40 H12.20 Z",
+            "M17.00,5.40 L20.40,2.80 V20.40 H17.00 Z"
+        )
+        return VectorGlyph(24f, 24f, bars.mapIndexed { idx, p ->
+            VectorLayer(p, fill = true, fillAlpha = if ((idx + 1) <= level) 1.0f else 0.25f)
+        })
+    }
+
+    private fun apexWifiGlyph(level: Int): VectorGlyph = VectorGlyph(24f, 24f, listOf(
+        VectorLayer("M12.00,16.80 L14.40,19.20 L12.00,21.40 L9.60,19.20 Z", fill = true, fillAlpha = if (level >= 1) 1.0f else 0.25f),
+        VectorLayer("M7.60,15.20 L10.20,12.60 H13.80 L16.40,15.20", stroke = true, strokeWidth = 2.35f, strokeAlpha = if (level >= 2) 1.0f else 0.25f, roundCap = false),
+        VectorLayer("M4.80,11.80 L8.80,8.20 H15.20 L19.20,11.80", stroke = true, strokeWidth = 2.35f, strokeAlpha = if (level >= 3) 1.0f else 0.25f, roundCap = false),
+        VectorLayer("M2.20,8.20 L7.20,3.80 H16.80 L21.80,8.20", stroke = true, strokeWidth = 2.35f, strokeAlpha = if (level >= 4) 1.0f else 0.25f, roundCap = false)
+    ))
+
+    private val APEX_PACK = BuiltInPackSpec(
+        id = "apex",
+        displayName = "Apex",
+        batteryStyleId = "apex_bar",
+        batteryLabel = "Apex Chassis",
+        subtitle = "45° chamfered technical geometry with beveled octagons, mitered corners & angled signal bars",
+        credit = "StatusCraft Original",
+        signalLevels = (0..5).associateWith { lvl -> apexSignalGlyph(lvl.coerceAtMost(4)) },
+        wifiLevels = (0..4).associateWith { apexWifiGlyph(it) },
+        systemIcons = mapOf(
+            "airplane" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M12.00,2.60 L14.00,8.40 L21.40,12.40 L20.20,14.60 L13.80,12.60 L13.40,17.20 L16.20,19.00 L15.40,20.80 L12.00,19.40 L8.60,20.80 L7.80,19.00 L10.60,17.20 L10.20,12.60 L3.80,14.60 L2.60,12.40 L10.00,8.40 Z", fill = true)
+            )),
+            "hotspot" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M12.00,9.80 L14.20,12.00 L12.00,14.20 L9.80,12.00 Z", fill = true),
+                VectorLayer("M7.60,16.20 L5.40,14.00 V10.00 L7.60,7.80 M16.40,7.80 L18.60,10.00 V14.00 L16.40,16.20", stroke = true, strokeWidth = 2.20f, roundCap = false),
+                VectorLayer("M5.20,18.80 L2.40,16.00 V8.00 L5.20,5.20 M18.80,5.20 L21.60,8.00 V16.00 L18.80,18.80", stroke = true, strokeWidth = 2.15f, roundCap = false)
+            )),
+            "battery_saver" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M12.00,2.60 L20.20,5.80 V14.60 L12.00,21.40 L3.80,14.60 V5.80 Z", stroke = true, strokeWidth = 2.20f, roundCap = false),
+                VectorLayer("M12.00,8.40 V15.20 M8.60,11.80 H15.40", stroke = true, strokeWidth = 2.30f, roundCap = false)
+            )),
+            "vpn" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(chamferRectPath(2.8f, 7.2f, 9.6f, 9.6f, 2.8f), stroke = true, strokeWidth = 2.20f, roundCap = false),
+                VectorLayer("M12.40,12.00 H21.40 M17.60,12.00 V16.00 M20.80,12.00 V15.20", stroke = true, strokeWidth = 2.25f, roundCap = false)
+            )),
+            "volume_mute" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M3.00,8.80 H7.40 L13.00,4.40 V19.60 L7.40,15.20 H3.00 Z", stroke = true, strokeWidth = 2.15f, roundCap = false),
+                VectorLayer("M16.20,9.00 L21.00,15.00 M21.00,9.00 L16.20,15.00", stroke = true, strokeWidth = 2.25f, roundCap = false)
+            )),
+            "volume_vibrate" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(chamferRectPath(7.4f, 3.8f, 9.2f, 16.4f, 2.0f), stroke = true, strokeWidth = 2.15f, roundCap = false),
+                VectorLayer("M4.20,7.20 L2.60,10.00 L4.20,12.00 L2.60,14.00 L4.20,16.80 M19.80,7.20 L21.40,10.00 L19.80,12.00 L21.40,14.00 L19.80,16.80", stroke = true, strokeWidth = 2.05f, roundCap = false)
+            )),
+            "dnd" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(chamferRectPath(3.2f, 3.2f, 17.6f, 17.6f, 5.2f), stroke = true, strokeWidth = 2.25f, roundCap = false),
+                VectorLayer("M7.60,12.00 H16.40", stroke = true, strokeWidth = 2.50f, roundCap = false)
+            )),
+            "bluetooth" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M7.20,7.60 L17.00,16.00 L12.00,20.20 V3.80 L17.00,8.00 L7.20,16.40", stroke = true, strokeWidth = 2.25f, roundCap = false)
+            )),
+            "alarm" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(chamferRectPath(4.2f, 5.2f, 15.6f, 15.6f, 4.6f), stroke = true, strokeWidth = 2.15f, roundCap = false),
+                VectorLayer("M3.40,6.20 L6.80,2.80 M20.60,6.20 L17.20,2.80", stroke = true, strokeWidth = 2.20f, roundCap = false),
+                VectorLayer("M12.00,9.00 V13.00 L15.00,15.00", stroke = true, strokeWidth = 2.20f, roundCap = false)
+            )),
+            "nfc" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(chamferRectPath(3.2f, 3.2f, 17.6f, 17.6f, 4.2f), stroke = true, strokeWidth = 2.15f, roundCap = false),
+                VectorLayer("M8.60,16.20 V7.80 L15.40,16.20 V7.80", stroke = true, strokeWidth = 2.15f, roundCap = false)
+            )),
+            "rotation" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M18.60,8.60 L15.60,5.00 H8.40 L4.60,8.80 V15.20 L8.40,19.00 H15.60 L19.00,15.60", stroke = true, strokeWidth = 2.15f, roundCap = false),
+                VectorLayer("M15.60,8.80 H19.20 V5.20", stroke = true, strokeWidth = 2.10f, roundCap = false)
+            ))
+        ),
+        emblem = VectorGlyph(24f, 24f, listOf(
+            VectorLayer(chamferRectPath(3.0f, 3.0f, 18.0f, 18.0f, 5.4f), stroke = true, strokeWidth = 2.20f, roundCap = false),
+            VectorLayer("M8.40,15.80 L12.00,7.20 L15.60,15.80 M9.60,13.40 H14.40", stroke = true, strokeWidth = 2.15f, roundCap = false)
+        ))
+    )
+
+    // -------------------------------------------------------------------------
+    // 10. AIR — Ultra-minimal hairline open line art (1.60u delicate strokes)
+    // -------------------------------------------------------------------------
+    private fun airSignalGlyph(level: Int): VectorGlyph {
+        val xs = floatArrayOf(3.8f, 7.9f, 12.0f, 16.1f, 20.2f)
+        val tops = floatArrayOf(15.6f, 12.8f, 10.0f, 7.2f, 4.4f)
+        return VectorGlyph(24f, 24f, (0 until 5).map { i ->
+            VectorLayer(
+                "M${xs[i]},${tops[i]} V19.80",
+                stroke = true,
+                strokeWidth = 1.65f,
+                strokeAlpha = if ((i + 1) <= level) 1.0f else 0.26f
+            )
+        })
+    }
+
+    private fun airWifiGlyph(level: Int): VectorGlyph = VectorGlyph(24f, 24f, listOf(
+        VectorLayer(circlePath(12.0f, 18.80f, 1.35f), stroke = true, strokeWidth = 1.60f, strokeAlpha = if (level >= 1) 1.0f else 0.26f),
+        VectorLayer("M8.40,15.00 A5.20,5.20 0 0 1 15.60,15.00", stroke = true, strokeWidth = 1.60f, strokeAlpha = if (level >= 2) 1.0f else 0.26f),
+        VectorLayer("M5.50,11.60 A9.30,9.30 0 0 1 18.50,11.60", stroke = true, strokeWidth = 1.60f, strokeAlpha = if (level >= 3) 1.0f else 0.26f),
+        VectorLayer("M2.60,8.20 A13.50,13.50 0 0 1 21.40,8.20", stroke = true, strokeWidth = 1.60f, strokeAlpha = if (level >= 4) 1.0f else 0.26f)
+    ))
+
+    private val AIR_PACK = BuiltInPackSpec(
+        id = "air",
+        displayName = "Air",
+        batteryStyleId = "air_capsule",
+        batteryLabel = "Air Hairline",
+        subtitle = "Feather-light 1.6dp hairline open line art with airy curves and zero heavy fills",
+        credit = "StatusCraft Original",
+        signalLevels = (0..5).associateWith { airSignalGlyph(it) },
+        wifiLevels = (0..4).associateWith { airWifiGlyph(it) },
+        systemIcons = mapOf(
+            "airplane" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M12.00,3.20 V20.40 M4.00,14.20 L12.00,8.60 L20.00,14.20 M8.80,19.80 L12.00,17.80 L15.20,19.80", stroke = true, strokeWidth = 1.65f)
+            )),
+            "hotspot" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(12.0f, 12.0f, 1.55f), stroke = true, strokeWidth = 1.60f),
+                VectorLayer("M8.20,15.40 A5.20,5.20 0 0 1 8.20,8.60 M15.80,8.60 A5.20,5.20 0 0 1 15.80,15.40", stroke = true, strokeWidth = 1.60f),
+                VectorLayer("M5.20,18.20 A9.20,9.20 0 0 1 5.20,5.80 M18.80,5.80 A9.20,9.20 0 0 1 18.80,18.20", stroke = true, strokeWidth = 1.60f)
+            )),
+            "battery_saver" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M12.00,3.00 L19.80,6.20 V12.40 C19.80,16.80 16.40,19.80 12.00,21.00 C7.60,19.80 4.20,16.80 4.20,12.40 V6.20 Z", stroke = true, strokeWidth = 1.65f),
+                VectorLayer("M12.00,8.80 V15.20 M8.80,12.00 H15.20", stroke = true, strokeWidth = 1.65f)
+            )),
+            "vpn" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(7.8f, 12.0f, 4.4f), stroke = true, strokeWidth = 1.65f),
+                VectorLayer("M12.20,12.00 H21.00 M17.40,12.00 V15.80 M20.40,12.00 V14.80", stroke = true, strokeWidth = 1.65f)
+            )),
+            "volume_mute" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M3.60,9.40 H7.40 L12.80,5.00 V19.00 L7.40,14.60 H3.60 Z", stroke = true, strokeWidth = 1.65f),
+                VectorLayer("M16.20,9.40 L20.80,14.60 M20.80,9.40 L16.20,14.60", stroke = true, strokeWidth = 1.65f)
+            )),
+            "volume_vibrate" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(roundedRectPath(7.6f, 4.2f, 8.8f, 15.6f, 2.2f), stroke = true, strokeWidth = 1.65f),
+                VectorLayer("M4.20,8.00 V16.00 M19.80,8.00 V16.00", stroke = true, strokeWidth = 1.60f)
+            )),
+            "dnd" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(12.0f, 12.0f, 8.6f), stroke = true, strokeWidth = 1.65f),
+                VectorLayer("M7.80,12.00 H16.20", stroke = true, strokeWidth = 1.75f)
+            )),
+            "bluetooth" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M7.60,8.00 L16.60,15.80 L12.00,19.80 V4.20 L16.60,8.20 L7.60,16.00", stroke = true, strokeWidth = 1.65f)
+            )),
+            "alarm" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(circlePath(12.0f, 13.0f, 7.4f), stroke = true, strokeWidth = 1.65f),
+                VectorLayer("M4.20,6.20 L7.40,3.60 M19.80,6.20 L16.60,3.60 M12.00,9.20 V13.10 L14.80,14.80", stroke = true, strokeWidth = 1.65f)
+            )),
+            "nfc" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(roundedRectPath(3.6f, 3.6f, 16.8f, 16.8f, 4.4f), stroke = true, strokeWidth = 1.65f),
+                VectorLayer("M8.80,15.80 V8.20 L15.20,15.80 V8.20", stroke = true, strokeWidth = 1.65f)
+            )),
+            "rotation" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer("M18.60,9.20 A7.20,7.20 0 1 0 19.00,13.80 M16.00,6.20 L19.00,9.40 L15.20,10.00", stroke = true, strokeWidth = 1.65f)
+            ))
+        ),
+        emblem = VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M4.00,16.40 C7.20,7.60 14.80,4.80 20.00,5.20 C19.40,11.60 15.60,17.20 8.20,18.40", stroke = true, strokeWidth = 1.65f),
+            VectorLayer("M4.00,19.40 L14.60,9.60", stroke = true, strokeWidth = 1.65f)
+        ))
+    )
+
+    // -------------------------------------------------------------------------
+    // 11. 8-BIT — Crisp retro pixel-grid snapped silhouettes (12x12 @ 2u cells)
+    // -------------------------------------------------------------------------
+    private fun pixel8SignalGlyph(level: Int): VectorGlyph {
+        val cols = listOf(
+            listOf(1 to 9, 1 to 8),
+            listOf(3 to 9, 3 to 8, 3 to 7, 3 to 6),
+            listOf(5 to 9, 5 to 8, 5 to 7, 5 to 6, 5 to 5),
+            listOf(7 to 9, 7 to 8, 7 to 7, 7 to 6, 7 to 5, 7 to 4, 7 to 3),
+            listOf(9 to 9, 9 to 8, 9 to 7, 9 to 6, 9 to 5, 9 to 4, 9 to 3, 9 to 2)
+        )
+        val active = mutableListOf<Pair<Int, Int>>()
+        val muted = mutableListOf<Pair<Int, Int>>()
+        cols.forEachIndexed { idx, cells ->
+            if ((idx + 1) <= level) active += cells else muted += cells
+        }
+        val layers = mutableListOf<VectorLayer>()
+        if (muted.isNotEmpty()) {
+            layers += VectorLayer(pixelGridPath(muted, 2f, 1f), fill = true, fillAlpha = 0.26f)
+        }
+        if (active.isNotEmpty()) {
+            layers += VectorLayer(pixelGridPath(active, 2f, 1f), fill = true)
+        }
+        return VectorGlyph(24f, 24f, layers)
+    }
+
+    private fun pixel8WifiGlyph(level: Int): VectorGlyph {
+        val b1 = listOf(5 to 9, 6 to 9)
+        val b2 = listOf(4 to 7, 5 to 6, 6 to 6, 7 to 7)
+        val b3 = listOf(2 to 5, 3 to 4, 4 to 4, 5 to 4, 6 to 4, 7 to 4, 8 to 4, 9 to 5)
+        val b4 = listOf(0 to 3, 1 to 2, 2 to 2, 3 to 1, 4 to 1, 5 to 1, 6 to 1, 7 to 1, 8 to 1, 9 to 2, 10 to 2, 11 to 3)
+        return VectorGlyph(24f, 24f, listOf(
+            VectorLayer(pixelGridPath(b1), fill = true, fillAlpha = if (level >= 1) 1.0f else 0.26f),
+            VectorLayer(pixelGridPath(b2), fill = true, fillAlpha = if (level >= 2) 1.0f else 0.26f),
+            VectorLayer(pixelGridPath(b3), fill = true, fillAlpha = if (level >= 3) 1.0f else 0.26f),
+            VectorLayer(pixelGridPath(b4), fill = true, fillAlpha = if (level >= 4) 1.0f else 0.26f)
+        ))
+    }
+
+    private val PIXEL8_PACK = BuiltInPackSpec(
+        id = "pixel8",
+        displayName = "8-Bit",
+        batteryStyleId = "pixel8_bar",
+        batteryLabel = "8-Bit Pixel",
+        subtitle = "Crisp pixel-grid snapped retro signal, stair-step Wi-Fi, blocky pixel battery & 8-bit system icons",
+        credit = "StatusCraft Original",
+        signalLevels = (0..5).associateWith { pixel8SignalGlyph(it) },
+        wifiLevels = (0..4).associateWith { pixel8WifiGlyph(it) },
+        systemIcons = mapOf(
+            "airplane" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    5 to 1, 6 to 1, 5 to 2, 6 to 2, 5 to 3, 6 to 3,
+                    4 to 4, 5 to 4, 6 to 4, 7 to 4,
+                    2 to 5, 3 to 5, 4 to 5, 5 to 5, 6 to 5, 7 to 5, 8 to 5, 9 to 5,
+                    1 to 6, 2 to 6, 5 to 6, 6 to 6, 9 to 6, 10 to 6,
+                    5 to 7, 6 to 7, 5 to 8, 6 to 8,
+                    4 to 9, 5 to 9, 6 to 9, 7 to 9,
+                    3 to 10, 8 to 10
+                )), fill = true)
+            )),
+            "hotspot" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    5 to 5, 6 to 5, 5 to 6, 6 to 6,
+                    3 to 4, 3 to 5, 3 to 6, 3 to 7,
+                    8 to 4, 8 to 5, 8 to 6, 8 to 7,
+                    1 to 3, 1 to 4, 1 to 5, 1 to 6, 1 to 7, 1 to 8, 2 to 2, 2 to 9,
+                    10 to 3, 10 to 4, 10 to 5, 10 to 6, 10 to 7, 10 to 8, 9 to 2, 9 to 9
+                )), fill = true)
+            )),
+            "battery_saver" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    4 to 1, 5 to 1, 6 to 1, 7 to 1,
+                    2 to 2, 3 to 2, 8 to 2, 9 to 2,
+                    2 to 3, 9 to 3, 2 to 4, 9 to 4, 2 to 5, 9 to 5, 2 to 6, 9 to 6,
+                    3 to 7, 8 to 7, 3 to 8, 8 to 8, 4 to 9, 7 to 9, 5 to 10, 6 to 10,
+                    5 to 4, 6 to 4, 5 to 5, 6 to 5, 4 to 5, 7 to 5, 5 to 6, 6 to 6
+                )), fill = true)
+            )),
+            "vpn" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    2 to 4, 3 to 4, 4 to 4,
+                    1 to 5, 5 to 5, 1 to 6, 5 to 6,
+                    2 to 7, 3 to 7, 4 to 7,
+                    6 to 5, 7 to 5, 8 to 5, 9 to 5, 10 to 5,
+                    8 to 6, 8 to 7, 10 to 6, 10 to 7
+                )), fill = true)
+            )),
+            "volume_mute" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    1 to 4, 2 to 4, 3 to 4, 1 to 5, 2 to 5, 3 to 5, 1 to 6, 2 to 6, 3 to 6, 1 to 7, 2 to 7, 3 to 7,
+                    4 to 3, 4 to 4, 4 to 5, 4 to 6, 4 to 7, 4 to 8,
+                    5 to 2, 5 to 3, 5 to 4, 5 to 5, 5 to 6, 5 to 7, 5 to 8, 5 to 9,
+                    7 to 4, 10 to 4, 8 to 5, 9 to 5, 8 to 6, 9 to 6, 7 to 7, 10 to 7
+                )), fill = true)
+            )),
+            "volume_vibrate" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    4 to 2, 5 to 2, 6 to 2, 7 to 2,
+                    4 to 3, 7 to 3, 4 to 4, 7 to 4, 4 to 5, 7 to 5, 4 to 6, 7 to 6, 4 to 7, 7 to 7, 4 to 8, 7 to 8,
+                    4 to 9, 5 to 9, 6 to 9, 7 to 9,
+                    2 to 4, 2 to 5, 2 to 6, 2 to 7,
+                    9 to 4, 9 to 5, 9 to 6, 9 to 7
+                )), fill = true)
+            )),
+            "dnd" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    4 to 1, 5 to 1, 6 to 1, 7 to 1,
+                    2 to 2, 3 to 2, 8 to 2, 9 to 2,
+                    2 to 3, 9 to 3, 1 to 4, 10 to 4, 1 to 5, 10 to 5, 1 to 6, 10 to 6, 1 to 7, 10 to 7,
+                    2 to 8, 9 to 8, 2 to 9, 3 to 9, 8 to 9, 9 to 9,
+                    4 to 10, 5 to 10, 6 to 10, 7 to 10,
+                    3 to 5, 4 to 5, 5 to 5, 6 to 5, 7 to 5, 8 to 5,
+                    3 to 6, 4 to 6, 5 to 6, 6 to 6, 7 to 6, 8 to 6
+                )), fill = true)
+            )),
+            "bluetooth" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    5 to 1, 5 to 2, 5 to 3, 5 to 4, 5 to 5, 5 to 6, 5 to 7, 5 to 8, 5 to 9, 5 to 10,
+                    6 to 2, 7 to 3, 8 to 4, 7 to 5, 6 to 5,
+                    6 to 6, 7 to 6, 8 to 7, 7 to 8, 6 to 9,
+                    3 to 3, 4 to 4, 4 to 7, 3 to 8
+                )), fill = true)
+            )),
+            "alarm" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    2 to 1, 3 to 1, 8 to 1, 9 to 1,
+                    4 to 2, 5 to 2, 6 to 2, 7 to 2,
+                    3 to 3, 8 to 3, 2 to 4, 9 to 4, 2 to 5, 9 to 5, 2 to 6, 9 to 6, 2 to 7, 9 to 7,
+                    3 to 8, 8 to 8, 4 to 9, 5 to 9, 6 to 9, 7 to 9,
+                    5 to 4, 5 to 5, 5 to 6, 6 to 6, 7 to 7
+                )), fill = true)
+            )),
+            "nfc" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    2 to 2, 3 to 2, 4 to 2, 5 to 2, 6 to 2, 7 to 2, 8 to 2, 9 to 2,
+                    2 to 3, 9 to 3, 2 to 4, 9 to 4, 2 to 5, 9 to 5, 2 to 6, 9 to 6, 2 to 7, 9 to 7, 2 to 8, 9 to 8,
+                    2 to 9, 3 to 9, 4 to 9, 5 to 9, 6 to 9, 7 to 9, 8 to 9, 9 to 9,
+                    4 to 4, 4 to 5, 4 to 6, 4 to 7, 5 to 5, 6 to 6, 7 to 4, 7 to 5, 7 to 6, 7 to 7
+                )), fill = true)
+            )),
+            "rotation" to VectorGlyph(24f, 24f, listOf(
+                VectorLayer(pixelGridPath(listOf(
+                    4 to 2, 5 to 2, 6 to 2, 7 to 2, 8 to 3, 9 to 4, 7 to 4, 8 to 4, 9 to 2, 9 to 3,
+                    3 to 3, 2 to 4, 2 to 5, 2 to 6, 2 to 7, 3 to 8, 4 to 9, 5 to 9, 6 to 9, 7 to 9, 8 to 8, 9 to 7
+                )), fill = true)
+            ))
+        ),
+        emblem = VectorGlyph(24f, 24f, listOf(
+            VectorLayer(pixelGridPath(listOf(
+                4 to 2, 7 to 2, 3 to 3, 5 to 3, 6 to 3, 8 to 3,
+                2 to 4, 3 to 4, 4 to 4, 5 to 4, 6 to 4, 7 to 4, 8 to 4, 9 to 4,
+                2 to 5, 4 to 5, 5 to 5, 6 to 5, 7 to 5, 9 to 5,
+                2 to 6, 3 to 6, 4 to 6, 5 to 6, 6 to 6, 7 to 6, 8 to 6, 9 to 6,
+                3 to 7, 8 to 7, 2 to 8, 4 to 8, 7 to 8, 9 to 8
+            )), fill = true)
+        ))
+    )
+
     val PACKS: List<BuiltInPackSpec> = listOf(
         VELO_PACK,
         PLUSH_PACK,
         HALO_PACK,
         SLATE_PACK,
-        PULSE_PACK
+        PULSE_PACK,
+        PRISM_PACK,
+        GLYPH_PACK,
+        CHIP_PACK,
+        APEX_PACK,
+        AIR_PACK,
+        PIXEL8_PACK
     )
 
     private val PACK_MAP: Map<String, BuiltInPackSpec> = PACKS.associateBy { it.id }
