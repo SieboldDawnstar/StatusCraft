@@ -2,6 +2,7 @@ package dev.statuscraft.oneui9.overlay
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -36,13 +37,15 @@ import dev.statuscraft.oneui9.model.DynamicIslandConfig
 import kotlin.math.abs
 
 /**
- * Clean-room One UI Dynamic Island heads-up alert view anchored to the center camera cutout.
+ * Clean-room One UI Dynamic Island heads-up alert & hardware system event pop-up view
+ * anchored to the center camera cutout.
  *
- * Springs organically out from the punch-hole camera dot when a high-priority notification
- * arrives, supports tap-to-open, swipe-up-to-collapse, swipe-left/right-to-dismiss,
- * pull-down/long-press expansion, real notification action pills, and One UI inline
- * Quick Reply (via dynamic focus handoff + Android RemoteInput), then collapses back
- * invisibly into the camera hole when idle.
+ * Supports:
+ * - Standard & compact heads-up notifications with inline Quick Reply + action buttons
+ * - Notification Alert Queue (`+N` badge with tap-to-advance and swipe-through)
+ * - Hardware System Event Pills (Charging + Wattage + Battery Ring, Bluetooth Connect +
+ *   Device Battery Ring, Ringer / Silent / Vibrate feedback)
+ * - Custom Island rim borders & multi-pass neon glow via shared [IslandRimDrawable]
  */
 internal class DynamicIslandAlertView(
     context: Context,
@@ -52,7 +55,8 @@ internal class DynamicIslandAlertView(
     private val onActionClicked: (IslandAlertEvent, IslandAlertAction) -> Unit,
     private val onQuickReplySent: (IslandAlertEvent, String) -> Unit,
     private val onFocusModeChanged: (Boolean) -> Unit,
-    private val onExpandedByUser: () -> Unit
+    private val onExpandedByUser: () -> Unit,
+    private val onAdvanceQueuedAlert: () -> Unit = {}
 ) : FrameLayout(context) {
 
     private val islandCapsule: LinearLayout
@@ -62,13 +66,18 @@ internal class DynamicIslandAlertView(
     private val topRow: LinearLayout
     private val avatarHost: FrameLayout
     private val mainIconView: IslandAvatarView
+    private val systemEventIconView: SystemEventGlyphView
     private val subAppBadgeView: IslandAvatarView
     private val textColumn: LinearLayout
     private val metaRow: LinearLayout
     private val appNameView: TextView
     private val statusChipView: TextView
+    private val queueBadgeView: TextView
     private val titleView: TextView
     private val bodyView: TextView
+    private val systemEventRingView: SystemEventRingView
+    private val systemEventBadgePill: TextView
+    private val compactQueueBadgeView: TextView
     private val expandChevronView: TextView
 
     // Real notification action pills row + inline Quick Reply bar
@@ -93,6 +102,7 @@ internal class DynamicIslandAlertView(
     private var currentAlert: IslandAlertEvent? = null
     private var currentConfig: DynamicIslandConfig = DynamicIslandConfig()
     private var currentRedacted: Boolean = false
+    private var currentQueuedCount: Int = 0
     private var boundActions: List<IslandAlertAction> = emptyList()
     private val islandSpringOut = PathInterpolator(0.20f, 1.18f, 0.34f, 1.0f)
     private val islandCollapseIn = PathInterpolator(0.42f, 0.0f, 0.84f, 0.24f)
@@ -101,12 +111,13 @@ internal class DynamicIslandAlertView(
     init {
         clipToPadding = false
         clipChildren = false
-        setPadding(dp(6), dp(2), dp(6), dp(12))
+        setPadding(dp(8), dp(5), dp(8), dp(14))
 
         islandCapsule = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             elevation = dp(18).toFloat()
-            clipToOutline = true
+            clipChildren = false
+            clipToPadding = false
         }
 
         innerContent = LinearLayout(context).apply {
@@ -114,7 +125,7 @@ internal class DynamicIslandAlertView(
         }
 
         // ------------------------------------------------------------------
-        // Top row: Rounded avatar/app badge + text column + expand chevron
+        // Top row: Avatar / System Event Icon + Text Column + Ring / Queue / Chevron
         // ------------------------------------------------------------------
         topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -125,6 +136,13 @@ internal class DynamicIslandAlertView(
         mainIconView = IslandAvatarView(context, isCircle = true)
         avatarHost.addView(
             mainIconView,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        systemEventIconView = SystemEventGlyphView(context).apply {
+            visibility = View.GONE
+        }
+        avatarHost.addView(
+            systemEventIconView,
             LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         subAppBadgeView = IslandAvatarView(context, isCircle = true).apply {
@@ -166,6 +184,31 @@ internal class DynamicIslandAlertView(
         }
         metaRow.addView(
             statusChipView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+        )
+
+        queueBadgeView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(7), dp(1), dp(7), dp(2))
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpF(99f)
+                setColor(Color.argb(90, 56, 189, 248))
+                setStroke(dp(1), Color.argb(150, 56, 189, 248))
+            }
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onAdvanceQueuedAlert()
+            }
+        }
+        metaRow.addView(
+            queueBadgeView,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -215,6 +258,57 @@ internal class DynamicIslandAlertView(
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(11)
             }
+        )
+
+        // Right-side animated circular progress ring for Charging / Bluetooth hardware pop-ups
+        systemEventRingView = SystemEventRingView(context).apply {
+            visibility = View.GONE
+        }
+        topRow.addView(
+            systemEventRingView,
+            LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) }
+        )
+
+        // Right-side status pill for Ringer / hardware state pop-ups without percentage ring
+        systemEventBadgePill = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            visibility = View.GONE
+        }
+        topRow.addView(
+            systemEventBadgePill,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        )
+
+        // Queue badge shown inline on compact brief alerts when metaRow is hidden
+        compactQueueBadgeView = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpF(99f)
+                setColor(Color.argb(90, 56, 189, 248))
+                setStroke(dp(1), Color.argb(150, 56, 189, 248))
+            }
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onAdvanceQueuedAlert()
+            }
+        }
+        topRow.addView(
+            compactQueueBadgeView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
         )
 
         expandChevronView = TextView(context).apply {
@@ -429,8 +523,9 @@ internal class DynamicIslandAlertView(
             )
         )
 
-        // Support long-press on body to expand full message preview
         topRow.setOnLongClickListener {
+            val alert = currentAlert ?: return@setOnLongClickListener false
+            if (alert.isSystemEvent) return@setOnLongClickListener false
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             expandToDetailedView()
             true
@@ -438,7 +533,11 @@ internal class DynamicIslandAlertView(
         topRow.setOnClickListener {
             val alert = currentAlert ?: return@setOnClickListener
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            onOpenAlertRequested(alert)
+            if (alert.isSystemEvent) {
+                onCollapseRequested()
+            } else {
+                onOpenAlertRequested(alert)
+            }
         }
     }
 
@@ -446,11 +545,13 @@ internal class DynamicIslandAlertView(
         alert: IslandAlertEvent,
         cfg: DynamicIslandConfig,
         redactSensitiveContent: Boolean,
-        resetExpansion: Boolean = true
+        resetExpansion: Boolean = true,
+        queuedCount: Int = 0
     ) {
         currentAlert = alert
         currentConfig = cfg
         currentRedacted = redactSensitiveContent
+        currentQueuedCount = queuedCount.coerceAtLeast(0)
         if (resetExpansion) {
             expandedByUser = false
             closeQuickReplyBar(restoreActions = false)
@@ -460,14 +561,40 @@ internal class DynamicIslandAlertView(
         applyContent(alert, cfg, redactSensitiveContent)
     }
 
+    fun setQueuedCount(count: Int) {
+        currentQueuedCount = count.coerceAtLeast(0)
+        val alert = currentAlert ?: return
+        val isCompact = !alert.isSystemEvent && currentConfig.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
+        updateQueueBadges(alert, isCompact)
+    }
+
     fun currentAlertKey(): String? = currentAlert?.key
 
     fun isIncomingCallActive(): Boolean = currentAlert?.isIncomingCall == true
+
+    fun isSystemEventActive(): Boolean = currentAlert?.isSystemEvent == true
 
     fun isReplyModeActive(): Boolean = replyModeActive
 
     fun releaseFocusIfNeeded() {
         closeQuickReplyBar(restoreActions = false)
+    }
+
+    private fun updateQueueBadges(alert: IslandAlertEvent, isCompact: Boolean) {
+        val show = !alert.isSystemEvent && currentQueuedCount > 0
+        val label = "+$currentQueuedCount"
+        if (show && !isCompact) {
+            queueBadgeView.text = label
+            queueBadgeView.visibility = View.VISIBLE
+            compactQueueBadgeView.visibility = View.GONE
+        } else if (show && isCompact) {
+            compactQueueBadgeView.text = label
+            compactQueueBadgeView.visibility = View.VISIBLE
+            queueBadgeView.visibility = View.GONE
+        } else {
+            queueBadgeView.visibility = View.GONE
+            compactQueueBadgeView.visibility = View.GONE
+        }
     }
 
     private fun beginIslandMorphTransition(durationMs: Long = 260L) {
@@ -560,6 +687,7 @@ internal class DynamicIslandAlertView(
 
     private fun expandToDetailedView() {
         val alert = currentAlert ?: return
+        if (alert.isSystemEvent) return
         if (!expandedByUser) {
             beginIslandMorphTransition(270L)
             expandedByUser = true
@@ -585,46 +713,63 @@ internal class DynamicIslandAlertView(
     }
 
     private fun applyVisualStyle(alert: IslandAlertEvent, cfg: DynamicIslandConfig) {
-        val isCompact = cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
-        val cornerDp = if (isCompact) 28f else 26f
+        val isCompact = alert.isSystemEvent || (cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall)
+        val cornerDp = if (alert.isSystemEvent) 30f else if (isCompact) 28f else 26f
         val accent = normalizeAccentColor(alert.accentColor)
 
-        val bg = when (cfg.visualStyle) {
-            "oneui_frosted" -> GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpF(cornerDp)
-                setColor(Color.argb(242, 20, 24, 34))
-                setStroke(dp(1), Color.argb(46, 255, 255, 255))
+        val fillStart: Int
+        val fillEnd: Int
+        val defaultStroke: Int
+        when (cfg.visualStyle) {
+            "oneui_frosted" -> {
+                fillStart = Color.argb(242, 20, 24, 34)
+                fillEnd = fillStart
+                defaultStroke = Color.argb(46, 255, 255, 255)
             }
             "app_tinted" -> {
                 val tintTop = blendColors(Color.rgb(10, 12, 18), accent, 0.24f)
                 val tintBot = Color.rgb(6, 8, 12)
-                GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(
-                        Color.argb(248, Color.red(tintTop), Color.green(tintTop), Color.blue(tintTop)),
-                        Color.argb(250, Color.red(tintBot), Color.green(tintBot), Color.blue(tintBot))
-                    )
-                ).apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dpF(cornerDp)
-                    setStroke(dp(1), Color.argb(72, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                fillStart = Color.argb(248, Color.red(tintTop), Color.green(tintTop), Color.blue(tintTop))
+                fillEnd = Color.argb(250, Color.red(tintBot), Color.green(tintBot), Color.blue(tintBot))
+                defaultStroke = Color.argb(72, Color.red(accent), Color.green(accent), Color.blue(accent))
+            }
+            else -> {
+                fillStart = Color.BLACK
+                fillEnd = Color.BLACK
+                defaultStroke = if (alert.isSystemEvent) {
+                    Color.argb(85, Color.red(accent), Color.green(accent), Color.blue(accent))
+                } else {
+                    Color.argb(38, 255, 255, 255)
                 }
             }
-            else -> GradientDrawable().apply {
-                // "oled_seamless": melts seamlessly into the hardware punch-hole camera cutout
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpF(cornerDp)
-                setColor(Color.BLACK)
-                setStroke(dp(1), Color.argb(38, 255, 255, 255))
-            }
         }
-        islandCapsule.background = bg
 
-        if (isCompact) {
-            islandCapsule.setPadding(dp(12), dp(9), dp(12), dp(9))
+        // For system events using default subtle hairline, give a clean auto-accented tint rim
+        val effectiveBorderStyle = if (alert.isSystemEvent && cfg.borderStyle == "subtle_hairline") {
+            "auto_accent"
         } else {
-            islandCapsule.setPadding(dp(15), dp(12), dp(15), dp(10))
+            cfg.borderStyle
+        }
+
+        islandCapsule.background = IslandRimDrawable(
+            fillStartColor = fillStart,
+            fillEndColor = fillEnd,
+            cornerRadiusPx = dpF(cornerDp),
+            isOval = false,
+            borderStyle = effectiveBorderStyle,
+            accentColor = accent,
+            customStartColor = safeParseIslandColor(cfg.borderColor, Color.parseColor("#38BDF8")),
+            customEndColor = safeParseIslandColor(cfg.borderColorEnd, Color.parseColor("#A855F7")),
+            glowIntensity = cfg.glowIntensity,
+            defaultStrokeColor = defaultStroke,
+            defaultStrokePx = dpF(1f),
+            density = resources.displayMetrics.density
+        )
+
+        when {
+            alert.isSystemEvent -> islandCapsule.setPadding(dp(12), dp(9), dp(12), dp(9))
+            isCompact -> islandCapsule.setPadding(dp(12), dp(9), dp(12), dp(9))
+            else -> islandCapsule.setPadding(dp(15), dp(12), dp(15), dp(10))
         }
     }
 
@@ -633,10 +778,79 @@ internal class DynamicIslandAlertView(
         cfg: DynamicIslandConfig,
         redactSensitiveContent: Boolean
     ) {
-        val isCompact = cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
         val accent = normalizeAccentColor(alert.accentColor)
 
-        // Avatar / App icon
+        // ------------------------------------------------------------------
+        // Hardware System Event Pop-Up Pill (Charging, Bluetooth, Ringer)
+        // ------------------------------------------------------------------
+        if (alert.isSystemEvent) {
+            val iconSize = dp(36)
+            (avatarHost.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                if (lp.width != iconSize || lp.height != iconSize) {
+                    lp.width = iconSize
+                    lp.height = iconSize
+                    avatarHost.layoutParams = lp
+                }
+            }
+            mainIconView.visibility = View.GONE
+            subAppBadgeView.visibility = View.GONE
+            systemEventIconView.visibility = View.VISIBLE
+            systemEventIconView.setEvent(alert.systemEventType, alert.badgeText, accent)
+
+            metaRow.visibility = View.GONE
+            queueBadgeView.visibility = View.GONE
+            compactQueueBadgeView.visibility = View.GONE
+            expandChevronView.visibility = View.GONE
+            actionsRow.visibility = View.GONE
+            replyBarContainer.visibility = View.GONE
+            dragHandle.visibility = View.GONE
+
+            titleView.text = alert.title.ifBlank { alert.appName }
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            val cleanSub = alert.body.trim()
+            if (cleanSub.isNotEmpty()) {
+                bodyView.text = cleanSub
+                bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                bodyView.maxLines = 1
+                bodyView.visibility = View.VISIBLE
+            } else {
+                bodyView.visibility = View.GONE
+            }
+
+            if (alert.progressFraction >= 0f) {
+                systemEventRingView.visibility = View.VISIBLE
+                systemEventBadgePill.visibility = View.GONE
+                val ringLabel = alert.badgeText.ifBlank { "${(alert.progressFraction * 100f).toInt()}%" }
+                systemEventRingView.setRing(alert.progressFraction, ringLabel, accent, animate = true)
+            } else if (alert.badgeText.isNotBlank()) {
+                systemEventRingView.visibility = View.GONE
+                systemEventBadgePill.visibility = View.VISIBLE
+                systemEventBadgePill.text = alert.badgeText
+                systemEventBadgePill.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dpF(99f)
+                    setColor(Color.argb(56, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                    setStroke(dp(1), Color.argb(140, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                }
+            } else {
+                systemEventRingView.visibility = View.GONE
+                systemEventBadgePill.visibility = View.GONE
+            }
+            return
+        }
+
+        // ------------------------------------------------------------------
+        // Standard Notification Alert Card
+        // ------------------------------------------------------------------
+        systemEventIconView.visibility = View.GONE
+        systemEventRingView.visibility = View.GONE
+        systemEventBadgePill.visibility = View.GONE
+        mainIconView.visibility = View.VISIBLE
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+
+        val isCompact = cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
+
         val avatarSize = if (isCompact) dp(32) else dp(42)
         (avatarHost.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
             if (lp.width != avatarSize || lp.height != avatarSize) {
@@ -669,7 +883,6 @@ internal class DynamicIslandAlertView(
             subAppBadgeView.visibility = View.GONE
         }
 
-        // Header meta row (hidden in compact brief to keep single-row capsule crisp)
         metaRow.visibility = if (isCompact) View.GONE else View.VISIBLE
         val metaText = buildString {
             append(alert.appName)
@@ -693,8 +906,8 @@ internal class DynamicIslandAlertView(
         } else {
             statusChipView.visibility = View.GONE
         }
+        updateQueueBadges(alert, isCompact)
 
-        // Title & Body
         if (redactSensitiveContent) {
             titleView.text = alert.appName
             bodyView.text = if (alert.isIncomingCall) "Incoming call" else "New notification"
@@ -716,13 +929,11 @@ internal class DynamicIslandAlertView(
             }
         }
 
-        // Expand / Collapse chevron visible when compact, when body is long, or when expanded by user
         val canToggleExpand = !redactSensitiveContent && !alert.isIncomingCall &&
             (isCompact || expandedByUser || alert.body.length > 72 || ((alert.actions.isNotEmpty() || alert.quickReply != null) && isCompact))
         expandChevronView.visibility = if (canToggleExpand) View.VISIBLE else View.GONE
         expandChevronView.rotation = if (expandedByUser) 180f else 0f
 
-        // Real notification action buttons + Inline Quick Reply button
         val canShowReplyPill = !redactSensitiveContent &&
             !alert.isIncomingCall &&
             !isCompact &&
@@ -832,6 +1043,9 @@ internal class DynamicIslandAlertView(
 
     fun playUpdatePulseAnimation() {
         islandCapsule.animate().cancel()
+        islandCapsule.translationX = 0f
+        islandCapsule.translationY = 0f
+        islandCapsule.alpha = 1f
         islandCapsule.pivotX = (islandCapsule.width / 2f).coerceAtLeast(1f)
         islandCapsule.pivotY = dp(8).toFloat()
         islandCapsule.animate()
@@ -986,7 +1200,6 @@ internal class DynamicIslandAlertView(
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         expandToDetailedView()
                     }
-                    // Snap smoothly back to rest
                     islandCapsule.animate()
                         .translationX(0f)
                         .translationY(0f)
@@ -1031,6 +1244,164 @@ internal class DynamicIslandAlertView(
             value,
             resources.displayMetrics
         )
+
+    /**
+     * Crisp hardware-event vector badge (Charging Bolt, Bluetooth Rune, Ringer Bell/Mute/Vibrate).
+     */
+    private class SystemEventGlyphView(context: Context) : View(context) {
+        private var eventType = "charging"
+        private var badgeHint = ""
+        private var accentColor = Color.parseColor("#22C55E")
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val path = Path()
+
+        fun setEvent(type: String, hint: String, accent: Int) {
+            eventType = type
+            badgeHint = hint.lowercase()
+            accentColor = accent
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val cx = w / 2f
+            val cy = h / 2f
+            val r = minOf(w, h) / 2f
+
+            bgPaint.color = Color.argb(52, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            canvas.drawCircle(cx, cy, r, bgPaint)
+
+            strokePaint.color = accentColor
+            fillPaint.color = accentColor
+            val sw = (minOf(w, h) * 0.08f).coerceAtLeast(2f)
+            strokePaint.strokeWidth = sw
+
+            when (eventType) {
+                "charging" -> {
+                    path.reset()
+                    path.moveTo(w * 0.56f, h * 0.20f)
+                    path.lineTo(w * 0.33f, h * 0.53f)
+                    path.lineTo(w * 0.49f, h * 0.53f)
+                    path.lineTo(w * 0.44f, h * 0.80f)
+                    path.lineTo(w * 0.67f, h * 0.47f)
+                    path.lineTo(w * 0.51f, h * 0.47f)
+                    path.close()
+                    canvas.drawPath(path, fillPaint)
+                }
+                "bluetooth" -> {
+                    path.reset()
+                    path.moveTo(w * 0.38f, h * 0.35f)
+                    path.lineTo(w * 0.63f, h * 0.62f)
+                    path.lineTo(w * 0.49f, h * 0.77f)
+                    path.lineTo(w * 0.49f, h * 0.23f)
+                    path.lineTo(w * 0.63f, h * 0.38f)
+                    path.lineTo(w * 0.38f, h * 0.65f)
+                    canvas.drawPath(path, strokePaint)
+                }
+                else -> {
+                    // Ringer: bell (with slash for silent, side waves for vibrate)
+                    path.reset()
+                    path.moveTo(w * 0.32f, h * 0.62f)
+                    path.lineTo(w * 0.36f, h * 0.56f)
+                    path.lineTo(w * 0.36f, h * 0.42f)
+                    path.quadTo(w * 0.36f, h * 0.26f, w * 0.50f, h * 0.26f)
+                    path.quadTo(w * 0.64f, h * 0.26f, w * 0.64f, h * 0.42f)
+                    path.lineTo(w * 0.64f, h * 0.56f)
+                    path.lineTo(w * 0.68f, h * 0.62f)
+                    path.close()
+                    canvas.drawPath(path, fillPaint)
+                    canvas.drawCircle(w * 0.50f, h * 0.70f, w * 0.06f, fillPaint)
+                    if (badgeHint.contains("silent") || badgeHint.contains("mute")) {
+                        strokePaint.color = Color.WHITE
+                        canvas.drawLine(w * 0.26f, h * 0.26f, w * 0.74f, h * 0.74f, strokePaint)
+                    } else if (badgeHint.contains("vibrate")) {
+                        canvas.drawLine(w * 0.22f, h * 0.36f, w * 0.22f, h * 0.56f, strokePaint)
+                        canvas.drawLine(w * 0.78f, h * 0.36f, w * 0.78f, h * 0.56f, strokePaint)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Animated circular battery / progress ring for Charging & Bluetooth hardware pop-ups.
+     */
+    private class SystemEventRingView(context: Context) : View(context) {
+        private var targetFraction = 0f
+        private var animatedFraction = 0f
+        private var label = ""
+        private var ringColor = Color.parseColor("#22C55E")
+        private var anim: ValueAnimator? = null
+
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.argb(46, 255, 255, 255)
+        }
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        private val rectF = RectF()
+
+        fun setRing(fraction: Float, label: String, color: Int, animate: Boolean) {
+            targetFraction = fraction.coerceIn(0f, 1f)
+            this.label = label
+            ringColor = color
+            anim?.cancel()
+            if (animate) {
+                anim = ValueAnimator.ofFloat(0f, targetFraction).apply {
+                    duration = 520L
+                    interpolator = DecelerateInterpolator(1.8f)
+                    addUpdateListener {
+                        animatedFraction = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+            } else {
+                animatedFraction = targetFraction
+                invalidate()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            anim?.cancel()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val sw = (minOf(w, h) * 0.095f).coerceAtLeast(3f)
+            val pad = sw
+            rectF.set(pad, pad, w - pad, h - pad)
+
+            trackPaint.strokeWidth = sw
+            canvas.drawOval(rectF, trackPaint)
+
+            arcPaint.strokeWidth = sw
+            arcPaint.color = ringColor
+            canvas.drawArc(rectF, -90f, (animatedFraction * 360f).coerceAtLeast(4f), false, arcPaint)
+
+            textPaint.textSize = minOf(w, h) * (if (label.length >= 4) 0.25f else 0.28f)
+            val fm = textPaint.fontMetrics
+            canvas.drawText(label, w / 2f, (h - fm.ascent - fm.descent) / 2f, textPaint)
+        }
+    }
 
     private class IslandAvatarView(
         context: Context,

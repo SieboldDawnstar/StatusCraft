@@ -167,6 +167,10 @@ object OverlayRenderBus {
     var activeCompactIslandHalfWidthPx: Int = 0
         private set
 
+    @Volatile
+    var flashlightActive: Boolean = false
+        private set
+
     private val listeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
     private val chargePhaseListeners = CopyOnWriteArraySet<() -> Unit>()
     private val livePillFrameListeners = CopyOnWriteArraySet<() -> Unit>()
@@ -331,6 +335,12 @@ object OverlayRenderBus {
         listeners.forEach { it(true) }
     }
 
+    fun setFlashlightActive(active: Boolean) {
+        if (flashlightActive == active) return
+        flashlightActive = active
+        listeners.forEach { it(false) }
+    }
+
     fun publish(next: Snapshot, layoutChanged: Boolean) {
         snapshot = next
         listeners.forEach { it(layoutChanged) }
@@ -414,9 +424,19 @@ class StatusBarOverlayService : Service() {
             return true
         }
 
+        fun showFallbackTestDynamicIslandSystemEvent(eventType: String): Boolean {
+            val svc = instanceRef?.get() ?: return false
+            svc.mainHandler.post {
+                val demo = StatusCraftNotificationListener.buildTestSystemEvent(svc, eventType)
+                svc.showFallbackDynamicIslandAlert(demo, svc.config.dynamicIsland, forceShow = true)
+            }
+            return true
+        }
+
         fun dismissFallbackDynamicIslandAlert() {
             val svc = instanceRef?.get() ?: return
             svc.mainHandler.post {
+                svc.fallbackIslandAlertQueue.clear()
                 svc.dismissFallbackDynamicIslandAlert(animated = true)
             }
         }
@@ -736,13 +756,42 @@ class StatusBarOverlayService : Service() {
     private var fallbackIslandParams: WindowManager.LayoutParams? = null
     private var fallbackIslandDismissing: Boolean = false
     private var fallbackIslandCurrent: IslandAlertEvent? = null
+    private val fallbackIslandAlertQueue = ArrayDeque<IslandAlertEvent>()
     private var fallbackIslandLiveView: DynamicIslandLiveView? = null
     private var fallbackIslandLiveParams: WindowManager.LayoutParams? = null
     private var fallbackIslandLiveTickerActive: Boolean = false
     private var fallbackIslandLiveDismissing: Boolean = false
+    private var hasInitializedBatteryState: Boolean = false
+    private var hasInitializedBluetoothState: Boolean = false
+    private var hasInitializedRingerState: Boolean = false
+    private var lastObservedBtDeviceName: String = ""
+    private var lastChargingEventElapsedMs: Long = 0L
+    private var lastChargingEmittedWatts: Float = 0f
+    private val chargingWattRecheckRunnable = Runnable {
+        if (!isCharging || isBatteryFull || !screenOn) return@Runnable
+        val di = config.dynamicIsland
+        if (!di.enabled || !di.showChargingEvent) return@Runnable
+        val sampled = sampleChargingWatts(fullStatus = false)
+        if (sampled > 0.5f && sampled > lastChargingEmittedWatts + 2.0f) {
+            chargingWatts = sampled
+            lastChargingEmittedWatts = sampled
+            emitChargingIslandEvent(sampled)
+        }
+    }
+    private var torchCameraId: String? = null
+    private var torchCallbackRegistered: Boolean = false
+    private val fallbackTorchCallback = object : android.hardware.camera2.CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (torchCameraId == null || cameraId == torchCameraId) {
+                torchCameraId = cameraId
+                OverlayRenderBus.setFlashlightActive(enabled)
+                mainHandler.post { syncFallbackDynamicIslandLivePill() }
+            }
+        }
+    }
     private val fallbackIslandAutoHideRunnable = Runnable {
         if (fallbackIslandView?.isReplyModeActive() == true) return@Runnable
-        dismissFallbackDynamicIslandAlert(animated = true)
+        advanceOrDismissFallbackDynamicIslandAlert(animated = true)
     }
     private val fallbackIslandLiveTickerRunnable: Runnable = object : Runnable {
         override fun run() {
@@ -768,8 +817,12 @@ class StatusBarOverlayService : Service() {
     }
     private val fallbackIslandDismissListener: (String) -> Unit = { removedKey ->
         mainHandler.post {
+            if (fallbackIslandAlertQueue.isNotEmpty()) {
+                fallbackIslandAlertQueue.removeAll { it.key == removedKey }
+                fallbackIslandView?.setQueuedCount(fallbackIslandAlertQueue.size)
+            }
             if (fallbackIslandView?.currentAlertKey() == removedKey) {
-                dismissFallbackDynamicIslandAlert(animated = true)
+                advanceOrDismissFallbackDynamicIslandAlert(animated = true)
             }
         }
     }
@@ -1507,10 +1560,106 @@ class StatusBarOverlayService : Service() {
         mainHandler.removeCallbacks(wattageTickRunnable)
     }
 
+    private fun emitChargingIslandEvent(watts: Float) {
+        val pct = batteryPct.coerceIn(0, 100)
+        val tierTitle = when {
+            isBatteryFull -> "Fully Charged"
+            watts >= 25f -> "Super Fast Charging"
+            watts >= 15f -> "Fast Charging"
+            else -> "Charging"
+        }
+        val subtitle = when {
+            isBatteryFull -> "Battery at 100%"
+            watts >= 1.5f -> "${watts.toInt()}W · Battery at $pct%"
+            else -> "Battery at $pct%"
+        }
+        val accent = when {
+            watts >= 25f -> Color.parseColor("#38BDF8")
+            else -> Color.parseColor("#22C55E")
+        }
+        StatusCraftNotificationListener.emitSystemIslandEvent(
+            IslandAlertEvent(
+                key = "statuscraft_sys:charging",
+                packageName = packageName,
+                appName = "Charging",
+                title = tierTitle,
+                text = subtitle,
+                timestampMs = System.currentTimeMillis(),
+                accentColor = accent,
+                smallIcon = null,
+                largeIcon = null,
+                contentIntent = null,
+                isSystemEvent = true,
+                systemEventType = "charging",
+                progressFraction = pct / 100f,
+                badgeText = "$pct%",
+                autoHideOverrideMs = 3600L
+            )
+        )
+    }
+
+    private fun emitBluetoothIslandEvent(deviceName: String, batteryPercent: Int) {
+        val cleanName = deviceName.trim().ifBlank { "Bluetooth Device" }
+        val hasBat = batteryPercent in 0..100
+        val subtitle = if (hasBat) "Connected · $batteryPercent% battery" else "Connected"
+        StatusCraftNotificationListener.emitSystemIslandEvent(
+            IslandAlertEvent(
+                key = "statuscraft_sys:bluetooth",
+                packageName = packageName,
+                appName = "Bluetooth",
+                title = cleanName,
+                text = subtitle,
+                timestampMs = System.currentTimeMillis(),
+                accentColor = Color.parseColor("#60A5FA"),
+                smallIcon = null,
+                largeIcon = null,
+                contentIntent = null,
+                isSystemEvent = true,
+                systemEventType = "bluetooth",
+                progressFraction = if (hasBat) batteryPercent / 100f else -1f,
+                badgeText = if (hasBat) "$batteryPercent%" else "BT",
+                autoHideOverrideMs = 3600L
+            )
+        )
+    }
+
+    private fun emitRingerIslandEvent(mode: String) {
+        val (title, subtitle, accent, badge) = when (mode) {
+            "mute" -> arrayOf("Silent", "Ringtone muted", "#EF4444", "Muted")
+            "vibrate" -> arrayOf("Vibrate", "Vibration alerts on", "#F59E0B", "Vibrate")
+            else -> arrayOf("Sound", "Ringtone active", "#38BDF8", "Sound")
+        }
+        val sysType = when (mode) {
+            "mute" -> "ringer_silent"
+            "vibrate" -> "ringer_vibrate"
+            else -> "ringer_normal"
+        }
+        StatusCraftNotificationListener.emitSystemIslandEvent(
+            IslandAlertEvent(
+                key = "statuscraft_sys:ringer",
+                packageName = packageName,
+                appName = "Sound Mode",
+                title = title,
+                text = subtitle,
+                timestampMs = System.currentTimeMillis(),
+                accentColor = Color.parseColor(accent),
+                smallIcon = null,
+                largeIcon = null,
+                contentIntent = null,
+                isSystemEvent = true,
+                systemEventType = sysType,
+                progressFraction = -1f,
+                badgeText = badge,
+                autoHideOverrideMs = 2400L
+            )
+        )
+    }
+
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val prevShowTemp = StatusBarRenderer.shouldShowBatteryTemperature(config, cachedSimState)
             val prevShowWatts = StatusBarRenderer.shouldShowChargingWattage(config, cachedSimState)
+            val wasCharging = isCharging
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
             val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
@@ -1527,6 +1676,12 @@ class StatusBarOverlayService : Service() {
             }
             isBatteryFull = status == BatteryManager.BATTERY_STATUS_FULL
             isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || isBatteryFull
+            val firstInit = !hasInitializedBatteryState
+            hasInitializedBatteryState = true
+            if (!isCharging) {
+                mainHandler.removeCallbacks(chargingWattRecheckRunnable)
+                lastChargingEmittedWatts = 0f
+            }
             if (!screenOn) {
                 chargingWatts = 0f
                 stopWattageTicker()
@@ -1534,10 +1689,21 @@ class StatusBarOverlayService : Service() {
                 rebuildCachedSimState()
                 return
             }
-            chargingWatts = if (isCharging && !isBatteryFull && config.batteryTelemetry.showChargingWattage) {
+            val sampledNow = if (isCharging && !isBatteryFull) {
                 sampleChargingWatts(fullStatus = isBatteryFull)
             } else {
                 0f
+            }
+            chargingWatts = if (config.batteryTelemetry.showChargingWattage) sampledNow else 0f
+            if (!firstInit && !wasCharging && isCharging && config.dynamicIsland.enabled && config.dynamicIsland.showChargingEvent) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastChargingEventElapsedMs > 1800L) {
+                    lastChargingEventElapsedMs = now
+                    lastChargingEmittedWatts = sampledNow
+                    emitChargingIslandEvent(sampledNow)
+                    mainHandler.removeCallbacks(chargingWattRecheckRunnable)
+                    mainHandler.postDelayed(chargingWattRecheckRunnable, 1400L)
+                }
             }
             syncWattageTicker()
             rebuildCachedSimState()
@@ -1775,8 +1941,27 @@ class StatusBarOverlayService : Service() {
                         mainHandler.postDelayed(btRecheckRunnable, 1800L)
                     }
                 }
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                    val prevMode = volumeMode
+                    val wasInit = hasInitializedRingerState
+                    refreshSecondarySystemStates()
+                    hasInitializedRingerState = true
+                    if (wasInit && prevMode != volumeMode && screenOn &&
+                        config.dynamicIsland.enabled && config.dynamicIsland.showRingerEvent
+                    ) {
+                        emitRingerIslandEvent(volumeMode)
+                    }
+                    mainHandler.post {
+                        syncSpeedTicker()
+                        rebuildCachedSimState()
+                        applyWindowLayout()
+                        publishRenderState(layoutChanged = true)
+                        overlayView.invalidate()
+                    }
+                }
                 else -> {
                     refreshSecondarySystemStates()
+                    hasInitializedRingerState = true
                     mainHandler.post {
                         syncSpeedTicker()
                         rebuildCachedSimState()
@@ -1926,6 +2111,7 @@ class StatusBarOverlayService : Service() {
 
         registerSignalListeners()
         refreshDualSimListener()
+        registerFallbackTorchCallback()
         syncChargeAnimator()
         syncSpeedTicker()
         syncWattageTicker()
@@ -2183,8 +2369,23 @@ class StatusBarOverlayService : Service() {
         val snap = inspectLiveBluetooth(this)
         val prevConnected = bluetoothConnected
         val prevBattery = bluetoothBatteryLevel
+        val prevName = lastObservedBtDeviceName
+        val wasInit = hasInitializedBluetoothState
         bluetoothConnected = snap.connected
         bluetoothBatteryLevel = snap.primaryBatteryPercent
+        val currentName = snap.primaryDeviceName?.trim().orEmpty()
+        lastObservedBtDeviceName = if (snap.connected) currentName else ""
+        hasInitializedBluetoothState = true
+        val newlyConnected = wasInit && applyAndPublish && snap.connected && (
+            !prevConnected ||
+                (currentName.isNotBlank() && prevName.isNotBlank() && currentName != prevName)
+            )
+        if (newlyConnected && screenOn && config.dynamicIsland.enabled && config.dynamicIsland.showBluetoothEvent) {
+            emitBluetoothIslandEvent(
+                deviceName = currentName.ifBlank { "Bluetooth Audio" },
+                batteryPercent = snap.primaryBatteryPercent
+            )
+        }
         if (applyAndPublish && (prevConnected != bluetoothConnected || prevBattery != bluetoothBatteryLevel)) {
             mainHandler.post {
                 val prevShowBat = StatusBarRenderer.shouldShowBluetoothBattery(config, cachedSimState)
@@ -4015,12 +4216,102 @@ class StatusBarOverlayService : Service() {
         detachFallbackLiveActivityCardImmediate()
         detachFallbackDynamicIslandAlertImmediate()
         detachFallbackDynamicIslandLivePillImmediate()
+        unregisterFallbackTorchCallback()
+        mainHandler.removeCallbacks(chargingWattRecheckRunnable)
         StatusCraftNotificationListener.removeIslandAlertListener(fallbackIslandAlertListener)
         StatusCraftNotificationListener.removeIslandDismissListener(fallbackIslandDismissListener)
         if (instanceRef?.get() === this) {
             instanceRef = null
         }
         mainHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun registerFallbackTorchCallback() {
+        if (torchCallbackRegistered) return
+        try {
+            val cm = getSystemService(CAMERA_SERVICE) as? android.hardware.camera2.CameraManager ?: return
+            torchCameraId = resolveFallbackFlashCameraId(cm)
+            cm.registerTorchCallback(fallbackTorchCallback, mainHandler)
+            torchCallbackRegistered = true
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unregisterFallbackTorchCallback() {
+        if (!torchCallbackRegistered) return
+        try {
+            val cm = getSystemService(CAMERA_SERVICE) as? android.hardware.camera2.CameraManager
+            cm?.unregisterTorchCallback(fallbackTorchCallback)
+        } catch (_: Throwable) {
+        } finally {
+            torchCallbackRegistered = false
+        }
+    }
+
+    private fun resolveFallbackFlashCameraId(cm: android.hardware.camera2.CameraManager): String? {
+        return try {
+            var fallbackId: String? = null
+            for (id in cm.cameraIdList) {
+                val chars = cm.getCameraCharacteristics(id)
+                if (chars.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) != true) continue
+                if (chars.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
+                    android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+                ) {
+                    return id
+                }
+                if (fallbackId == null) fallbackId = id
+            }
+            fallbackId
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun turnOffFallbackFlashlight(): Boolean {
+        return try {
+            val cm = getSystemService(CAMERA_SERVICE) as? android.hardware.camera2.CameraManager ?: return false
+            val camId = torchCameraId ?: resolveFallbackFlashCameraId(cm)?.also { torchCameraId = it } ?: return false
+            cm.setTorchMode(camId, false)
+            OverlayRenderBus.setFlashlightActive(false)
+            mainHandler.post { syncFallbackDynamicIslandLivePill() }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun enqueueFallbackDynamicIslandAlert(alert: IslandAlertEvent) {
+        val existingIdx = fallbackIslandAlertQueue.indexOfFirst { it.key == alert.key }
+        if (existingIdx >= 0) {
+            fallbackIslandAlertQueue[existingIdx] = alert
+        } else {
+            while (fallbackIslandAlertQueue.size >= 6) {
+                fallbackIslandAlertQueue.removeFirst()
+            }
+            fallbackIslandAlertQueue.addLast(alert)
+        }
+        fallbackIslandView?.setQueuedCount(fallbackIslandAlertQueue.size)
+    }
+
+    private fun advanceOrDismissFallbackDynamicIslandAlert(animated: Boolean) {
+        val di = config.dynamicIsland
+        if (di.enableAlertQueue && fallbackIslandAlertQueue.isNotEmpty()) {
+            val next = fallbackIslandAlertQueue.removeFirst()
+            val existing = fallbackIslandView
+            if (existing != null && !fallbackIslandDismissing) {
+                val redactContent = OverlayRenderBus.lockScreenActive && di.hideContentOnLockScreen &&
+                    !next.isTestDemo && !next.isSystemEvent
+                fallbackIslandCurrent = next
+                existing.bindAlert(next, di, redactContent, resetExpansion = true)
+                existing.setQueuedCount(fallbackIslandAlertQueue.size)
+                existing.playUpdatePulseAnimation()
+                scheduleFallbackDynamicIslandAutoHide(next, di, extended = false)
+                return
+            }
+            showFallbackDynamicIslandAlert(next, di, forceShow = true)
+            return
+        }
+        dismissFallbackDynamicIslandAlert(animated = animated)
     }
 
     private fun showFallbackDynamicIslandAlert(
@@ -4037,11 +4328,29 @@ class StatusBarOverlayService : Service() {
         detachFallbackLiveActivityCardImmediate()
         detachFallbackDynamicIslandLivePillImmediate()
 
-        val redactContent = OverlayRenderBus.lockScreenActive && di.hideContentOnLockScreen && !alert.isTestDemo
+        val redactContent = OverlayRenderBus.lockScreenActive && di.hideContentOnLockScreen &&
+            !alert.isTestDemo && !alert.isSystemEvent
         val existing = fallbackIslandView
         if (existing != null && !fallbackIslandDismissing) {
+            val current = fallbackIslandCurrent
+            val sameSlot = current != null && (
+                current.key == alert.key ||
+                    (alert.isSystemEvent && current.isSystemEvent && alert.systemEventType == current.systemEventType)
+                )
+            val shouldQueue = !forceShow &&
+                !alert.isIncomingCall &&
+                !sameSlot &&
+                di.enableAlertQueue &&
+                current != null &&
+                !current.isSystemEvent &&
+                !alert.isSystemEvent
+            if (shouldQueue) {
+                enqueueFallbackDynamicIslandAlert(alert)
+                return
+            }
             fallbackIslandCurrent = alert
             existing.bindAlert(alert, di, redactContent, resetExpansion = true)
+            existing.setQueuedCount(fallbackIslandAlertQueue.size)
             existing.playUpdatePulseAnimation()
             scheduleFallbackDynamicIslandAutoHide(alert, di, extended = false)
             return
@@ -4056,7 +4365,7 @@ class StatusBarOverlayService : Service() {
         } else {
             resources.displayMetrics.widthPixels
         }
-        val baseW = if (di.alertLayout == "compact_brief" && !alert.isIncomingCall) {
+        val baseW = if (alert.isSystemEvent || (di.alertLayout == "compact_brief" && !alert.isIncomingCall)) {
             (displayW - dp(56)).coerceIn(dp(248), dp(352))
         } else {
             (displayW - dp(24)).coerceIn(dp(284), dp(404))
@@ -4080,40 +4389,55 @@ class StatusBarOverlayService : Service() {
         val view = DynamicIslandAlertView(
             context = this,
             onCollapseRequested = {
+                fallbackIslandAlertQueue.clear()
                 dismissFallbackDynamicIslandAlert(animated = true)
             },
             onSwipeDismissRequested = { dismissedAlert ->
-                detachFallbackDynamicIslandAlertImmediate()
-                if (di.swipeDismissCancelsNotification) {
+                if (di.swipeDismissCancelsNotification && !dismissedAlert.isSystemEvent) {
                     StatusCraftNotificationListener.dismissIslandAlertNotification(dismissedAlert.key)
                 }
-                syncFallbackDynamicIslandLivePill()
+                if (di.enableAlertQueue && fallbackIslandAlertQueue.isNotEmpty()) {
+                    val next = fallbackIslandAlertQueue.removeFirst()
+                    detachFallbackDynamicIslandAlertImmediate()
+                    showFallbackDynamicIslandAlert(next, di, forceShow = true)
+                } else {
+                    detachFallbackDynamicIslandAlertImmediate()
+                    syncFallbackDynamicIslandLivePill()
+                }
             },
             onOpenAlertRequested = { tappedAlert ->
+                fallbackIslandAlertQueue.clear()
                 dismissFallbackDynamicIslandAlert(animated = false)
-                StatusCraftNotificationListener.openIslandAlert(this, tappedAlert)
+                if (!tappedAlert.isSystemEvent) {
+                    StatusCraftNotificationListener.openIslandAlert(this, tappedAlert)
+                }
             },
             onActionClicked = { actionAlert, action ->
+                fallbackIslandAlertQueue.clear()
                 dismissFallbackDynamicIslandAlert(animated = false)
                 StatusCraftNotificationListener.triggerIslandAlertAction(this, actionAlert.key, action)
             },
             onQuickReplySent = { replyAlert, replyText ->
                 StatusCraftNotificationListener.sendIslandQuickReply(this, replyAlert, replyText)
-                dismissFallbackDynamicIslandAlert(animated = true)
+                advanceOrDismissFallbackDynamicIslandAlert(animated = true)
             },
             onFocusModeChanged = { focusable ->
                 setFallbackIslandAlertFocusable(focusable)
                 if (focusable) {
                     mainHandler.removeCallbacks(fallbackIslandAutoHideRunnable)
                 } else {
-                    scheduleFallbackDynamicIslandAutoHide(alert, di, extended = true)
+                    scheduleFallbackDynamicIslandAutoHide(fallbackIslandCurrent ?: alert, di, extended = true)
                 }
             },
             onExpandedByUser = {
-                scheduleFallbackDynamicIslandAutoHide(alert, di, extended = true)
+                scheduleFallbackDynamicIslandAutoHide(fallbackIslandCurrent ?: alert, di, extended = true)
+            },
+            onAdvanceQueuedAlert = {
+                advanceOrDismissFallbackDynamicIslandAlert(animated = true)
             }
         )
         view.bindAlert(alert, di, redactContent, resetExpansion = true)
+        view.setQueuedCount(fallbackIslandAlertQueue.size)
 
         val lp = WindowManager.LayoutParams(
             scaledW,
@@ -4181,10 +4505,15 @@ class StatusBarOverlayService : Service() {
     ) {
         mainHandler.removeCallbacks(fallbackIslandAutoHideRunnable)
         if (alert.isIncomingCall || fallbackIslandView?.isReplyModeActive() == true) return
-        val baseSec = di.autoHideSeconds.coerceIn(2, 10)
-        val timeoutSec = if (extended) maxOf(baseSec, 10) else baseSec
+        val delayMs = if (alert.autoHideOverrideMs > 0L && !extended) {
+            alert.autoHideOverrideMs.coerceIn(1500L, 10000L)
+        } else {
+            val baseSec = di.autoHideSeconds.coerceIn(2, 10)
+            val timeoutSec = if (extended) maxOf(baseSec, 10) else baseSec
+            timeoutSec * 1000L
+        }
         if (fallbackIslandView != null) {
-            mainHandler.postDelayed(fallbackIslandAutoHideRunnable, timeoutSec * 1000L)
+            mainHandler.postDelayed(fallbackIslandAutoHideRunnable, delayMs)
         }
     }
 
@@ -4222,10 +4551,15 @@ class StatusBarOverlayService : Service() {
 
     private fun syncFallbackDynamicIslandLivePill() {
         val di = config.dynamicIsland
-        val pills = StatusCraftNotificationListener.activeLivePills
+        val basePills = StatusCraftNotificationListener.activeLivePills
+        val flashlightActive = di.enabled && di.showFlashlightEvent && OverlayRenderBus.flashlightActive
+        val flashlightPill = if (flashlightActive) buildFlashlightLivePill() else null
+        val pills = if (flashlightPill != null) basePills + flashlightPill else basePills
         val primary = StatusCraftNotificationListener.activeLivePill ?: pills.firstOrNull()
+        val allowLiveOrFlashlight = config.usesDynamicIslandLiveActivities() ||
+            (di.enabled && primary?.notificationKey == ISLAND_FLASHLIGHT_KEY)
         val shouldShow = !QuickSettingsOverlayService.isActive &&
-            config.usesDynamicIslandLiveActivities() &&
+            allowLiveOrFlashlight &&
             primary != null &&
             screenOn &&
             fallbackIslandView == null &&
@@ -4295,20 +4629,49 @@ class StatusBarOverlayService : Service() {
 
         val view = DynamicIslandLiveView(
             context = this,
-            onTapPrimary = { _ ->
-                handleToggleFallbackLiveActivityCard()
+            onTapPrimary = { tappedPill ->
+                if (tappedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
+                    turnOffFallbackFlashlight()
+                } else {
+                    handleToggleFallbackLiveActivityCard()
+                }
             },
-            onLongPressPrimary = { _ ->
-                StatusCraftNotificationListener.openActiveLivePill(this)
+            onLongPressPrimary = { pressedPill ->
+                if (pressedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
+                    turnOffFallbackFlashlight()
+                } else {
+                    StatusCraftNotificationListener.openActiveLivePill(this)
+                }
             },
             onSwipeCycle = { next ->
                 StatusCraftNotificationListener.cycleActiveLivePill(next = next)
             },
             onTapSecondaryBubble = {
-                StatusCraftNotificationListener.cycleActiveLivePill(next = true)
+                if (fallbackIslandLiveView?.currentSecondaryKey() == ISLAND_FLASHLIGHT_KEY) {
+                    turnOffFallbackFlashlight()
+                } else {
+                    StatusCraftNotificationListener.cycleActiveLivePill(next = true)
+                }
             },
             onLayoutMetricsChanged = {
                 fallbackIslandLiveView?.let { v -> updateFallbackDynamicIslandLiveWindowPosition(v) }
+            },
+            onDoubleTapPrimary = { tappedPill ->
+                if (tappedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
+                    turnOffFallbackFlashlight()
+                } else if (tappedPill.isMedia) {
+                    StatusCraftNotificationListener.toggleActiveMediaPlayPause()
+                } else if (tappedPill.actions.isNotEmpty()) {
+                    StatusCraftNotificationListener.triggerLivePillAction(
+                        this,
+                        tappedPill.actions.first(),
+                        pillKey = tappedPill.notificationKey,
+                        actionIndex = 0
+                    )
+                }
+            },
+            onSwipeMediaTrack = { next ->
+                StatusCraftNotificationListener.skipActiveMedia(next = next)
             }
         )
         view.bindLiveActivities(primary, secondary, di, bridgeW, maxRightWingTextPx)

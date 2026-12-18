@@ -730,9 +730,22 @@ data class DynamicIslandConfig(
     val hideInFullscreen: Boolean = true,
     val hideOnLockScreen: Boolean = false,
     val hideContentOnLockScreen: Boolean = false,
-    val offsetYDp: Int = 0, // -12..24
+    val offsetYDp: Int = 0, // -12..64
     val widthScale: Float = 1.0f, // 0.85..1.15
-    val mutedPackages: List<String> = emptyList()
+    val mutedPackages: List<String> = emptyList(),
+    val borderStyle: String = "subtle_hairline", // "subtle_hairline" | "auto_accent" | "solid_color" | "gradient" | "neon_glow" | "none"
+    val borderColor: String = "#38BDF8",
+    val borderColorEnd: String = "#A855F7",
+    val glowIntensity: Float = 0.65f, // 0.0..1.0
+    val showCutoutProgressRing: Boolean = true,
+    val showSportsSplitLayout: Boolean = true,
+    val showChargingEvent: Boolean = true,
+    val showBluetoothEvent: Boolean = true,
+    val showRingerEvent: Boolean = true,
+    val showFlashlightEvent: Boolean = true,
+    val enableCompactGestures: Boolean = true,
+    val mediaSwipeSkipsTracks: Boolean = true,
+    val enableAlertQueue: Boolean = true
 )
 
 data class SetupHealthSnapshot(
@@ -2417,13 +2430,29 @@ YWxzZX19
             put("hideInFullscreen", di.hideInFullscreen)
             put("hideOnLockScreen", di.hideOnLockScreen)
             put("hideContentOnLockScreen", di.hideContentOnLockScreen)
-            put("offsetYDp", di.offsetYDp.coerceIn(-12, 24))
+            put("offsetYDp", di.offsetYDp.coerceIn(-12, 64))
             put("widthScale", di.widthScale.coerceIn(0.85f, 1.15f).toDouble())
             val mutedArr = JSONArray()
             di.mutedPackages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach {
                 mutedArr.put(it)
             }
             put("mutedPackages", mutedArr)
+            put("borderStyle", when (di.borderStyle) {
+                "auto_accent", "solid_color", "gradient", "neon_glow", "none" -> di.borderStyle
+                else -> "subtle_hairline"
+            })
+            put("borderColor", di.borderColor)
+            put("borderColorEnd", di.borderColorEnd)
+            put("glowIntensity", di.glowIntensity.coerceIn(0f, 1f).toDouble())
+            put("showCutoutProgressRing", di.showCutoutProgressRing)
+            put("showSportsSplitLayout", di.showSportsSplitLayout)
+            put("showChargingEvent", di.showChargingEvent)
+            put("showBluetoothEvent", di.showBluetoothEvent)
+            put("showRingerEvent", di.showRingerEvent)
+            put("showFlashlightEvent", di.showFlashlightEvent)
+            put("enableCompactGestures", di.enableCompactGestures)
+            put("mediaSwipeSkipsTracks", di.mediaSwipeSkipsTracks)
+            put("enableAlertQueue", di.enableAlertQueue)
         })
 
         return root.toString(2)
@@ -3317,7 +3346,27 @@ YWxzZX19
                     hideContentOnLockScreen = diObj?.optBoolean("hideContentOnLockScreen", false) ?: false,
                     offsetYDp = diObj?.optInt("offsetYDp", 0)?.coerceIn(-12, 64) ?: 0,
                     widthScale = diObj?.optDouble("widthScale", 1.0)?.toFloat()?.coerceIn(0.85f, 1.15f) ?: 1.0f,
-                    mutedPackages = mutedList.distinct()
+                    mutedPackages = mutedList.distinct(),
+                    borderStyle = when (diObj?.optString("borderStyle", "subtle_hairline")?.trim()?.lowercase()) {
+                        "auto_accent" -> "auto_accent"
+                        "solid_color" -> "solid_color"
+                        "gradient" -> "gradient"
+                        "neon_glow" -> "neon_glow"
+                        "none" -> "none"
+                        else -> "subtle_hairline"
+                    },
+                    borderColor = diObj?.optString("borderColor", "#38BDF8")?.takeIf { it.isNotBlank() } ?: "#38BDF8",
+                    borderColorEnd = diObj?.optString("borderColorEnd", "#A855F7")?.takeIf { it.isNotBlank() } ?: "#A855F7",
+                    glowIntensity = diObj?.optDouble("glowIntensity", 0.65)?.toFloat()?.coerceIn(0f, 1f) ?: 0.65f,
+                    showCutoutProgressRing = diObj?.optBoolean("showCutoutProgressRing", true) ?: true,
+                    showSportsSplitLayout = diObj?.optBoolean("showSportsSplitLayout", true) ?: true,
+                    showChargingEvent = diObj?.optBoolean("showChargingEvent", true) ?: true,
+                    showBluetoothEvent = diObj?.optBoolean("showBluetoothEvent", true) ?: true,
+                    showRingerEvent = diObj?.optBoolean("showRingerEvent", true) ?: true,
+                    showFlashlightEvent = diObj?.optBoolean("showFlashlightEvent", true) ?: true,
+                    enableCompactGestures = diObj?.optBoolean("enableCompactGestures", true) ?: true,
+                    mediaSwipeSkipsTracks = diObj?.optBoolean("mediaSwipeSkipsTracks", true) ?: true,
+                    enableAlertQueue = diObj?.optBoolean("enableAlertQueue", true) ?: true
                 )
             }
         )

@@ -10514,6 +10514,49 @@ private fun CustomizerTab(
                         }
                     )
                 }
+
+                OneUiSettingDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Punch-Hole Progress Ring", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Wrap a circular progress ring around your camera cutout for media playback, timers, downloads & flashlight",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = di.showCutoutProgressRing,
+                        onCheckedChange = {
+                            onUpdateConfig(config.copy(dynamicIsland = di.copy(showCutoutProgressRing = it)))
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Live Sports Split Scoreboard", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Display team logos and scores split cleanly across the camera hole ([Team 1 Score] ● [Score Team 2])",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = di.showSportsSplitLayout,
+                        onCheckedChange = {
+                            onUpdateConfig(config.copy(dynamicIsland = di.copy(showSportsSplitLayout = it)))
+                        }
+                    )
+                }
             }
 
             OneUiSettingDivider()
@@ -10585,6 +10628,141 @@ private fun CustomizerTab(
                 }
             }
 
+            OneUiSettingDivider()
+            Text("Island Border & Neon Glow", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            val previewRimStart = remember(di.borderColor) {
+                runCatching { Color(android.graphics.Color.parseColor(di.borderColor)) }
+                    .getOrDefault(Color(0xFF38BDF8))
+            }
+            val previewRimEnd = remember(di.borderColorEnd) {
+                runCatching { Color(android.graphics.Color.parseColor(di.borderColorEnd)) }
+                    .getOrDefault(Color(0xFFA855F7))
+            }
+            VisualPreviewGrid(
+                items = listOf(
+                    "subtle_hairline" to "Subtle Hairline",
+                    "auto_accent" to "Auto Accent",
+                    "solid_color" to "Solid Color",
+                    "gradient" to "2-Color Gradient",
+                    "neon_glow" to "Neon Glow",
+                    "none" to "No Border"
+                ),
+                columns = 3
+            ) { (rimId, rimLabel), itemModifier ->
+                VisualStylePreviewCard(
+                    label = rimLabel,
+                    selected = di.borderStyle == rimId,
+                    onClick = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(borderStyle = rimId)))
+                    },
+                    modifier = itemModifier,
+                    previewHeightDp = 36
+                ) {
+                    val capsuleShape = RoundedCornerShape(99.dp)
+                    val rimModifier = when (rimId) {
+                        "none" -> Modifier
+                        "auto_accent" -> Modifier.border(1.3.dp, Color(0xFF1DB954).copy(alpha = 0.85f), capsuleShape)
+                        "solid_color" -> Modifier.border(1.4.dp, previewRimStart, capsuleShape)
+                        "gradient" -> Modifier.border(
+                            1.5.dp,
+                            Brush.horizontalGradient(listOf(previewRimStart, previewRimEnd)),
+                            capsuleShape
+                        )
+                        "neon_glow" -> Modifier
+                            .border(
+                                3.dp,
+                                Brush.horizontalGradient(
+                                    listOf(previewRimStart.copy(alpha = 0.32f), previewRimEnd.copy(alpha = 0.32f))
+                                ),
+                                capsuleShape
+                            )
+                            .padding(1.2.dp)
+                            .border(
+                                1.5.dp,
+                                Brush.horizontalGradient(listOf(previewRimStart, previewRimEnd)),
+                                capsuleShape
+                            )
+                        else -> Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), capsuleShape)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.90f)
+                            .height(22.dp)
+                            .clip(capsuleShape)
+                            .background(Color(0xFF000000))
+                            .then(rimModifier),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (rimId == "auto_accent") Color(0xFF1DB954) else previewRimStart
+                                    )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF151922))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height(3.dp)
+                                    .clip(capsuleShape)
+                                    .background(Color.White.copy(alpha = 0.84f))
+                            )
+                        }
+                    }
+                }
+            }
+            if (di.borderStyle == "solid_color" || di.borderStyle == "gradient" || di.borderStyle == "neon_glow") {
+                Text(
+                    if (di.borderStyle == "solid_color") "Border Color" else "Primary Rim / Glow Color",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ColorSwatchRow(
+                    selectedHex = di.borderColor,
+                    onSelect = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(borderColor = it)))
+                    }
+                )
+            }
+            if (di.borderStyle == "gradient" || di.borderStyle == "neon_glow") {
+                Text(
+                    "Secondary Gradient Color",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ColorSwatchRow(
+                    selectedHex = di.borderColorEnd,
+                    onSelect = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(borderColorEnd = it)))
+                    }
+                )
+            }
+            if (di.borderStyle == "neon_glow" || di.borderStyle == "auto_accent") {
+                LabeledSlider(
+                    label = "Glow Intensity",
+                    valueText = "${(di.glowIntensity.coerceIn(0.15f, 1f) * 100f).roundToInt()}%",
+                    value = di.glowIntensity.coerceIn(0.15f, 1f),
+                    range = 0.15f..1f,
+                    onValueChange = {
+                        val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.15f, 1f)
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(glowIntensity = snapped)))
+                    }
+                )
+            }
+
+            OneUiSettingDivider()
             Text("Heads-Up Alert Layout", fontSize = 12.sp, fontWeight = FontWeight.Medium)
             VisualPreviewGrid(
                 items = listOf(
@@ -10734,9 +10912,173 @@ private fun CustomizerTab(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Notification Alert Queue (+N)", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Queue back-to-back alerts with a tappable +N badge instead of overwriting them (calls still interrupt immediately)",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = di.enableAlertQueue,
+                    onCheckedChange = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(enableAlertQueue = it)))
+                    }
+                )
+            }
+
+            OneUiSettingDivider()
+            Text("System Event Pop-Ups", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(
+                "Show animated cutout hardware feedback pills when plugging in a charger, connecting Bluetooth audio, changing sound mode, or turning on the flashlight.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val shown = QuickSettingsOverlayService.showTestDynamicIslandSystemEvent("charging") ||
+                            StatusBarOverlayService.showFallbackTestDynamicIslandSystemEvent("charging")
+                        islandPreviewStatus = if (shown) {
+                            "Charging & Wattage pop-up triggered at the camera cutout"
+                        } else {
+                            "Start the StatusCraft overlay or enable Accessibility in Deploy to preview live"
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                ) {
+                    Text("Test Charge", fontSize = 11.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val shown = QuickSettingsOverlayService.showTestDynamicIslandSystemEvent("bluetooth") ||
+                            StatusBarOverlayService.showFallbackTestDynamicIslandSystemEvent("bluetooth")
+                        islandPreviewStatus = if (shown) {
+                            "Bluetooth Connect pop-up triggered at the camera cutout"
+                        } else {
+                            "Start the StatusCraft overlay or enable Accessibility in Deploy to preview live"
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                ) {
+                    Text("Test BT", fontSize = 11.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val shown = QuickSettingsOverlayService.showTestDynamicIslandSystemEvent("ringer") ||
+                            StatusBarOverlayService.showFallbackTestDynamicIslandSystemEvent("ringer")
+                        islandPreviewStatus = if (shown) {
+                            "Ringer Mode pop-up triggered at the camera cutout"
+                        } else {
+                            "Start the StatusCraft overlay or enable Accessibility in Deploy to preview live"
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                ) {
+                    Text("Test Ringer", fontSize = 11.sp, maxLines = 1)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Charging & Wattage Pill", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Pop out with Fast / Super Fast Charging, live wattage, and battery ring on plug-in",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = di.showChargingEvent,
+                    onCheckedChange = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(showChargingEvent = it)))
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Bluetooth Connect Pill", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Show connected headphones or earbuds with live device battery ring",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = di.showBluetoothEvent,
+                    onCheckedChange = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(showBluetoothEvent = it)))
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ringer / Silent / Vibrate Pill", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Briefly flash Sound, Vibrate, or Silent when switching ringer mode",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = di.showRingerEvent,
+                    onCheckedChange = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(showRingerEvent = it)))
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Active Flashlight Mini-Pill", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Show a warm glowing Flashlight pill around the cutout while torch is on — tap to turn off instantly",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = di.showFlashlightEvent,
+                    onCheckedChange = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(showFlashlightEvent = it)))
+                    }
+                )
+            }
+
             OneUiSettingDivider()
             OneUiSubMenuButton(
-                title = "Fine-Tune Cutout Position, Timeout & Filters",
+                title = "Fine-Tune Cutout Position, Gestures & Filters",
                 summary = "${if (isFullIsland) "Full Island" else "Hybrid"} · ${di.autoHideSeconds}s auto-hide · Y ${if (di.offsetYDp >= 0) "+" else ""}${di.offsetYDp}dp" +
                     if (di.mutedPackages.isNotEmpty()) " · ${di.mutedPackages.size} muted" else "",
                 onClick = { onOpenSubMenu(OneUiSubMenu.DYNAMIC_ISLAND_TUNING) }
@@ -11444,6 +11786,50 @@ private fun CustomizerTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
+                    Text("Compact Pill Quick Gestures", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Double-tap the compact Island to play/pause media (or trigger timer action) and long-press to open the app",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = di.enableCompactGestures,
+                    onCheckedChange = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(enableCompactGestures = it)))
+                    }
+                )
+            }
+            if (di.enableCompactGestures) {
+                OneUiSettingDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Swipe Skips Media Tracks", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Swipe left or right on a compact media pill to skip next/previous track (turn off to cycle live activities instead)",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = di.mediaSwipeSkipsTracks,
+                        onCheckedChange = {
+                            onUpdateConfig(config.copy(dynamicIsland = di.copy(mediaSwipeSkipsTracks = it)))
+                        }
+                    )
+                }
+            }
+            OneUiSettingDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text("Swipe Sideways Clears Notification", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text(
                         "Swipe left or right to dismiss from the system shade; swipe up always collapses silently",
@@ -11562,7 +11948,20 @@ private fun CustomizerTab(
                                 hideContentOnLockScreen = false,
                                 enableInlineQuickReply = true,
                                 showSplitBubble = true,
-                                compactLiveStyle = "oneui_capsule"
+                                compactLiveStyle = "oneui_capsule",
+                                borderStyle = "subtle_hairline",
+                                borderColor = "#38BDF8",
+                                borderColorEnd = "#A855F7",
+                                glowIntensity = 0.65f,
+                                showCutoutProgressRing = true,
+                                showSportsSplitLayout = true,
+                                showChargingEvent = true,
+                                showBluetoothEvent = true,
+                                showRingerEvent = true,
+                                showFlashlightEvent = true,
+                                enableCompactGestures = true,
+                                mediaSwipeSkipsTracks = true,
+                                enableAlertQueue = true
                             )
                         )
                     )

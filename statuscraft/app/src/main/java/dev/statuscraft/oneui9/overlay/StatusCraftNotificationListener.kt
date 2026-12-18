@@ -122,7 +122,12 @@ data class IslandAlertEvent(
     val quickReply: IslandQuickReplyAction? = null,
     val contentIntent: PendingIntent? = null,
     val postedElapsedMs: Long = SystemClock.elapsedRealtime(),
-    val isTestDemo: Boolean = false
+    val isTestDemo: Boolean = false,
+    val isSystemEvent: Boolean = false,
+    val systemEventType: String = "", // "charging" | "bluetooth" | "ringer" | "flashlight"
+    val progressFraction: Float = -1f, // 0f..1f optional ring progress
+    val badgeText: String = "",
+    val autoHideOverrideMs: Long = 0L
 )
 
 class StatusCraftNotificationListener : NotificationListenerService() {
@@ -511,6 +516,70 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 postedElapsedMs = SystemClock.elapsedRealtime(),
                 isTestDemo = true
             )
+        }
+
+        fun emitSystemIslandEvent(event: IslandAlertEvent) {
+            notifyIslandAlert(event)
+        }
+
+        fun buildTestSystemEvent(context: Context, eventType: String): IslandAlertEvent {
+            val now = SystemClock.elapsedRealtime()
+            return when (eventType) {
+                "charging" -> IslandAlertEvent(
+                    key = "sys_event:charging:$now",
+                    packageName = context.packageName,
+                    appName = "Battery",
+                    appIcon = null,
+                    smallIcon = null,
+                    senderAvatar = null,
+                    accentColor = Color.parseColor("#22C55E"),
+                    title = "Super Fast Charging",
+                    body = "45W · 84% charged",
+                    subText = "45W",
+                    isTestDemo = true,
+                    isSystemEvent = true,
+                    systemEventType = "charging",
+                    progressFraction = 0.84f,
+                    badgeText = "84%",
+                    autoHideOverrideMs = 3600L
+                )
+                "bluetooth" -> IslandAlertEvent(
+                    key = "sys_event:bluetooth:$now",
+                    packageName = context.packageName,
+                    appName = "Bluetooth",
+                    appIcon = null,
+                    smallIcon = null,
+                    senderAvatar = null,
+                    accentColor = Color.parseColor("#38BDF8"),
+                    title = "Galaxy Buds3 Pro",
+                    body = "Connected · 92% battery",
+                    subText = "Connected",
+                    isTestDemo = true,
+                    isSystemEvent = true,
+                    systemEventType = "bluetooth",
+                    progressFraction = 0.92f,
+                    badgeText = "92%",
+                    autoHideOverrideMs = 3600L
+                )
+                else -> IslandAlertEvent(
+                    key = "sys_event:ringer:$now",
+                    packageName = context.packageName,
+                    appName = "Sound",
+                    appIcon = null,
+                    smallIcon = null,
+                    senderAvatar = null,
+                    accentColor = Color.parseColor("#F59E0B"),
+                    title = "Vibrate",
+                    body = "Ringer switched to Vibrate",
+                    subText = "Sound Mode",
+                    isTestDemo = true,
+                    isSystemEvent = true,
+                    systemEventType = "ringer",
+                    progressFraction = -1f,
+                    badgeText = "Vibrate",
+                    autoHideOverrideMs = 2600L
+                )
+            }
         }
 
         fun cycleActiveLivePill(next: Boolean): Boolean {

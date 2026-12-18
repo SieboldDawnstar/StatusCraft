@@ -260,9 +260,20 @@ class QuickSettingsOverlayService : AccessibilityService() {
             return true
         }
 
+        fun showTestDynamicIslandSystemEvent(eventType: String): Boolean {
+            val svc = instanceRef?.get() ?: return false
+            svc.mainHandler.post {
+                val cfg = OverlayRenderBus.snapshot.config.dynamicIsland
+                val demo = StatusCraftNotificationListener.buildTestSystemEvent(svc, eventType)
+                svc.showDynamicIslandAlert(demo, cfg, forceShow = true)
+            }
+            return true
+        }
+
         fun dismissDynamicIslandAlert() {
             val svc = instanceRef?.get() ?: return
             svc.mainHandler.post {
+                svc.islandAlertQueue.clear()
                 svc.dismissDynamicIslandAlert(animated = true)
             }
         }
@@ -303,6 +314,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
             if (torchCameraId == null || cameraId == torchCameraId) {
                 torchCameraId = cameraId
                 torchEnabled = enabled
+                OverlayRenderBus.setFlashlightActive(enabled)
+                mainHandler.post { restoreCompactIslandIfApplicable() }
             }
         }
     }
@@ -320,6 +333,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
     private var islandAlertParams: WindowManager.LayoutParams? = null
     private var islandAlertDismissing: Boolean = false
     private var islandAlertCurrent: IslandAlertEvent? = null
+    private val islandAlertQueue = ArrayDeque<IslandAlertEvent>()
     private var islandLiveView: DynamicIslandLiveView? = null
     private var islandLiveParams: WindowManager.LayoutParams? = null
     private var islandLiveTickerActive: Boolean = false
@@ -575,7 +589,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
     private val islandAutoHideRunnable = Runnable {
         if (islandAlertView?.isReplyModeActive() == true) return@Runnable
-        dismissDynamicIslandAlert(animated = true)
+        advanceOrDismissDynamicIslandAlert(animated = true)
     }
 
     private val islandLiveTickerRunnable: Runnable = object : Runnable {
@@ -606,8 +620,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
     private val islandDismissListener: (String) -> Unit = { removedKey ->
         mainHandler.post {
+            if (islandAlertQueue.isNotEmpty()) {
+                islandAlertQueue.removeAll { it.key == removedKey }
+                islandAlertView?.setQueuedCount(islandAlertQueue.size)
+            }
             if (islandAlertView?.currentAlertKey() == removedKey) {
-                dismissDynamicIslandAlert(animated = true)
+                advanceOrDismissDynamicIslandAlert(animated = true)
             }
         }
     }
@@ -1776,6 +1794,21 @@ class QuickSettingsOverlayService : AccessibilityService() {
             val next = !torchEnabled
             cm.setTorchMode(camId, next)
             torchEnabled = next
+            OverlayRenderBus.setFlashlightActive(next)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun turnOffFlashlight(): Boolean {
+        return try {
+            val cm = getSystemService(CAMERA_SERVICE) as? CameraManager ?: return false
+            val camId = torchCameraId ?: resolveFlashCameraId(cm)?.also { torchCameraId = it } ?: return false
+            cm.setTorchMode(camId, false)
+            torchEnabled = false
+            OverlayRenderBus.setFlashlightActive(false)
+            mainHandler.post { restoreCompactIslandIfApplicable() }
             true
         } catch (_: Throwable) {
             false
@@ -3058,6 +3091,40 @@ class QuickSettingsOverlayService : AccessibilityService() {
         return (cutoutTopPx + dp(di.offsetYDp)).coerceAtLeast(0)
     }
 
+    private fun enqueueDynamicIslandAlert(alert: IslandAlertEvent) {
+        val existingIdx = islandAlertQueue.indexOfFirst { it.key == alert.key }
+        if (existingIdx >= 0) {
+            islandAlertQueue[existingIdx] = alert
+        } else {
+            while (islandAlertQueue.size >= 6) {
+                islandAlertQueue.removeFirst()
+            }
+            islandAlertQueue.addLast(alert)
+        }
+        islandAlertView?.setQueuedCount(islandAlertQueue.size)
+    }
+
+    private fun advanceOrDismissDynamicIslandAlert(animated: Boolean) {
+        val di = OverlayRenderBus.snapshot.config.dynamicIsland
+        if (di.enableAlertQueue && islandAlertQueue.isNotEmpty()) {
+            val next = islandAlertQueue.removeFirst()
+            val existing = islandAlertView
+            if (existing != null && !islandAlertDismissing) {
+                val isKeyguardNow = OverlayRenderBus.lockScreenActive || isSystemKeyguardLocked()
+                val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !next.isTestDemo && !next.isSystemEvent
+                islandAlertCurrent = next
+                existing.bindAlert(next, di, redactContent, resetExpansion = true)
+                existing.setQueuedCount(islandAlertQueue.size)
+                existing.playUpdatePulseAnimation()
+                scheduleDynamicIslandAutoHide(next, di, extended = false)
+                return
+            }
+            showDynamicIslandAlert(next, di, forceShow = true)
+            return
+        }
+        dismissDynamicIslandAlert(animated = animated)
+    }
+
     private fun showDynamicIslandAlert(
         alert: IslandAlertEvent,
         di: dev.statuscraft.oneui9.model.DynamicIslandConfig,
@@ -3076,12 +3143,29 @@ class QuickSettingsOverlayService : AccessibilityService() {
         detachDynamicIslandLivePillImmediate()
 
         val isKeyguardNow = OverlayRenderBus.lockScreenActive || isSystemKeyguardLocked()
-        val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !alert.isTestDemo
+        val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !alert.isTestDemo && !alert.isSystemEvent
 
         val existing = islandAlertView
         if (existing != null && !islandAlertDismissing) {
+            val current = islandAlertCurrent
+            val sameSlot = current != null && (
+                current.key == alert.key ||
+                    (alert.isSystemEvent && current.isSystemEvent && alert.systemEventType == current.systemEventType)
+                )
+            val shouldQueue = !forceShow &&
+                !alert.isIncomingCall &&
+                !sameSlot &&
+                di.enableAlertQueue &&
+                current != null &&
+                !current.isSystemEvent &&
+                !alert.isSystemEvent
+            if (shouldQueue) {
+                enqueueDynamicIslandAlert(alert)
+                return
+            }
             islandAlertCurrent = alert
             existing.bindAlert(alert, di, redactContent, resetExpansion = true)
+            existing.setQueuedCount(islandAlertQueue.size)
             existing.playUpdatePulseAnimation()
             scheduleDynamicIslandAutoHide(alert, di, extended = false)
             return
@@ -3092,7 +3176,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         islandAlertCurrent = alert
 
         val displayW = windowManager.currentWindowMetrics.bounds.width()
-        val baseW = if (di.alertLayout == "compact_brief" && !alert.isIncomingCall) {
+        val baseW = if (alert.isSystemEvent || (di.alertLayout == "compact_brief" && !alert.isIncomingCall)) {
             (displayW - dp(56)).coerceIn(dp(248), dp(352))
         } else {
             (displayW - dp(24)).coerceIn(dp(284), dp(404))
@@ -3104,40 +3188,55 @@ class QuickSettingsOverlayService : AccessibilityService() {
         val view = DynamicIslandAlertView(
             context = this,
             onCollapseRequested = {
+                islandAlertQueue.clear()
                 dismissDynamicIslandAlert(animated = true)
             },
             onSwipeDismissRequested = { dismissedAlert ->
-                detachDynamicIslandAlertImmediate()
-                if (di.swipeDismissCancelsNotification) {
+                if (di.swipeDismissCancelsNotification && !dismissedAlert.isSystemEvent) {
                     StatusCraftNotificationListener.dismissIslandAlertNotification(dismissedAlert.key)
                 }
-                restoreCompactIslandIfApplicable()
+                if (di.enableAlertQueue && islandAlertQueue.isNotEmpty()) {
+                    val next = islandAlertQueue.removeFirst()
+                    detachDynamicIslandAlertImmediate()
+                    showDynamicIslandAlert(next, di, forceShow = true)
+                } else {
+                    detachDynamicIslandAlertImmediate()
+                    restoreCompactIslandIfApplicable()
+                }
             },
             onOpenAlertRequested = { tappedAlert ->
+                islandAlertQueue.clear()
                 dismissDynamicIslandAlert(animated = false)
-                StatusCraftNotificationListener.openIslandAlert(this, tappedAlert)
+                if (!tappedAlert.isSystemEvent) {
+                    StatusCraftNotificationListener.openIslandAlert(this, tappedAlert)
+                }
             },
             onActionClicked = { actionAlert, action ->
+                islandAlertQueue.clear()
                 dismissDynamicIslandAlert(animated = false)
                 StatusCraftNotificationListener.triggerIslandAlertAction(this, actionAlert.key, action)
             },
             onQuickReplySent = { replyAlert, replyText ->
                 StatusCraftNotificationListener.sendIslandQuickReply(this, replyAlert, replyText)
-                dismissDynamicIslandAlert(animated = true)
+                advanceOrDismissDynamicIslandAlert(animated = true)
             },
             onFocusModeChanged = { focusable ->
                 setIslandAlertFocusable(focusable)
                 if (focusable) {
                     mainHandler.removeCallbacks(islandAutoHideRunnable)
                 } else {
-                    scheduleDynamicIslandAutoHide(alert, di, extended = true)
+                    scheduleDynamicIslandAutoHide(islandAlertCurrent ?: alert, di, extended = true)
                 }
             },
             onExpandedByUser = {
-                scheduleDynamicIslandAutoHide(alert, di, extended = true)
+                scheduleDynamicIslandAutoHide(islandAlertCurrent ?: alert, di, extended = true)
+            },
+            onAdvanceQueuedAlert = {
+                advanceOrDismissDynamicIslandAlert(animated = true)
             }
         )
         view.bindAlert(alert, di, redactContent, resetExpansion = true)
+        view.setQueuedCount(islandAlertQueue.size)
 
         val lp = WindowManager.LayoutParams(
             scaledW,
@@ -3205,10 +3304,15 @@ class QuickSettingsOverlayService : AccessibilityService() {
     ) {
         mainHandler.removeCallbacks(islandAutoHideRunnable)
         if (alert.isIncomingCall || islandAlertView?.isReplyModeActive() == true) return
-        val baseSec = di.autoHideSeconds.coerceIn(2, 10)
-        val timeoutSec = if (extended) maxOf(baseSec, 10) else baseSec
+        val delayMs = if (alert.autoHideOverrideMs > 0L && !extended) {
+            alert.autoHideOverrideMs.coerceIn(1500L, 10000L)
+        } else {
+            val baseSec = di.autoHideSeconds.coerceIn(2, 10)
+            val timeoutSec = if (extended) maxOf(baseSec, 10) else baseSec
+            timeoutSec * 1000L
+        }
         if (islandAlertView != null) {
-            mainHandler.postDelayed(islandAutoHideRunnable, timeoutSec * 1000L)
+            mainHandler.postDelayed(islandAutoHideRunnable, delayMs)
         }
     }
 
@@ -3364,10 +3468,15 @@ class QuickSettingsOverlayService : AccessibilityService() {
     ) {
         val cfg = snap.config
         val di = cfg.dynamicIsland
-        val pills = StatusCraftNotificationListener.activeLivePills
+        val basePills = StatusCraftNotificationListener.activeLivePills
+        val flashlightActive = di.enabled && di.showFlashlightEvent && (torchEnabled || OverlayRenderBus.flashlightActive)
+        val flashlightPill = if (flashlightActive) buildFlashlightLivePill() else null
+        val pills = if (flashlightPill != null) basePills + flashlightPill else basePills
         val primary = StatusCraftNotificationListener.activeLivePill ?: pills.firstOrNull()
+        val allowLiveOrFlashlight = cfg.usesDynamicIslandLiveActivities() ||
+            (di.enabled && primary?.notificationKey == ISLAND_FLASHLIGHT_KEY)
         val shouldShow = snap.running &&
-            cfg.usesDynamicIslandLiveActivities() &&
+            allowLiveOrFlashlight &&
             primary != null &&
             islandAlertView == null &&
             mediaCardView == null &&
@@ -3418,7 +3527,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
         val view = DynamicIslandLiveView(
             context = this,
             onTapPrimary = { tappedPill ->
-                if (tappedPill.isMedia && snap.config.mediaPlayer.enabled &&
+                if (tappedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
+                    turnOffFlashlight()
+                } else if (tappedPill.isMedia && snap.config.mediaPlayer.enabled &&
                     StatusCraftNotificationListener.activeMediaSnapshot != null
                 ) {
                     handleToggleMediaCard(allowDemoPreview = false)
@@ -3426,17 +3537,42 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     handleToggleLiveActivityCard()
                 }
             },
-            onLongPressPrimary = { _ ->
-                StatusCraftNotificationListener.openActiveLivePill(this)
+            onLongPressPrimary = { pressedPill ->
+                if (pressedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
+                    turnOffFlashlight()
+                } else {
+                    StatusCraftNotificationListener.openActiveLivePill(this)
+                }
             },
             onSwipeCycle = { next ->
                 StatusCraftNotificationListener.cycleActiveLivePill(next = next)
             },
             onTapSecondaryBubble = {
-                StatusCraftNotificationListener.cycleActiveLivePill(next = true)
+                if (islandLiveView?.currentSecondaryKey() == ISLAND_FLASHLIGHT_KEY) {
+                    turnOffFlashlight()
+                } else {
+                    StatusCraftNotificationListener.cycleActiveLivePill(next = true)
+                }
             },
             onLayoutMetricsChanged = {
                 islandLiveView?.let { v -> updateDynamicIslandLiveWindowPosition(v) }
+            },
+            onDoubleTapPrimary = { tappedPill ->
+                if (tappedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
+                    turnOffFlashlight()
+                } else if (tappedPill.isMedia) {
+                    StatusCraftNotificationListener.toggleActiveMediaPlayPause()
+                } else if (tappedPill.actions.isNotEmpty()) {
+                    StatusCraftNotificationListener.triggerLivePillAction(
+                        this,
+                        tappedPill.actions.first(),
+                        pillKey = tappedPill.notificationKey,
+                        actionIndex = 0
+                    )
+                }
+            },
+            onSwipeMediaTrack = { next ->
+                StatusCraftNotificationListener.skipActiveMedia(next = next)
             }
         )
         view.bindLiveActivities(primary, secondary, di, bridgeWidthPx, maxRightWingTextPx)
