@@ -407,7 +407,8 @@ internal class FloatingLivePillCardView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             gravity = Gravity.CENTER
-            maxLines = 2
+            maxLines = 3
+            setLineSpacing(dp(2).toFloat(), 1f)
             ellipsize = TextUtils.TruncateAt.END
             visibility = View.GONE
         }
