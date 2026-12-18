@@ -5,6 +5,17 @@ All notable changes to **StatusCraft Studio** are documented in this file.
 ## [1.1.x]
 
 ### Added
+- **Custom Status Bar Clock Chips (Neon Blue Default)**: Added customizable **Clock Chips** under **Clock & Date** with 10 chip styles (defaulting to **Neon Blue** with multi-pass neon outline glow), 6 chip shapes, full solid and 2-color gradient fill & border color pickers, a live visual preview grid, compact `17 Dec` (`d MMM`) date formatting, and `Date · Time` inline chip layout across single-row, Dual Status Bar, and Lock Screen overlays.
+- **6 New Original Built-In Vector Icon Packs (Prism, Glyph, Chip, Apex, Air & 8-Bit) + 7 Standalone Signal & Wi-Fi Styles**: Expanded the built-in icon studio with six additional clean-room vector packs covering cellular signal bars, Wi-Fi icons, matching battery styles, 10 system status icons, and one-tap presets, alongside seven standalone Signal & Wi-Fi designs rendered in live visual preview grids.
+- **Option to Hide Battery Icon Entirely**: Added a **Hide Battery Icon** toggle under **Battery & Charging** so setups using the Top/Bottom Battery Progress Bar or Dual Status Bar percentage readout can remove the battery icon cleanly while preserving battery telemetry and progress bars.
+
+### Changed
+- **Release APK R8 Code & Resource Shrinking**: Enabled R8 minification (`isMinifyEnabled = true`) and resource shrinking (`isShrinkResources = true`) for release builds with dedicated ProGuard/R8 keep rules for Shizuku Binder/AIDL, Tasker/Broadcast receivers, RemoteViews reflection, and config serialization for smaller release APKs and faster cold starts.
+
+### Fixed
+- **Live Sports Card Team Logos & Google / One UI Scoreboard Parsing**: Overhauled sports notification logo extraction across all sports and live-score apps so generic monochrome sport icons (football, basketball, baseball, soccer, hockey) and notification small icons are never assigned as team logos or spliced across separate compact/expanded views, matching team crests accurately via accessibility descriptions, nearby team labels, and matched scoreboard geometry (while still supporting monochrome team logos such as the Raiders, Spurs, or Yankees); also fixed Google / One UI sports parsing to ignore Android `DateTimeView` post timestamps (e.g. `9:37 PM`) in favor of real game statuses (`Top 6th`, `Q4`, `Final`, `Halftime`), stop multi-sport situation phrases (`Bases empty`, `Power play`, `Red zone`) from being mistaken for team names, and preserve multi-line situation + play-by-play text on the expanded Floating Live Pill card.
+
+### Added
 - **5 Clean-Room Original Vector Icon Packs (Velo, Plush, Halo, Slate & Pulse)**: Authored five 100% original StatusCraft native vector icon packs (`Velo`, `Plush`, `Halo`, `Slate`, and `Pulse`) with cached `PathParser` rendering, duotone alpha layers, vertical alpha-fade shading, 0–5 cellular signal bars, 0–4 Wi-Fi glyphs, dynamic battery styles (*Velo Capsule*, *Plush Capsule*, *Halo Capsule*, *Slate Pill*, and *Pulse Pill*), 10 system status icons, custom emblems, one-tap presets, unified default icon baseline sizing, and seamless automatic migration from legacy config IDs.
 
 ### Fixed
