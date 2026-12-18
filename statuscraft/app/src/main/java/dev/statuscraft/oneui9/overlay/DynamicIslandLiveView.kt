@@ -544,20 +544,24 @@ internal class DynamicIslandLiveView(
         val useSportsSplit = cfg.showSportsSplitLayout && sports != null && sports.hasScores
         val isFlashlight = primary.notificationKey == ISLAND_FLASHLIGHT_KEY
 
-        val desiredHeight = if (isOneUi95) dp(27) else dp(28)
+        val widthScale = cfg.widthScale.coerceIn(0.80f, 1.50f)
+        val heightScale = cfg.heightScale.coerceIn(0.85f, 1.60f)
+        val extraWidthPad = ((widthScale - 1f).coerceAtLeast(0f) * dp(12)).toInt()
+
+        val desiredHeight = (dp(if (isOneUi95) 27 else 28) * heightScale).toInt().coerceIn(dp(23), dp(46))
         (primaryCapsule.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
             if (lp.height != desiredHeight) {
                 lp.height = desiredHeight
                 primaryCapsule.layoutParams = lp
             }
         }
-        val padStart = dp(6)
-        val padEnd = when {
+        val padStart = (dp(6) + extraWidthPad).coerceIn(dp(4), dp(18))
+        val padEnd = (when {
             useSportsSplit -> dp(6)
             isOneUi95 -> dp(9)
             else -> dp(10)
-        }
-        val padVert = if (isOneUi95) dp(3) else dp(4)
+        } + extraWidthPad).coerceIn(dp(5), dp(22))
+        val padVert = (dp(if (isOneUi95) 3 else 4) * heightScale).toInt().coerceIn(dp(2), dp(8))
         if (primaryCapsule.paddingLeft != padStart ||
             primaryCapsule.paddingRight != padEnd ||
             primaryCapsule.paddingTop != padVert
@@ -565,7 +569,7 @@ internal class DynamicIslandLiveView(
             primaryCapsule.setPadding(padStart, padVert, padEnd, padVert)
         }
 
-        val iconSize = if (isOneUi95) dp(18) else dp(20)
+        val iconSize = (dp(if (isOneUi95) 18 else 20) * heightScale).toInt().coerceIn(dp(16), dp(30))
         (leftIconView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
             if (lp.width != iconSize || lp.height != iconSize) {
                 lp.width = iconSize
@@ -580,9 +584,13 @@ internal class DynamicIslandLiveView(
                 rightSportsLogoView.layoutParams = lp
             }
         }
-        val leftEqW = if (isOneUi95) dp(11) else dp(14)
-        val leftEqH = if (isOneUi95) dp(10) else dp(12)
-        val leftEqGap = if (isOneUi95) dp(4) else dp(5)
+        val scoreSp = (12f * (1f + (heightScale - 1f) * 0.45f)).coerceIn(11f, 15.5f)
+        leftSportsScoreText.setTextSize(TypedValue.COMPLEX_UNIT_SP, scoreSp)
+        rightSportsScoreText.setTextSize(TypedValue.COMPLEX_UNIT_SP, scoreSp)
+
+        val leftEqW = (dp(if (isOneUi95) 11 else 14) * (1f + (widthScale - 1f) * 0.45f)).toInt().coerceIn(dp(10), dp(20))
+        val leftEqH = (dp(if (isOneUi95) 10 else 12) * heightScale).toInt().coerceIn(dp(9), dp(20))
+        val leftEqGap = (dp(if (isOneUi95) 4 else 5) + (extraWidthPad / 2)).coerceIn(dp(3), dp(10))
         (leftMediaEqualizerView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
             if (lp.width != leftEqW || lp.height != leftEqH || lp.marginStart != leftEqGap) {
                 lp.width = leftEqW
@@ -591,11 +599,21 @@ internal class DynamicIslandLiveView(
                 leftMediaEqualizerView.layoutParams = lp
             }
         }
+        val rightEqW = (dp(18) * (1f + (widthScale - 1f) * 0.45f)).toInt().coerceIn(dp(16), dp(26))
+        val rightEqH = (dp(14) * heightScale).toInt().coerceIn(dp(12), dp(22))
+        (mediaEqualizerView.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            if (lp.width != rightEqW || lp.height != rightEqH) {
+                lp.width = rightEqW
+                lp.height = rightEqH
+                mediaEqualizerView.layoutParams = lp
+            }
+        }
 
+        val extraBridgePx = ((widthScale - 1f).coerceAtLeast(0f) * dp(28)).toInt()
         val bridgeW = if (isOneUi95) {
-            cutoutBridgeWidthPx.coerceIn(dp(26), dp(48))
+            (cutoutBridgeWidthPx + extraBridgePx).coerceIn(dp(26), dp(72))
         } else {
-            cutoutBridgeWidthPx.coerceIn(dp(36), dp(64))
+            (cutoutBridgeWidthPx + extraBridgePx).coerceIn(dp(36), dp(86))
         }
         val ringH = (desiredHeight - dp(2)).coerceAtLeast(dp(22))
         (lensRingView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
@@ -603,6 +621,21 @@ internal class DynamicIslandLiveView(
                 lp.width = bridgeW
                 lp.height = ringH
                 lensRingView.layoutParams = lp
+            }
+        }
+        (splitBubble.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            if (lp.width != desiredHeight || lp.height != desiredHeight) {
+                lp.width = desiredHeight
+                lp.height = desiredHeight
+                splitBubble.layoutParams = lp
+            }
+        }
+        val splitIconSize = (iconSize - dp(2)).coerceIn(dp(15), dp(28))
+        (splitIconView.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            if (lp.width != splitIconSize || lp.height != splitIconSize) {
+                lp.width = splitIconSize
+                lp.height = splitIconSize
+                splitIconView.layoutParams = lp
             }
         }
 
@@ -707,10 +740,9 @@ internal class DynamicIslandLiveView(
         }
 
         // Right wing: Sports Split OR Track Title / Equalizer / Chrono / Flashlight / Label
-        val widthScale = cfg.widthScale.coerceIn(0.85f, 1.15f)
         val baseMaxW = (dp(if (isOneUi95) 62 else 96) * widthScale).toInt().coerceIn(
-            dp(if (isOneUi95) 44 else 72),
-            dp(if (isOneUi95) 74 else 112)
+            dp(if (isOneUi95) 44 else 70),
+            dp(if (isOneUi95) 118 else 156)
         )
         val targetMaxW = if (maxRightWingTextPx > 0) {
             minOf(baseMaxW, maxRightWingTextPx.coerceAtLeast(dp(36)))
@@ -720,7 +752,8 @@ internal class DynamicIslandLiveView(
         if (rightTickerText.maxWidth != targetMaxW) {
             rightTickerText.maxWidth = targetMaxW
         }
-        rightTickerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isOneUi95) 11f else 11.5f)
+        val tickerSp = ((if (isOneUi95) 11f else 11.5f) * (1f + (heightScale - 1f) * 0.45f)).coerceIn(10f, 15f)
+        rightTickerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, tickerSp)
         when {
             useSportsSplit -> {
                 mediaEqualizerView.visibility = View.GONE

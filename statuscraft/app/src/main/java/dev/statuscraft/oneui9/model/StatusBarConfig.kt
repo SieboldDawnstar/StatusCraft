@@ -731,7 +731,8 @@ data class DynamicIslandConfig(
     val hideOnLockScreen: Boolean = false,
     val hideContentOnLockScreen: Boolean = false,
     val offsetYDp: Int = 0, // -12..64
-    val widthScale: Float = 1.0f, // 0.85..1.15
+    val widthScale: Float = 1.0f, // 0.80..1.50
+    val heightScale: Float = 1.0f, // 0.85..1.60
     val mutedPackages: List<String> = emptyList(),
     val borderStyle: String = "subtle_hairline", // "subtle_hairline" | "auto_accent" | "solid_color" | "gradient" | "neon_glow" | "none"
     val borderColor: String = "#38BDF8",
@@ -2431,7 +2432,8 @@ YWxzZX19
             put("hideOnLockScreen", di.hideOnLockScreen)
             put("hideContentOnLockScreen", di.hideContentOnLockScreen)
             put("offsetYDp", di.offsetYDp.coerceIn(-12, 64))
-            put("widthScale", di.widthScale.coerceIn(0.85f, 1.15f).toDouble())
+            put("widthScale", di.widthScale.coerceIn(0.80f, 1.50f).toDouble())
+            put("heightScale", di.heightScale.coerceIn(0.85f, 1.60f).toDouble())
             val mutedArr = JSONArray()
             di.mutedPackages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach {
                 mutedArr.put(it)
@@ -3345,7 +3347,8 @@ YWxzZX19
                     hideOnLockScreen = diObj?.optBoolean("hideOnLockScreen", false) ?: false,
                     hideContentOnLockScreen = diObj?.optBoolean("hideContentOnLockScreen", false) ?: false,
                     offsetYDp = diObj?.optInt("offsetYDp", 0)?.coerceIn(-12, 64) ?: 0,
-                    widthScale = diObj?.optDouble("widthScale", 1.0)?.toFloat()?.coerceIn(0.85f, 1.15f) ?: 1.0f,
+                    widthScale = diObj?.optDouble("widthScale", 1.0)?.toFloat()?.coerceIn(0.80f, 1.50f) ?: 1.0f,
+                    heightScale = diObj?.optDouble("heightScale", 1.0)?.toFloat()?.coerceIn(0.85f, 1.60f) ?: 1.0f,
                     mutedPackages = mutedList.distinct(),
                     borderStyle = when (diObj?.optString("borderStyle", "subtle_hairline")?.trim()?.lowercase()) {
                         "auto_accent" -> "auto_accent"

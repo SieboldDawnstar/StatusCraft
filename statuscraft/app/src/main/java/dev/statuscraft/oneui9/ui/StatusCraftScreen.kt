@@ -11077,9 +11077,32 @@ private fun CustomizerTab(
             }
 
             OneUiSettingDivider()
+            Text("Island Size (Width & Height)", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            LabeledSlider(
+                label = "Island Width",
+                valueText = "${(di.widthScale * 100f).roundToInt()}%",
+                value = di.widthScale.coerceIn(0.80f, 1.50f),
+                range = 0.80f..1.50f,
+                onValueChange = {
+                    val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.50f)
+                    onUpdateConfig(config.copy(dynamicIsland = di.copy(widthScale = snapped)))
+                }
+            )
+            LabeledSlider(
+                label = "Island Height",
+                valueText = "${(di.heightScale * 100f).roundToInt()}%",
+                value = di.heightScale.coerceIn(0.85f, 1.60f),
+                range = 0.85f..1.60f,
+                onValueChange = {
+                    val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.60f)
+                    onUpdateConfig(config.copy(dynamicIsland = di.copy(heightScale = snapped)))
+                }
+            )
+
+            OneUiSettingDivider()
             OneUiSubMenuButton(
                 title = "Fine-Tune Cutout Position, Gestures & Filters",
-                summary = "${if (isFullIsland) "Full Island" else "Hybrid"} · ${di.autoHideSeconds}s auto-hide · Y ${if (di.offsetYDp >= 0) "+" else ""}${di.offsetYDp}dp" +
+                summary = "${if (isFullIsland) "Full Island" else "Hybrid"} · ${(di.widthScale * 100f).roundToInt()}%×${(di.heightScale * 100f).roundToInt()}% · ${di.autoHideSeconds}s" +
                     if (di.mutedPackages.isNotEmpty()) " · ${di.mutedPackages.size} muted" else "",
                 onClick = { onOpenSubMenu(OneUiSubMenu.DYNAMIC_ISLAND_TUNING) }
             )
@@ -11767,11 +11790,21 @@ private fun CustomizerTab(
             LabeledSlider(
                 label = "Island Width Scale",
                 valueText = "${(di.widthScale * 100f).roundToInt()}%",
-                value = di.widthScale.coerceIn(0.85f, 1.15f),
-                range = 0.85f..1.15f,
+                value = di.widthScale.coerceIn(0.80f, 1.50f),
+                range = 0.80f..1.50f,
                 onValueChange = {
-                    val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.15f)
+                    val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.50f)
                     onUpdateConfig(config.copy(dynamicIsland = di.copy(widthScale = snapped)))
+                }
+            )
+            LabeledSlider(
+                label = "Island Height Scale",
+                valueText = "${(di.heightScale * 100f).roundToInt()}%",
+                value = di.heightScale.coerceIn(0.85f, 1.60f),
+                range = 0.85f..1.60f,
+                onValueChange = {
+                    val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.60f)
+                    onUpdateConfig(config.copy(dynamicIsland = di.copy(heightScale = snapped)))
                 }
             )
         }
@@ -11941,6 +11974,7 @@ private fun CustomizerTab(
                                 autoHideSeconds = 5,
                                 offsetYDp = 0,
                                 widthScale = 1.0f,
+                                heightScale = 1.0f,
                                 swipeDismissCancelsNotification = true,
                                 hideInFullscreen = true,
                                 hideLivePillInFullscreen = true,

@@ -3181,8 +3181,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
         } else {
             (displayW - dp(24)).coerceIn(dp(284), dp(404))
         }
-        val scaledW = (baseW * di.widthScale.coerceIn(0.85f, 1.15f)).toInt()
-            .coerceIn(dp(236), (displayW - dp(12)).coerceAtLeast(dp(240)))
+        val scaledW = (baseW * di.widthScale.coerceIn(0.80f, 1.50f)).toInt()
+            .coerceIn(dp(220), (displayW - dp(8)).coerceAtLeast(dp(240)))
         val topAnchorY = resolveDynamicIslandAnchorY(di)
 
         val view = DynamicIslandAlertView(
@@ -3508,7 +3508,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
         } else {
             (resolveCenterCutoutWidthPx() + dp(12)).coerceIn(dp(36), dp(64))
         }
-        val pillHeightPx = dp(if (isOneUi95) 27 else 28)
+        val pillHeightPx = (dp(if (isOneUi95) 27 else 28) * di.heightScale.coerceIn(0.85f, 1.60f)).toInt()
+            .coerceIn(dp(23), dp(46))
         val topAnchorY = resolveDynamicIslandLiveAnchorY(di, pillHeightPx)
         val maxRightWingTextPx = resolveDynamicIslandMaxRightTextWidthPx(snap, bridgeWidthPx, isOneUi95)
 

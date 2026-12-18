@@ -766,10 +766,21 @@ internal class DynamicIslandAlertView(
             density = resources.displayMetrics.density
         )
 
+        val heightScale = cfg.heightScale.coerceIn(0.85f, 1.60f)
+        val padHCompact = dp(12)
+        val padVCompact = (dp(9) * heightScale).toInt().coerceIn(dp(7), dp(22))
+        val padHDetailed = dp(15)
+        val padVTop = (dp(12) * heightScale).toInt().coerceIn(dp(9), dp(26))
+        val padVBot = (dp(10) * heightScale).toInt().coerceIn(dp(8), dp(24))
         when {
-            alert.isSystemEvent -> islandCapsule.setPadding(dp(12), dp(9), dp(12), dp(9))
-            isCompact -> islandCapsule.setPadding(dp(12), dp(9), dp(12), dp(9))
-            else -> islandCapsule.setPadding(dp(15), dp(12), dp(15), dp(10))
+            alert.isSystemEvent -> islandCapsule.setPadding(padHCompact, padVCompact, padHCompact, padVCompact)
+            isCompact -> islandCapsule.setPadding(padHCompact, padVCompact, padHCompact, padVCompact)
+            else -> islandCapsule.setPadding(padHDetailed, padVTop, padHDetailed, padVBot)
+        }
+        islandCapsule.minimumHeight = if (alert.isSystemEvent || isCompact) {
+            (dp(48) * heightScale).toInt().coerceIn(dp(42), dp(82))
+        } else {
+            (dp(64) * heightScale).toInt().coerceIn(dp(56), dp(112))
         }
     }
 
@@ -779,17 +790,26 @@ internal class DynamicIslandAlertView(
         redactSensitiveContent: Boolean
     ) {
         val accent = normalizeAccentColor(alert.accentColor)
+        val heightScale = cfg.heightScale.coerceIn(0.85f, 1.60f)
+        val textBoost = (1f + (heightScale - 1f) * 0.28f).coerceIn(0.94f, 1.18f)
 
         // ------------------------------------------------------------------
         // Hardware System Event Pop-Up Pill (Charging, Bluetooth, Ringer)
         // ------------------------------------------------------------------
         if (alert.isSystemEvent) {
-            val iconSize = dp(36)
+            val iconSize = (dp(36) * (1f + (heightScale - 1f) * 0.45f)).toInt().coerceIn(dp(32), dp(50))
             (avatarHost.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                 if (lp.width != iconSize || lp.height != iconSize) {
                     lp.width = iconSize
                     lp.height = iconSize
                     avatarHost.layoutParams = lp
+                }
+            }
+            (systemEventRingView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                if (lp.width != iconSize || lp.height != iconSize) {
+                    lp.width = iconSize
+                    lp.height = iconSize
+                    systemEventRingView.layoutParams = lp
                 }
             }
             mainIconView.visibility = View.GONE
@@ -806,11 +826,11 @@ internal class DynamicIslandAlertView(
             dragHandle.visibility = View.GONE
 
             titleView.text = alert.title.ifBlank { alert.appName }
-            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f * textBoost)
             val cleanSub = alert.body.trim()
             if (cleanSub.isNotEmpty()) {
                 bodyView.text = cleanSub
-                bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * textBoost)
                 bodyView.maxLines = 1
                 bodyView.visibility = View.VISIBLE
             } else {
@@ -846,12 +866,13 @@ internal class DynamicIslandAlertView(
         systemEventRingView.visibility = View.GONE
         systemEventBadgePill.visibility = View.GONE
         mainIconView.visibility = View.VISIBLE
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f * textBoost)
+        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * textBoost)
 
         val isCompact = cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
 
-        val avatarSize = if (isCompact) dp(32) else dp(42)
+        val avatarBase = if (isCompact) 32 else 42
+        val avatarSize = (dp(avatarBase) * (1f + (heightScale - 1f) * 0.40f)).toInt().coerceIn(dp(28), dp(54))
         (avatarHost.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
             if (lp.width != avatarSize || lp.height != avatarSize) {
                 lp.width = avatarSize
