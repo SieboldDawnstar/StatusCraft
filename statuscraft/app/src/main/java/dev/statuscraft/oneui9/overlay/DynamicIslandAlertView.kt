@@ -1336,7 +1336,7 @@ internal class DynamicIslandAlertView(
      */
     private class SystemEventRingView(context: Context) : View(context) {
         private var targetFraction = 0f
-        private var animatedFraction = 0f
+        private var ringFraction = 0f
         private var label = ""
         private var ringColor = Color.parseColor("#22C55E")
         private var anim: ValueAnimator? = null
@@ -1366,13 +1366,13 @@ internal class DynamicIslandAlertView(
                     duration = 520L
                     interpolator = DecelerateInterpolator(1.8f)
                     addUpdateListener {
-                        animatedFraction = it.animatedValue as Float
+                        ringFraction = it.animatedValue as Float
                         invalidate()
                     }
                     start()
                 }
             } else {
-                animatedFraction = targetFraction
+                ringFraction = targetFraction
                 invalidate()
             }
         }
@@ -1395,7 +1395,7 @@ internal class DynamicIslandAlertView(
 
             arcPaint.strokeWidth = sw
             arcPaint.color = ringColor
-            canvas.drawArc(rectF, -90f, (animatedFraction * 360f).coerceAtLeast(4f), false, arcPaint)
+            canvas.drawArc(rectF, -90f, (ringFraction * 360f).coerceAtLeast(4f), false, arcPaint)
 
             textPaint.textSize = minOf(w, h) * (if (label.length >= 4) 0.25f else 0.28f)
             val fm = textPaint.fontMetrics

@@ -1582,12 +1582,12 @@ class StatusBarOverlayService : Service() {
                 key = "statuscraft_sys:charging",
                 packageName = packageName,
                 appName = "Charging",
-                title = tierTitle,
-                text = subtitle,
-                timestampMs = System.currentTimeMillis(),
-                accentColor = accent,
+                appIcon = null,
                 smallIcon = null,
-                largeIcon = null,
+                senderAvatar = null,
+                accentColor = accent,
+                title = tierTitle,
+                body = subtitle,
                 contentIntent = null,
                 isSystemEvent = true,
                 systemEventType = "charging",
@@ -1607,12 +1607,12 @@ class StatusBarOverlayService : Service() {
                 key = "statuscraft_sys:bluetooth",
                 packageName = packageName,
                 appName = "Bluetooth",
-                title = cleanName,
-                text = subtitle,
-                timestampMs = System.currentTimeMillis(),
-                accentColor = Color.parseColor("#60A5FA"),
+                appIcon = null,
                 smallIcon = null,
-                largeIcon = null,
+                senderAvatar = null,
+                accentColor = Color.parseColor("#60A5FA"),
+                title = cleanName,
+                body = subtitle,
                 contentIntent = null,
                 isSystemEvent = true,
                 systemEventType = "bluetooth",
@@ -1629,25 +1629,20 @@ class StatusBarOverlayService : Service() {
             "vibrate" -> arrayOf("Vibrate", "Vibration alerts on", "#F59E0B", "Vibrate")
             else -> arrayOf("Sound", "Ringtone active", "#38BDF8", "Sound")
         }
-        val sysType = when (mode) {
-            "mute" -> "ringer_silent"
-            "vibrate" -> "ringer_vibrate"
-            else -> "ringer_normal"
-        }
         StatusCraftNotificationListener.emitSystemIslandEvent(
             IslandAlertEvent(
                 key = "statuscraft_sys:ringer",
                 packageName = packageName,
                 appName = "Sound Mode",
-                title = title,
-                text = subtitle,
-                timestampMs = System.currentTimeMillis(),
-                accentColor = Color.parseColor(accent),
+                appIcon = null,
                 smallIcon = null,
-                largeIcon = null,
+                senderAvatar = null,
+                accentColor = Color.parseColor(accent),
+                title = title,
+                body = subtitle,
                 contentIntent = null,
                 isSystemEvent = true,
-                systemEventType = sysType,
+                systemEventType = "ringer",
                 progressFraction = -1f,
                 badgeText = badge,
                 autoHideOverrideMs = 2400L
