@@ -541,7 +541,11 @@ internal class DynamicIslandLiveView(
         lastConfig = cfg
 
         val sports = primary.sportsScore
-        val useSportsSplit = cfg.showSportsSplitLayout && sports != null && sports.hasScores
+        val useSportsSplit = cfg.showSportsSplitLayout && sports != null && (
+            sports.hasScores ||
+                (sports.team1Logo != null && sports.team2Logo != null) ||
+                (sports.team1Abbrev.isNotBlank() && sports.team2Abbrev.isNotBlank())
+            )
         val isFlashlight = primary.notificationKey == ISLAND_FLASHLIGHT_KEY
 
         val widthScale = cfg.widthScale.coerceIn(0.80f, 1.50f)
@@ -690,31 +694,41 @@ internal class DynamicIslandLiveView(
                 roundedSquare = false,
                 vectorKind = null
             )
-            val n1 = sports.team1Score.toIntOrNull()
-            val n2 = sports.team2Score.toIntOrNull()
             val dimWhite = Color.argb(175, 255, 255, 255)
-            leftSportsScoreText.text = sports.team1Score
-            rightSportsScoreText.text = sports.team2Score
-            when {
-                n1 != null && n2 != null && n1 > n2 -> {
-                    leftSportsScoreText.setTextColor(Color.WHITE)
-                    rightSportsScoreText.setTextColor(dimWhite)
+            if (sports.hasScores) {
+                val n1 = sports.team1Score.toIntOrNull()
+                val n2 = sports.team2Score.toIntOrNull()
+                leftSportsScoreText.text = sports.team1Score
+                rightSportsScoreText.text = sports.team2Score
+                when {
+                    n1 != null && n2 != null && n1 > n2 -> {
+                        leftSportsScoreText.setTextColor(Color.WHITE)
+                        rightSportsScoreText.setTextColor(dimWhite)
+                    }
+                    n1 != null && n2 != null && n2 > n1 -> {
+                        leftSportsScoreText.setTextColor(dimWhite)
+                        rightSportsScoreText.setTextColor(Color.WHITE)
+                    }
+                    else -> {
+                        leftSportsScoreText.setTextColor(Color.WHITE)
+                        rightSportsScoreText.setTextColor(Color.WHITE)
+                    }
                 }
-                n1 != null && n2 != null && n2 > n1 -> {
-                    leftSportsScoreText.setTextColor(dimWhite)
-                    rightSportsScoreText.setTextColor(Color.WHITE)
-                }
-                else -> {
-                    leftSportsScoreText.setTextColor(Color.WHITE)
-                    rightSportsScoreText.setTextColor(Color.WHITE)
-                }
+            } else {
+                leftSportsScoreText.text = sports.team1Abbrev.take(3).uppercase()
+                rightSportsScoreText.text = sports.team2Abbrev.take(3).uppercase()
+                leftSportsScoreText.setTextColor(Color.WHITE)
+                rightSportsScoreText.setTextColor(Color.WHITE)
             }
         } else {
             leftSportsScoreText.visibility = View.GONE
+            val fallbackSportsLogo = sports?.team1Logo?.takeUnless { it.isRecycled }
             val primaryBmp = if (isFlashlight) {
                 null
             } else if (isOneUi95 && mediaArtwork != null) {
                 mediaArtwork
+            } else if (fallbackSportsLogo != null) {
+                fallbackSportsLogo
             } else {
                 primary.appIcon ?: primary.smallIcon
             }

@@ -620,10 +620,21 @@ internal class FloatingLivePillCardView(
         val subtleBtnBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(34, 255, 255, 255)
         val chipBg = if (isLightTheme) Color.argb(26, 15, 23, 42) else Color.argb(46, 255, 255, 255)
 
-        val appName = resolveAppDisplayName(pill.packageName)
+        val isSports = pill.category == LivePillCategory.SPORTS
+        val appName = resolveAppDisplayName(pill.packageName, isSports = isSports)
         val sports = pill.sportsScore
-        appIconView.setBitmap(pill.appIcon ?: pill.smallIcon, accent)
-        appNameView.text = if (pill.category == LivePillCategory.SPORTS && !sports?.leagueText.isNullOrBlank()) {
+        val headerIconBmp = if (isSports && StatusCraftNotificationListener.isSamsungSportsProxyPackage(pill.packageName)) {
+            pill.appIcon ?: sports?.team1Logo
+        } else {
+            pill.appIcon ?: pill.smallIcon
+        }
+        if (headerIconBmp != null && !headerIconBmp.isRecycled) {
+            appIconView.visibility = View.VISIBLE
+            appIconView.setBitmap(headerIconBmp, accent)
+        } else {
+            appIconView.visibility = View.GONE
+        }
+        appNameView.text = if (isSports && !sports?.leagueText.isNullOrBlank()) {
             sports!!.leagueText
         } else {
             appName
@@ -734,7 +745,7 @@ internal class FloatingLivePillCardView(
             subTextView.text = resolvedSub
             subTextView.setTextColor(secondaryFg)
 
-            val detail = pill.detailText.trim()
+            val detail = sanitizeDisplayDetail(pill.detailText)
             if (detail.isNotBlank() && detail != primaryView.text.toString() && detail != resolvedSub) {
                 detailTextView.visibility = View.VISIBLE
                 detailTextView.text = detail
@@ -868,7 +879,11 @@ internal class FloatingLivePillCardView(
                 openAppButton.visibility = View.VISIBLE
             }
             val openLabel = if (pill.category == LivePillCategory.SPORTS) {
-                "Open Match · $appName"
+                if (appName.isBlank() || appName.equals("Sports", ignoreCase = true) || appName.equals("Live Activity", ignoreCase = true)) {
+                    "Open Match"
+                } else {
+                    "Open Match · $appName"
+                }
             } else {
                 "Open $appName"
             }
@@ -983,7 +998,7 @@ internal class FloatingLivePillCardView(
             setColor(statusPillBg)
         }
 
-        val detail = sports.detailText.trim()
+        val detail = sanitizeDisplayDetail(sports.detailText)
         if (detail.isNotBlank()) {
             sportsDetailView.visibility = View.VISIBLE
             sportsDetailView.text = detail
@@ -1186,8 +1201,11 @@ internal class FloatingLivePillCardView(
         return super.onTouchEvent(event)
     }
 
-    private fun resolveAppDisplayName(pkg: String): String {
-        if (pkg.isBlank()) return "Live Activity"
+    private fun resolveAppDisplayName(pkg: String, isSports: Boolean = false): String {
+        if (pkg.isBlank()) return if (isSports) "Google Sports" else "Live Activity"
+        if (StatusCraftNotificationListener.isSamsungSportsProxyPackage(pkg)) {
+            return if (isSports) "Google Sports" else "Live Activity"
+        }
         return try {
             val ai = context.packageManager.getApplicationInfo(pkg, 0)
             context.packageManager.getApplicationLabel(ai)?.toString()?.trim()?.takeIf { it.isNotBlank() }
@@ -1195,6 +1213,30 @@ internal class FloatingLivePillCardView(
         } catch (_: Throwable) {
             pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
         }
+    }
+
+    private fun sanitizeDisplayDetail(raw: String): String {
+        if (raw.isBlank()) return ""
+        val kept = raw.split('\n')
+            .map { it.trim() }
+            .filter { line ->
+                if (line.isBlank()) return@filter false
+                val low = line.lowercase()
+                if (low.contains("ambientdata:") ||
+                    low.contains("sportsscore:") ||
+                    low.startsWith("sports:") ||
+                    low.contains(":/g/") ||
+                    low.contains(":/m/") ||
+                    Regex("(?:^|[^a-z0-9])/[gm]/[a-z0-9_]{5,}(?:$|[^a-z0-9])").containsMatchIn(low) ||
+                    Regex(":-?\\d{6,}").containsMatchIn(line) ||
+                    Regex("\\d{7,}").containsMatchIn(line) ||
+                    (!line.contains(' ') && line.count { it == ':' } >= 2 && !Regex("^\\d{1,2}:\\d{2}:\\d{2}$").matches(line))
+                ) {
+                    return@filter false
+                }
+                true
+            }
+        return kept.joinToString("\n")
     }
 
     private fun formatChrono(pill: LiveNotificationPill): String {

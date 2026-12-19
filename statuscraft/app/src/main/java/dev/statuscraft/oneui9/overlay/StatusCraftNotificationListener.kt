@@ -28,6 +28,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -348,17 +349,116 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             }
         }
 
+        internal fun isSamsungSportsProxyPackage(pkg: String): Boolean {
+            val p = pkg.lowercase()
+            return p == "com.samsung.android.app.aodservice" ||
+                p == "com.samsung.android.smartsuggestions" ||
+                p == "com.google.android.as" ||
+                p == "com.android.systemui"
+        }
+
+        private fun isSafeToLaunchPendingIntentForPill(
+            pi: PendingIntent,
+            isProxySports: Boolean
+        ): Boolean {
+            if (!isProxySports) return true
+            val creator = try {
+                pi.creatorPackage?.lowercase().orEmpty()
+            } catch (_: Throwable) {
+                ""
+            }
+            val isAct = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    pi.isActivity
+                } catch (_: Throwable) {
+                    true
+                }
+            } else {
+                true
+            }
+            // Samsung AlwaysOnDisplay Now Bar notifications frequently attach internal non-activity
+            // broadcast PendingIntents that silently succeed without launching any visible match screen.
+            if (creator == "com.samsung.android.app.aodservice" && !isAct) {
+                return false
+            }
+            return isAct || !isSamsungSportsProxyPackage(creator)
+        }
+
+        private fun openSportsMatchFallback(context: Context, sports: LiveSportsScore?): Boolean {
+            if (sports == null) return false
+            val t1 = sports.team1Name.ifBlank { sports.team1Abbrev }.trim()
+            val t2 = sports.team2Name.ifBlank { sports.team2Abbrev }.trim()
+            val matchup = when {
+                t1.isNotBlank() && t2.isNotBlank() -> "$t1 vs $t2"
+                t1.isNotBlank() -> t1
+                t2.isNotBlank() -> t2
+                else -> ""
+            }
+            val query = listOf(sports.leagueText.trim(), matchup)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .ifBlank { "live sports scores" }
+            val url = buildString {
+                append("https://www.google.com/search?q=")
+                append(Uri.encode(query))
+                val mid = sports.kgMid.trim()
+                if (mid.startsWith("/g/") || mid.startsWith("/m/")) {
+                    append("&kgmid=")
+                    append(Uri.encode(mid))
+                }
+            }
+            return try {
+                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(viewIntent)
+                true
+            } catch (_: Throwable) {
+                try {
+                    val googleLaunch = context.packageManager
+                        .getLaunchIntentForPackage("com.google.android.googlequicksearchbox")
+                    if (googleLaunch != null) {
+                        googleLaunch.addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                        )
+                        context.startActivity(googleLaunch)
+                        true
+                    } else {
+                        false
+                    }
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+        }
+
         fun openActiveLivePill(context: Context): Boolean {
             val pill = activeLivePill ?: return false
+            val isProxySports = pill.category == LivePillCategory.SPORTS &&
+                isSamsungSportsProxyPackage(pill.packageName)
+
             val pi = pill.contentIntent
-            if (pi != null && sendPendingIntentAllowingBal(context, pi)) {
+            if (pi != null &&
+                isSafeToLaunchPendingIntentForPill(pi, isProxySports) &&
+                sendPendingIntentAllowingBal(context, pi)
+            ) {
                 return true
             }
             val firstActionPi = pill.actions.firstOrNull()?.intent
-            if (firstActionPi != null && sendPendingIntentAllowingBal(context, firstActionPi)) {
+            if (firstActionPi != null &&
+                isSafeToLaunchPendingIntentForPill(firstActionPi, isProxySports) &&
+                sendPendingIntentAllowingBal(context, firstActionPi)
+            ) {
                 return true
             }
-            if (pill.packageName.isNotBlank() && pill.packageName != "com.android.systemui") {
+            if (pill.category == LivePillCategory.SPORTS && isProxySports) {
+                if (openSportsMatchFallback(context, pill.sportsScore)) {
+                    return true
+                }
+            }
+            if (pill.packageName.isNotBlank() &&
+                !isSamsungSportsProxyPackage(pill.packageName)
+            ) {
                 try {
                     val launch = context.packageManager.getLaunchIntentForPackage(pill.packageName)
                     if (launch != null) {
@@ -370,6 +470,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     }
                 } catch (_: Throwable) {
                 }
+            }
+            if (pill.category == LivePillCategory.SPORTS) {
+                return openSportsMatchFallback(context, pill.sportsScore)
             }
             return false
         }
@@ -1040,7 +1143,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         if (pkg.isEmpty() || pkg == packageName) return
         if (isIslandPackageMuted(pkg)) return
         if (isSyntheticSamsungMediaProxy(sbn) || isScreenRecordingNotification(sbn)) return
+        if (pkg.equals("com.samsung.android.app.aodservice", ignoreCase = true)) return
         val notif = sbn.notification ?: return
+        if (hasSamsungNowBarExtras(notif.extras)) return
         val flags = notif.flags
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
@@ -1931,15 +2036,40 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         ) {
             return true
         }
+        // Reject Samsung Now Bar / Google Ambient Data internal entity IDs & payloads
+        // e.g. "SPORTS:/g/11zwpn5mbl:1797637269831062:59381144:-2112529204"
+        // or "ambientData:sportsScore:/g/11zwpn5mbl"
+        if (cleaned.contains("ambientdata:") ||
+            cleaned.contains("sportsscore:") ||
+            cleaned.startsWith("sports:") ||
+            cleaned.contains(":/g/") ||
+            cleaned.contains(":/m/") ||
+            Regex("(?:^|[^a-z0-9])/[gm]/[a-z0-9_]{5,}(?:$|[^a-z0-9])").containsMatchIn(cleaned)
+        ) {
+            return true
+        }
+        // Reject colon-delimited machine tokens/hashes without spaces (e.g. TYPE:ID:123456:-987654)
+        if (!raw.contains(' ') && raw.count { it == ':' } >= 2 && !Regex("^\\d{1,2}:\\d{2}:\\d{2}$").matches(raw)) {
+            return true
+        }
+        if (Regex(":-?\\d{6,}").containsMatchIn(raw)) {
+            return true
+        }
         // Reject internal snake_case provider slugs (e.g. "google_sports", "nowbar_card")
         if (!raw.contains(' ') && raw.contains('_') && raw.all { it.isLowerCase() || it.isDigit() || it == '_' }) {
             return true
         }
-        // Reject package names, URLs, or raw JSON payloads
+        // Reject package names, URLs, URIs, or raw JSON payloads
         if (!raw.contains(' ') && raw.count { it == '.' } >= 2 && (cleaned.startsWith("com.") || cleaned.startsWith("android.") || cleaned.startsWith("org."))) {
             return true
         }
-        if (cleaned.startsWith("http://") || cleaned.startsWith("https://") || cleaned.startsWith("content://")) {
+        if (cleaned.startsWith("http://") ||
+            cleaned.startsWith("https://") ||
+            cleaned.startsWith("content://") ||
+            cleaned.startsWith("android-app://") ||
+            cleaned.startsWith("intent://") ||
+            cleaned.startsWith("urn:")
+        ) {
             return true
         }
         if ((raw.startsWith("{") && raw.endsWith("}")) || (raw.startsWith("[") && raw.endsWith("]"))) {
@@ -3183,13 +3313,31 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         rvInfo: RemoteViewsLiveInfo?
     ): LiveSportsScore? {
         val orderedFragments = mutableListOf<String>()
+        var extractedKgMid = ""
+        val kgMidRegex = Regex("/[gm]/[a-zA-Z0-9_]{5,}")
+        fun captureKgMid(cs: CharSequence?) {
+            if (extractedKgMid.isNotBlank() || cs == null) return
+            val m = kgMidRegex.find(cs.toString())
+            if (m != null) {
+                extractedKgMid = m.value
+            }
+        }
         fun addFrag(cs: CharSequence?) {
+            captureKgMid(cs)
             val clean = cs?.toString()?.trim().orEmpty()
             if (clean.isNotBlank() && !isPlaceholderOngoingText(clean)) {
                 orderedFragments.add(clean)
             }
         }
 
+        captureKgMid(sbn.tag)
+        captureKgMid(sbn.key)
+        val internalMetaKeyParts = listOf(
+            "id", "key", "tag", "uri", "url", "token", "hash", "uuid", "mid",
+            "entity", "ambient", "package", "component", "channel", "intent",
+            "action", "source", "type", "category", "meta", "json", "proto",
+            "serialized", "raw", "debug", "group", "sort", "shortcut"
+        )
         if (extras != null) {
             val orderedKeys = listOf(
                 "android.shortCriticalText",
@@ -3214,14 +3362,23 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { addFrag(it) }
             for (k in extras.keySet()) {
                 val lk = k.lowercase()
-                if (lk.contains("ongoingactivity") || lk.contains("nowbar") || lk.contains("sport") || lk.contains("score")) {
-                    val v = try {
-                        @Suppress("DEPRECATION")
-                        extras.get(k)
-                    } catch (_: Throwable) {
-                        null
+                val v = try {
+                    @Suppress("DEPRECATION")
+                    extras.get(k)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (v is CharSequence) {
+                    captureKgMid(v)
+                    if (lk.contains("ongoingactivity") || lk.contains("nowbar") || lk.contains("sport") || lk.contains("score")) {
+                        val lastSeg = lk.substringAfterLast('.')
+                        val isInternalMetaKey = internalMetaKeyParts.any { part ->
+                            lastSeg == part || lastSeg.endsWith(part) || lastSeg.contains("_$part") || lastSeg.contains("${part}_")
+                        }
+                        if (!isInternalMetaKey) {
+                            addFrag(v)
+                        }
                     }
-                    if (v is CharSequence) addFrag(v)
                 }
             }
         }
@@ -3473,6 +3630,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val pickedDetails = mutableListOf<String>()
         for (line in rawDetailLines) {
             if (line.length !in 5..110) continue
+            if (isPlaceholderOngoingText(line)) continue
+            if (Regex("\\d{7,}").containsMatchIn(line)) continue
             val upLine = line.uppercase()
             if (upLine in nonDetailExact) continue
             if (bareAmPmTimeRegex.matches(line)) continue
@@ -3514,7 +3673,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             team1Logo = logo1,
             team2Logo = logo2,
             isLive = isLive,
-            isFinal = isFinal
+            isFinal = isFinal,
+            kgMid = extractedKgMid
         )
     }
 
@@ -3855,10 +4015,25 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     private fun resolveBestClickPendingIntent(
         notif: Notification,
         extras: Bundle?,
-        sessionPi: PendingIntent?
+        sessionPi: PendingIntent?,
+        pkg: String = ""
     ): PendingIntent? {
         if (sessionPi != null) return sessionPi
-        if (notif.contentIntent != null) return notif.contentIntent
+        val isProxyPkg = isSamsungSportsProxyPackage(pkg)
+        fun isActivityPi(pi: PendingIntent): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    pi.isActivity
+                } catch (_: Throwable) {
+                    true
+                }
+            } else {
+                true
+            }
+        }
+
+        val candidates = mutableListOf<PendingIntent>()
+        notif.contentIntent?.let { candidates.add(it) }
         if (extras != null) {
             val piKeys = listOf(
                 "android.ongoingActivityNoti.pendingIntent",
@@ -3874,18 +4049,34 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 } catch (_: Throwable) {
                     null
                 }
-                if (pi != null) return pi
+                if (pi != null) candidates.add(pi)
             }
             for (k in extras.keySet()) {
+                val lk = k.lowercase()
+                if (lk.contains("dismiss") || lk.contains("delete") || lk.contains("remove") || lk.contains("cancel")) {
+                    continue
+                }
                 val v = try {
                     extras.get(k)
                 } catch (_: Throwable) {
                     null
                 }
-                if (v is PendingIntent) return v
+                if (v is PendingIntent && v !in candidates) {
+                    candidates.add(v)
+                }
             }
         }
-        return notif.actions?.firstOrNull { it.actionIntent != null }?.actionIntent
+        notif.actions?.firstOrNull { it.actionIntent != null }?.actionIntent?.let { candidates.add(it) }
+
+        if (candidates.isEmpty()) return null
+        // Prefer an Activity-launching PendingIntent from a non-proxy package first (e.g. Google Sports)
+        candidates.firstOrNull { pi ->
+            isActivityPi(pi) && !isSamsungSportsProxyPackage(
+                try { pi.creatorPackage.orEmpty() } catch (_: Throwable) { "" }
+            )
+        }?.let { return it }
+        candidates.firstOrNull { isActivityPi(it) }?.let { return it }
+        return if (isProxyPkg) null else candidates.firstOrNull()
     }
 
     private fun isScreenRecordingNotification(sbn: StatusBarNotification): Boolean {
@@ -4499,13 +4690,28 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         } catch (_: Throwable) {
             null
         }
-        val resolvedClickPi = resolveBestClickPendingIntent(notif, extras, sessionPi)
+        val resolvedClickPi = resolveBestClickPendingIntent(notif, extras, sessionPi, pkg)
         val actions = extractLivePillActions(notif)
         val stableKey = sbn.key?.takeIf { it.isNotBlank() } ?: "$pkg:${sbn.id}"
 
+        // For Samsung Now Bar / AlwaysOnDisplay sports proxies, never surface the AOD phone-clock
+        // icon as the app icon — use Google's app icon (or the first team logo) instead.
+        val resolvedAppIcon = if (category == LivePillCategory.SPORTS && isSamsungSportsProxyPackage(pkg)) {
+            resolveAppLauncherBitmap("com.google.android.googlequicksearchbox")
+                ?: parsedSportsScore?.team1Logo
+                ?: appBmp
+        } else {
+            appBmp
+        }
+        val resolvedSmallIcon = if (category == LivePillCategory.SPORTS && isSamsungSportsProxyPackage(pkg)) {
+            parsedSportsScore?.team1Logo ?: resolvedAppIcon ?: smallBmp
+        } else {
+            smallBmp
+        }
+
         return LiveNotificationPill(
-            smallIcon = smallBmp,
-            appIcon = appBmp,
+            smallIcon = resolvedSmallIcon,
+            appIcon = resolvedAppIcon,
             bgColor = resolvedBg,
             text = finalLabel,
             subText = resolvedSubText,
@@ -4725,6 +4931,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val builtPills = ArrayList<LiveNotificationPill>(6)
         val pillPackages = LinkedHashSet<String>()
         val pillDedupeKeys = LinkedHashSet<String>()
+        val sportsMatchupIndexByKey = LinkedHashMap<String, Int>()
         for ((priority, sbn) in liveCandidates) {
             if (builtPills.size >= 6) break
             val pkg = sbn.packageName ?: continue
@@ -4741,6 +4948,55 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             } else {
                 buildLiveNotificationPill(sbn, matchingController, isMedia = isMediaLive)
             } ?: continue
+
+            // Deduplicate matching sports games posted simultaneously by Google Sports and
+            // Samsung AlwaysOnDisplay Now Bar: prefer the non-proxy source while preserving
+            // whichever side has team logos, kgMid, scores, or richer details.
+            val sp = pill.sportsScore
+            if (pill.category == LivePillCategory.SPORTS && sp != null) {
+                val matchupKey = when {
+                    sp.kgMid.isNotBlank() -> "mid:${sp.kgMid}"
+                    sp.team1Abbrev.isNotBlank() && sp.team2Abbrev.isNotBlank() -> {
+                        val pair = listOf(sp.team1Abbrev.uppercase(), sp.team2Abbrev.uppercase()).sorted()
+                        "teams:${pair[0]}_${pair[1]}"
+                    }
+                    else -> ""
+                }
+                val existingIdx = if (matchupKey.isNotBlank()) sportsMatchupIndexByKey[matchupKey] else null
+                if (existingIdx != null && existingIdx in builtPills.indices) {
+                    val existing = builtPills[existingIdx]
+                    val existingIsProxy = isSamsungSportsProxyPackage(existing.packageName)
+                    val newIsProxy = isSamsungSportsProxyPackage(pill.packageName)
+                    val primary = if (existingIsProxy && !newIsProxy) pill else existing
+                    val secondary = if (primary === pill) existing else pill
+                    val pScore = primary.sportsScore
+                    val sScore = secondary.sportsScore
+                    val mergedScore = if (pScore != null && sScore != null) {
+                        val sameOrder = pScore.team1Abbrev.equals(sScore.team1Abbrev, ignoreCase = true)
+                        val sLogo1 = if (sameOrder) sScore.team1Logo else sScore.team2Logo
+                        val sLogo2 = if (sameOrder) sScore.team2Logo else sScore.team1Logo
+                        pScore.copy(
+                            team1Logo = pScore.team1Logo ?: sLogo1,
+                            team2Logo = pScore.team2Logo ?: sLogo2,
+                            leagueText = pScore.leagueText.ifBlank { sScore.leagueText },
+                            statusText = pScore.statusText.ifBlank { sScore.statusText },
+                            detailText = pScore.detailText.ifBlank { sScore.detailText },
+                            kgMid = pScore.kgMid.ifBlank { sScore.kgMid }
+                        )
+                    } else {
+                        pScore ?: sScore
+                    }
+                    builtPills[existingIdx] = primary.copy(
+                        sportsScore = mergedScore,
+                        detailText = primary.detailText.ifBlank { secondary.detailText },
+                        contentIntent = primary.contentIntent ?: secondary.contentIntent,
+                        actions = if (primary.actions.isNotEmpty()) primary.actions else secondary.actions
+                    )
+                    continue
+                } else if (matchupKey.isNotBlank()) {
+                    sportsMatchupIndexByKey[matchupKey] = builtPills.size
+                }
+            }
             builtPills.add(pill)
         }
 

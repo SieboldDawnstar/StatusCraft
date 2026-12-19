@@ -94,7 +94,8 @@ data class LiveSportsScore(
     val team1Logo: Bitmap? = null,
     val team2Logo: Bitmap? = null,
     val isLive: Boolean = true,
-    val isFinal: Boolean = false
+    val isFinal: Boolean = false,
+    val kgMid: String = ""
 ) {
     val hasScores: Boolean
         get() = team1Score.isNotBlank() && team2Score.isNotBlank()
