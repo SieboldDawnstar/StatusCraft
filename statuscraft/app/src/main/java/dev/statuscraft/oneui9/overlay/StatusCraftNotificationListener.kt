@@ -359,13 +359,23 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         private fun isSafeToLaunchPendingIntentForPill(
             pi: PendingIntent,
+            isSports: Boolean,
             isProxySports: Boolean
         ): Boolean {
-            if (!isProxySports) return true
+            if (!isSports && !isProxySports) return true
             val creator = try {
                 pi.creatorPackage?.lowercase().orEmpty()
             } catch (_: Throwable) {
                 ""
+            }
+            // Samsung AlwaysOnDisplay / Smart Suggestions / SystemUI Now Bar sports notifications
+            // attach an Activity PendingIntent that opens AOD's "Sports from Google" toggle screen
+            // (or an internal broadcast) instead of the live game. Never launch proxy-owned PIs.
+            if (isSamsungSportsProxyPackage(creator)) {
+                return false
+            }
+            if (isProxySports && creator.isBlank()) {
+                return false
             }
             val isAct = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 try {
@@ -376,32 +386,30 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             } else {
                 true
             }
-            // Samsung AlwaysOnDisplay Now Bar notifications frequently attach internal non-activity
-            // broadcast PendingIntents that silently succeed without launching any visible match screen.
-            if (creator == "com.samsung.android.app.aodservice" && !isAct) {
-                return false
-            }
-            return isAct || !isSamsungSportsProxyPackage(creator)
+            return isAct
         }
 
-        private fun openSportsMatchFallback(context: Context, sports: LiveSportsScore?): Boolean {
-            if (sports == null) return false
-            val t1 = sports.team1Name.ifBlank { sports.team1Abbrev }.trim()
-            val t2 = sports.team2Name.ifBlank { sports.team2Abbrev }.trim()
+        private fun openSportsMatchFallback(
+            context: Context,
+            sports: LiveSportsScore?,
+            fallbackTitle: String = ""
+        ): Boolean {
+            val t1 = sports?.team1Name?.ifBlank { sports.team1Abbrev }?.trim().orEmpty()
+            val t2 = sports?.team2Name?.ifBlank { sports.team2Abbrev }?.trim().orEmpty()
             val matchup = when {
                 t1.isNotBlank() && t2.isNotBlank() -> "$t1 vs $t2"
                 t1.isNotBlank() -> t1
                 t2.isNotBlank() -> t2
-                else -> ""
+                else -> fallbackTitle.trim()
             }
-            val mid = sports.kgMid.trim()
+            val mid = sports?.kgMid?.trim().orEmpty()
             val hasKgMid = mid.startsWith("/g/") || mid.startsWith("/m/")
-            val baseQuery = listOf(sports.leagueText.trim(), matchup)
+            val baseQuery = listOf(sports?.leagueText?.trim().orEmpty(), matchup)
                 .filter { it.isNotBlank() }
                 .joinToString(" ")
             val query = when {
                 baseQuery.isBlank() -> "live sports scores"
-                hasKgMid || baseQuery.contains("score", ignoreCase = true) -> baseQuery
+                baseQuery.contains("score", ignoreCase = true) -> baseQuery
                 else -> "$baseQuery score"
             }
             val url = buildString {
@@ -444,18 +452,23 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
             val pi = pill.contentIntent
             if (pi != null &&
-                isSafeToLaunchPendingIntentForPill(pi, isProxySports) &&
+                isSafeToLaunchPendingIntentForPill(pi, isSports, isProxySports) &&
                 sendPendingIntentAllowingBal(context, pi)
             ) {
                 return true
             }
-            if (isSports && openSportsMatchFallback(context, pill.sportsScore)) {
+            if (isSports && openSportsMatchFallback(
+                    context = context,
+                    sports = pill.sportsScore,
+                    fallbackTitle = pill.cardTitle.ifBlank { pill.chipLabel }
+                )
+            ) {
                 return true
             }
             val firstActionPi = pill.actions.firstOrNull()?.intent
             if (!isSports &&
                 firstActionPi != null &&
-                isSafeToLaunchPendingIntentForPill(firstActionPi, isProxySports) &&
+                isSafeToLaunchPendingIntentForPill(firstActionPi, isSports, isProxySports) &&
                 sendPendingIntentAllowingBal(context, firstActionPi)
             ) {
                 return true
@@ -4072,12 +4085,12 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         if (candidates.isEmpty()) return null
         // Prefer an Activity-launching PendingIntent from a non-proxy package first (e.g. Google Sports)
         candidates.firstOrNull { pi ->
-            isActivityPi(pi) && !isSamsungSportsProxyPackage(
-                try { pi.creatorPackage.orEmpty() } catch (_: Throwable) { "" }
-            )
+            val creator = try { pi.creatorPackage.orEmpty() } catch (_: Throwable) { "" }
+            isActivityPi(pi) && creator.isNotBlank() && !isSamsungSportsProxyPackage(creator)
         }?.let { return it }
+        if (isProxyPkg) return null
         candidates.firstOrNull { isActivityPi(it) }?.let { return it }
-        return if (isProxyPkg) null else candidates.firstOrNull()
+        return candidates.firstOrNull()
     }
 
     private fun isScreenRecordingNotification(sbn: StatusBarNotification): Boolean {
