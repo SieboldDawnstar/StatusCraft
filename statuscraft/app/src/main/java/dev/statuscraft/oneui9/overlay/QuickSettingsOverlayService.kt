@@ -325,6 +325,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
     private var mediaCardShowingDemo: Boolean = false
     private var lastMediaCardOutsideDismissElapsedMs: Long = 0L
     private var liveCardView: FloatingLivePillCardView? = null
+    private var liveCardDialog: FloatingGlassOverlayDialog? = null
     private var liveCardParams: WindowManager.LayoutParams? = null
     private var liveCardDismissing: Boolean = false
     private var lastLiveCardOutsideDismissElapsedMs: Long = 0L
@@ -2989,43 +2990,70 @@ class QuickSettingsOverlayService : AccessibilityService() {
         )
         card.bindPill(pill, mp, oneUi95Style = oneUi95Style)
 
-        val lp = WindowManager.LayoutParams(
-            cardW,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = topMargin
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        val shownViaBlurDialog = try {
+            val dialog = FloatingGlassOverlayDialog(
+                serviceContext = this,
+                cardView = card,
+                windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                cardWidthPx = cardW,
+                topMarginPx = topMargin,
+                onOutsideTouch = {
+                    lastLiveCardOutsideDismissElapsedMs = SystemClock.elapsedRealtime()
+                    dismissLiveActivityCard(animated = true)
+                }
+            )
+            dialog.show()
+            liveCardDialog = dialog
+            liveCardView = card
+            liveCardParams = dialog.window?.attributes
+            true
+        } catch (_: Throwable) {
+            liveCardDialog = null
+            (card.parent as? ViewGroup)?.removeView(card)
+            card.resetBlurWindowHost()
+            false
+        }
+
+        if (!shownViaBlurDialog) {
+            val lp = WindowManager.LayoutParams(
+                cardW,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = topMargin
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = 0
+                }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = 0
+            try {
+                windowManager.addView(card, lp)
+                liveCardView = card
+                liveCardParams = lp
+            } catch (_: Throwable) {
+                liveCardView = null
+                liveCardParams = null
+                return
             }
         }
 
-        try {
-            windowManager.addView(card, lp)
-            liveCardView = card
-            liveCardParams = lp
-            if (fromStackFlip) {
-                card.playStackFlipEnterAnimation()
-            } else {
-                card.playEnterAnimation(
-                    fromDynamicIsland = OverlayRenderBus.snapshot.config.usesDynamicIslandLiveActivities()
-                )
-            }
-            syncLiveCardChronoTicker(pill)
-            scheduleLiveCardAutoDismiss(mp)
-        } catch (_: Throwable) {
-            liveCardView = null
-            liveCardParams = null
+        if (fromStackFlip) {
+            card.playStackFlipEnterAnimation()
+        } else {
+            card.playEnterAnimation(
+                fromDynamicIsland = OverlayRenderBus.snapshot.config.usesDynamicIslandLiveActivities()
+            )
         }
+        syncLiveCardChronoTicker(pill)
+        scheduleLiveCardAutoDismiss(mp)
     }
 
     private fun syncLiveCardChronoTicker(pill: LiveNotificationPill?) {
@@ -3065,11 +3093,21 @@ class QuickSettingsOverlayService : AccessibilityService() {
         mainHandler.removeCallbacks(liveCardChronoTicker)
         mainHandler.removeCallbacks(liveCardAutoDismissRunnable)
         liveCardDismissing = false
-        liveCardView?.let { v ->
+        val dlg = liveCardDialog
+        liveCardDialog = null
+        if (dlg != null) {
             try {
-                v.animate().cancel()
-                windowManager.removeView(v)
+                dlg.window?.decorView?.animate()?.cancel()
+                dlg.dismiss()
             } catch (_: Throwable) {
+            }
+        } else {
+            liveCardView?.let { v ->
+                try {
+                    v.animate().cancel()
+                    windowManager.removeView(v)
+                } catch (_: Throwable) {
+                }
             }
         }
         liveCardView = null

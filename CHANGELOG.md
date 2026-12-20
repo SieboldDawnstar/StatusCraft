@@ -16,6 +16,7 @@ All notable changes to **StatusCraft Studio** are documented in this file.
 - **Option to Hide Battery Icon Entirely**: Added a **Hide Battery Icon** toggle under **Battery & Charging** so setups using the Top/Bottom Battery Progress Bar or Dual Status Bar percentage readout can remove the battery icon cleanly while preserving battery telemetry and progress bars.
 
 ### Changed
+- **Native One UI Translucent Frosted Blur for Live Sports & Floating Live Cards**: Upgraded the expanded Floating Live Activity / Live Sports card across both Accessibility and Overlay hosts to use real Android 12+ hardware window background blur (`Window.setBackgroundBlurRadius`) clipped cleanly to the rounded glass outline, paired with low-alpha neutral One UI frosted glass tinting, a subtle glass rim highlight, rounded-square frosted team logo tiles, frosted status & action pills, and automatic opaque fallback when system cross-window blur is disabled or AMOLED Black theme is active.
 - **Release APK R8 Code & Resource Shrinking**: Enabled R8 minification (`isMinifyEnabled = true`) and resource shrinking (`isShrinkResources = true`) for release builds with dedicated ProGuard/R8 keep rules for Shizuku Binder/AIDL, Tasker/Broadcast receivers, RemoteViews reflection, and config serialization for smaller release APKs and faster cold starts.
 
 ### Fixed

@@ -62,6 +62,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.LinearInterpolator
@@ -749,6 +750,7 @@ class StatusBarOverlayService : Service() {
     private var pillHitboxView: LivePillTouchView? = null
     private var pillHitboxParams: WindowManager.LayoutParams? = null
     private var fallbackLiveCardView: FloatingLivePillCardView? = null
+    private var fallbackLiveCardDialog: FloatingGlassOverlayDialog? = null
     private var fallbackLiveCardParams: WindowManager.LayoutParams? = null
     private var fallbackLiveCardDismissing: Boolean = false
     private var lastFallbackLiveCardOutsideDismissElapsedMs: Long = 0L
@@ -3570,37 +3572,64 @@ class StatusBarOverlayService : Service() {
             oneUi95Style = config.dynamicIsland.compactLiveStyle == "oneui95_now_island"
         )
 
-        val lp = WindowManager.LayoutParams(
-            cardW,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = topMargin
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        val shownViaBlurDialog = try {
+            val dialog = FloatingGlassOverlayDialog(
+                serviceContext = this,
+                cardView = card,
+                windowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                cardWidthPx = cardW,
+                topMarginPx = topMargin,
+                onOutsideTouch = {
+                    lastFallbackLiveCardOutsideDismissElapsedMs = SystemClock.elapsedRealtime()
+                    dismissFallbackLiveActivityCard(animated = true)
+                }
+            )
+            dialog.show()
+            fallbackLiveCardDialog = dialog
+            fallbackLiveCardView = card
+            fallbackLiveCardParams = dialog.window?.attributes
+            true
+        } catch (_: Throwable) {
+            fallbackLiveCardDialog = null
+            (card.parent as? ViewGroup)?.removeView(card)
+            card.resetBlurWindowHost()
+            false
+        }
+
+        if (!shownViaBlurDialog) {
+            val lp = WindowManager.LayoutParams(
+                cardW,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = topMargin
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = 0
+                }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = 0
+            try {
+                windowManager.addView(card, lp)
+                fallbackLiveCardView = card
+                fallbackLiveCardParams = lp
+            } catch (_: Throwable) {
+                fallbackLiveCardView = null
+                fallbackLiveCardParams = null
+                return
             }
         }
 
-        try {
-            windowManager.addView(card, lp)
-            fallbackLiveCardView = card
-            fallbackLiveCardParams = lp
-            card.playEnterAnimation(fromDynamicIsland = config.usesDynamicIslandLiveActivities())
-            syncFallbackLiveCardChronoTicker(pill)
-            scheduleFallbackLiveCardAutoDismiss(mp)
-        } catch (_: Throwable) {
-            fallbackLiveCardView = null
-            fallbackLiveCardParams = null
-        }
+        card.playEnterAnimation(fromDynamicIsland = config.usesDynamicIslandLiveActivities())
+        syncFallbackLiveCardChronoTicker(pill)
+        scheduleFallbackLiveCardAutoDismiss(mp)
     }
 
     private fun syncFallbackLiveCardChronoTicker(pill: LiveNotificationPill?) {
@@ -3639,11 +3668,21 @@ class StatusBarOverlayService : Service() {
         mainHandler.removeCallbacks(fallbackLiveCardChronoTicker)
         mainHandler.removeCallbacks(fallbackLiveCardAutoDismissRunnable)
         fallbackLiveCardDismissing = false
-        fallbackLiveCardView?.let { v ->
+        val dlg = fallbackLiveCardDialog
+        fallbackLiveCardDialog = null
+        if (dlg != null) {
             try {
-                v.animate().cancel()
-                windowManager.removeView(v)
+                dlg.window?.decorView?.animate()?.cancel()
+                dlg.dismiss()
             } catch (_: Throwable) {
+            }
+        } else {
+            fallbackLiveCardView?.let { v ->
+                try {
+                    v.animate().cancel()
+                    windowManager.removeView(v)
+                } catch (_: Throwable) {
+                }
             }
         }
         fallbackLiveCardView = null

@@ -1,24 +1,31 @@
 package dev.statuscraft.oneui9.overlay
 
+import android.app.Dialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
@@ -104,6 +111,57 @@ internal class FloatingLivePillCardView(
     private var boundActions: List<LivePillAction> = emptyList()
     private val actionBtnBgColors = IntArray(3) { Int.MIN_VALUE }
     private var openAppBtnBgColor: Int = Int.MIN_VALUE
+    private var hostedInBlurWindow: Boolean = false
+    private var liveHardwareBlurEnabled: Boolean = false
+    private var animationTargetView: View? = null
+    private var onGlassSurfaceChanged: ((Drawable, Int) -> Unit)? = null
+    private var lastSurfaceDrawable: Drawable? = null
+    private var lastSurfaceBlurRadiusPx: Int = 0
+
+    fun configureBlurWindowHost(
+        liveBlurEnabled: Boolean,
+        animTarget: View?,
+        onSurfaceChanged: (Drawable, Int) -> Unit
+    ) {
+        hostedInBlurWindow = true
+        liveHardwareBlurEnabled = liveBlurEnabled
+        animationTargetView = animTarget
+        onGlassSurfaceChanged = onSurfaceChanged
+        setPadding(0, 0, 0, 0)
+        cardContainer.elevation = 0f
+        cardContainer.background = null
+        // Force a clean rebind if bindPill was already called prior to attaching the blur host
+        val prevPill = lastBoundPill
+        val prevMp = lastBoundMp
+        val prevOneUi = lastBoundOneUi95
+        if (prevPill != null && prevMp != null) {
+            lastBoundPill = null
+            bindPill(prevPill, prevMp, oneUi95Style = prevOneUi)
+        } else {
+            val cached = lastSurfaceDrawable
+            if (cached != null) {
+                onSurfaceChanged(cached, lastSurfaceBlurRadiusPx)
+            }
+        }
+    }
+
+    fun resetBlurWindowHost() {
+        hostedInBlurWindow = false
+        liveHardwareBlurEnabled = false
+        animationTargetView = null
+        onGlassSurfaceChanged = null
+        setPadding(dp(4), dp(2), dp(4), dp(10))
+        cardContainer.elevation = dp(16).toFloat()
+        val prevPill = lastBoundPill
+        val prevMp = lastBoundMp
+        val prevOneUi = lastBoundOneUi95
+        if (prevPill != null && prevMp != null) {
+            lastBoundPill = null
+            bindPill(prevPill, prevMp, oneUi95Style = prevOneUi)
+        } else {
+            cardContainer.background = lastSurfaceDrawable
+        }
+    }
 
     init {
         clipToPadding = false
@@ -569,8 +627,24 @@ internal class FloatingLivePillCardView(
         currentPill = pill
 
         val isLightTheme = mp.theme == "light_glass"
-        val alphaByte = (mp.opacity.coerceIn(70, 100) * 255 / 100).coerceIn(186, 255)
-        val cornerPx = dp(mp.cornerRadiusDp.coerceIn(14, 34)).toFloat()
+        val isSportsCard = pill.category == LivePillCategory.SPORTS
+        val useLiveGlassBlur = hostedInBlurWindow && liveHardwareBlurEnabled && mp.theme != "amoled_black"
+        val userOpacityFrac = ((mp.opacity.coerceIn(70, 100) - 70f) / 30f).coerceIn(0f, 1f)
+        val alphaByte = if (useLiveGlassBlur) {
+            // Native One UI frosted glass keeps tint opacity around ~42%–56% so real blurred
+            // wallpaper colors shine softly through without washing out text legibility.
+            val minA = if (isLightTheme) 130 else if (isSportsCard) 104 else 112
+            val maxA = if (isLightTheme) 172 else if (isSportsCard) 140 else 152
+            (minA + (maxA - minA) * userOpacityFrac).toInt().coerceIn(96, 185)
+        } else {
+            (mp.opacity.coerceIn(70, 100) * 255 / 100).coerceIn(186, 255)
+        }
+        val baseCornerDp = if (isSportsCard) {
+            mp.cornerRadiusDp.coerceIn(22, 34)
+        } else {
+            mp.cornerRadiusDp.coerceIn(14, 34)
+        }
+        val cornerPx = dp(baseCornerDp).toFloat()
         val rawAccent = if (pill.bgColor != 0) pill.bgColor else Color.parseColor("#2563EB")
         val accent = if (mp.theme == "custom_tint") {
             safeParseColor(mp.customAccentColor, rawAccent)
@@ -578,46 +652,94 @@ internal class FloatingLivePillCardView(
             rawAccent
         }
 
-        val (startBg, endBg, strokeColor) = when (mp.theme) {
-            "light_glass" -> Triple(
-                withAlpha(Color.parseColor("#F6F9FD"), alphaByte),
-                withAlpha(Color.parseColor("#E8EEF7"), alphaByte),
-                Color.argb(34, 15, 23, 42)
+        val glassTopAlpha = (alphaByte - 12).coerceIn(88, 255)
+        val glassMidAlpha = alphaByte.coerceIn(96, 255)
+        val glassBotAlpha = (alphaByte + 18).coerceIn(108, 255)
+
+        val (glassColors, strokeColor) = when {
+            mp.theme == "light_glass" -> Pair(
+                intArrayOf(
+                    withAlpha(Color.parseColor("#FAFDFE"), glassTopAlpha),
+                    withAlpha(Color.parseColor("#EEF4FB"), glassMidAlpha),
+                    withAlpha(Color.parseColor("#E2ECF8"), glassBotAlpha)
+                ),
+                if (useLiveGlassBlur) Color.argb(72, 255, 255, 255) else Color.argb(36, 15, 23, 42)
             )
-            "amoled_black" -> Triple(
-                withAlpha(Color.BLACK, alphaByte),
-                withAlpha(Color.parseColor("#07090D"), alphaByte),
+            mp.theme == "amoled_black" -> Pair(
+                intArrayOf(
+                    withAlpha(Color.BLACK, alphaByte),
+                    withAlpha(Color.parseColor("#07090D"), alphaByte)
+                ),
                 Color.argb(46, 255, 255, 255)
             )
-            "dark_glass" -> Triple(
-                withAlpha(Color.parseColor("#181D26"), alphaByte),
-                withAlpha(Color.parseColor("#10131A"), alphaByte),
+            useLiveGlassBlur && (isSportsCard || mp.theme == "dark_glass") && mp.theme != "custom_tint" -> Pair(
+                // Matches native One UI frosted Live Sports glass: subtle top specular sheen
+                // over neutral smoky translucent charcoal so wallpaper tones glow through cleanly.
+                intArrayOf(
+                    withAlpha(Color.parseColor("#202632"), glassTopAlpha),
+                    withAlpha(Color.parseColor("#131720"), glassMidAlpha),
+                    withAlpha(Color.parseColor("#0B0E15"), glassBotAlpha)
+                ),
+                Color.argb(46, 255, 255, 255)
+            )
+            mp.theme == "dark_glass" -> Pair(
+                intArrayOf(
+                    withAlpha(Color.parseColor("#181D26"), alphaByte),
+                    withAlpha(Color.parseColor("#10131A"), alphaByte)
+                ),
                 Color.argb(40, 255, 255, 255)
             )
-            "custom_tint" -> Triple(
-                blendColors(Color.parseColor("#141923"), accent, 0.34f, alphaByte),
-                blendColors(Color.parseColor("#0F1219"), accent, 0.16f, alphaByte),
-                Color.argb(48, 255, 255, 255)
+            mp.theme == "custom_tint" -> Pair(
+                intArrayOf(
+                    blendColors(Color.parseColor("#181E2B"), accent, if (useLiveGlassBlur) 0.24f else 0.34f, glassTopAlpha),
+                    blendColors(Color.parseColor("#11151F"), accent, if (useLiveGlassBlur) 0.14f else 0.22f, glassMidAlpha),
+                    blendColors(Color.parseColor("#0C0F16"), accent, if (useLiveGlassBlur) 0.08f else 0.14f, glassBotAlpha)
+                ),
+                Color.argb(52, 255, 255, 255)
             )
-            else -> Triple(
-                blendColors(Color.parseColor("#141923"), accent, 0.28f, alphaByte),
-                blendColors(Color.parseColor("#0F1219"), accent, 0.12f, alphaByte),
+            useLiveGlassBlur -> Pair(
+                intArrayOf(
+                    blendColors(Color.parseColor("#1D2330"), accent, 0.14f, glassTopAlpha),
+                    blendColors(Color.parseColor("#131720"), accent, 0.08f, glassMidAlpha),
+                    blendColors(Color.parseColor("#0B0E15"), accent, 0.04f, glassBotAlpha)
+                ),
+                Color.argb(46, 255, 255, 255)
+            )
+            else -> Pair(
+                intArrayOf(
+                    blendColors(Color.parseColor("#141923"), accent, 0.28f, alphaByte),
+                    blendColors(Color.parseColor("#0F1219"), accent, 0.12f, alphaByte)
+                ),
                 Color.argb(44, 255, 255, 255)
             )
         }
 
-        cardContainer.background = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(startBg, endBg)
+        val surfaceDrawable = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            glassColors
         ).apply {
+            shape = GradientDrawable.RECTANGLE
             cornerRadius = cornerPx
             setStroke(dp(1).coerceAtLeast(1), strokeColor)
+        }
+        val desiredBlurPx = if (useLiveGlassBlur) {
+            dp(if (isSportsCard) 42 else 36).coerceIn(48, 150)
+        } else {
+            0
+        }
+        lastSurfaceDrawable = surfaceDrawable
+        lastSurfaceBlurRadiusPx = desiredBlurPx
+        if (hostedInBlurWindow) {
+            cardContainer.background = null
+            onGlassSurfaceChanged?.invoke(surfaceDrawable, desiredBlurPx)
+        } else {
+            cardContainer.background = surfaceDrawable
         }
 
         val primaryFg = if (isLightTheme) Color.parseColor("#0F172A") else Color.WHITE
         val secondaryFg = if (isLightTheme) Color.argb(180, 15, 23, 42) else Color.argb(195, 255, 255, 255)
         val tertiaryFg = if (isLightTheme) Color.argb(145, 15, 23, 42) else Color.argb(150, 255, 255, 255)
-        val subtleBtnBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(34, 255, 255, 255)
+        val subtleBtnBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(38, 255, 255, 255)
         val chipBg = if (isLightTheme) Color.argb(26, 15, 23, 42) else Color.argb(46, 255, 255, 255)
 
         val isSports = pill.category == LivePillCategory.SPORTS
@@ -890,13 +1012,29 @@ internal class FloatingLivePillCardView(
             if (openAppButton.text?.toString() != openLabel) {
                 openAppButton.text = openLabel
             }
-            openAppButton.setTextColor(accentBtnFg)
-            if (openAppBtnBgColor != actionAccent || openAppButton.background == null) {
-                openAppBtnBgColor = actionAccent
+            val useFrostedCta = useLiveGlassBlur && pill.category == LivePillCategory.SPORTS && mp.theme != "custom_tint"
+            val ctaBg = when {
+                useFrostedCta && isLightTheme -> Color.argb(32, 15, 23, 42)
+                useFrostedCta -> Color.argb(44, 255, 255, 255)
+                useLiveGlassBlur -> withAlpha(actionAccent, 198)
+                else -> actionAccent
+            }
+            val ctaFg = if (useFrostedCta) primaryFg else accentBtnFg
+            val ctaStroke = if (useFrostedCta) {
+                if (isLightTheme) Color.argb(30, 15, 23, 42) else Color.argb(42, 255, 255, 255)
+            } else {
+                0
+            }
+            openAppButton.setTextColor(ctaFg)
+            if (openAppBtnBgColor != ctaBg || openAppButton.background == null) {
+                openAppBtnBgColor = ctaBg
                 openAppButton.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(99).toFloat()
-                    setColor(actionAccent)
+                    setColor(ctaBg)
+                    if (ctaStroke != 0) {
+                        setStroke(dp(1).coerceAtLeast(1), ctaStroke)
+                    }
                 }
             }
         }
@@ -910,7 +1048,13 @@ internal class FloatingLivePillCardView(
         tertiaryFg: Int,
         accent: Int
     ) {
-        val discBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(36, 255, 255, 255)
+        val discBg = if (isLightTheme) {
+            Color.argb(28, 15, 23, 42)
+        } else if (liveHardwareBlurEnabled && hostedInBlurWindow) {
+            Color.argb(48, 255, 255, 255)
+        } else {
+            Color.argb(38, 255, 255, 255)
+        }
         val team1Tint = stableTeamColor(sports.team1Abbrev, fallback = Color.parseColor("#3B82F6"))
         val team2Tint = stableTeamColor(sports.team2Abbrev, fallback = Color.parseColor("#EF4444"))
 
@@ -987,7 +1131,13 @@ internal class FloatingLivePillCardView(
                 statusPillFg = secondaryFg
             }
             else -> {
-                statusPillBg = if (isLightTheme) Color.argb(26, 37, 99, 235) else Color.argb(44, Color.red(accent), Color.green(accent), Color.blue(accent))
+                statusPillBg = if (isLightTheme) {
+                    Color.argb(26, 15, 23, 42)
+                } else if (liveHardwareBlurEnabled && hostedInBlurWindow) {
+                    Color.argb(40, 255, 255, 255)
+                } else {
+                    Color.argb(44, Color.red(accent), Color.green(accent), Color.blue(accent))
+                }
                 statusPillFg = primaryFg
             }
         }
@@ -1020,32 +1170,42 @@ internal class FloatingLivePillCardView(
         }
     }
 
+    private fun resolvedAnimTarget(): View = animationTargetView ?: cardContainer
+
     fun playEnterAnimation(fromDynamicIsland: Boolean = false) {
-        cardContainer.animate().cancel()
+        val target = resolvedAnimTarget()
+        target.animate().cancel()
         if (fromDynamicIsland) {
-            cardContainer.alpha = 0f
-            cardContainer.translationY = -dp(10).toFloat()
-            cardContainer.scaleX = 0.28f
-            cardContainer.scaleY = 0.20f
-            post {
-                cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-                cardContainer.pivotY = 0f
-                cardContainer.animate()
+            target.alpha = 0f
+            target.translationY = -dp(10).toFloat()
+            val startScaleX = if (hostedInBlurWindow) 0.84f else 0.28f
+            val startScaleY = if (hostedInBlurWindow) 0.80f else 0.20f
+            target.scaleX = startScaleX
+            target.scaleY = startScaleY
+            target.post {
+                target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+                target.pivotY = 0f
+                val interp = if (hostedInBlurWindow) {
+                    PathInterpolator(0.20f, 0.96f, 0.30f, 1.0f)
+                } else {
+                    PathInterpolator(0.20f, 1.12f, 0.34f, 1.0f)
+                }
+                target.animate()
                     .alpha(1f)
                     .translationY(0f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(320L)
-                    .setInterpolator(PathInterpolator(0.20f, 1.12f, 0.34f, 1.0f))
+                    .setDuration(if (hostedInBlurWindow) 240L else 320L)
+                    .setInterpolator(interp)
                     .start()
             }
             return
         }
-        cardContainer.alpha = 0f
-        cardContainer.translationY = -dp(16).toFloat()
-        cardContainer.scaleX = 0.96f
-        cardContainer.scaleY = 0.96f
-        cardContainer.animate()
+        target.alpha = 0f
+        target.translationY = -dp(14).toFloat()
+        target.scaleX = 0.96f
+        target.scaleY = 0.96f
+        target.animate()
             .alpha(1f)
             .translationY(0f)
             .scaleX(1f)
@@ -1056,22 +1216,23 @@ internal class FloatingLivePillCardView(
     }
 
     fun playExitAnimation(fromDynamicIsland: Boolean = false, onDone: () -> Unit) {
-        cardContainer.animate().cancel()
+        val target = resolvedAnimTarget()
+        target.animate().cancel()
         if (fromDynamicIsland) {
-            cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-            cardContainer.pivotY = 0f
-            cardContainer.animate()
+            target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+            target.pivotY = 0f
+            target.animate()
                 .alpha(0f)
                 .translationY(-dp(12).toFloat())
-                .scaleX(0.26f)
-                .scaleY(0.18f)
-                .setDuration(210L)
+                .scaleX(if (hostedInBlurWindow) 0.86f else 0.26f)
+                .scaleY(if (hostedInBlurWindow) 0.82f else 0.18f)
+                .setDuration(if (hostedInBlurWindow) 170L else 210L)
                 .setInterpolator(PathInterpolator(0.42f, 0.0f, 0.84f, 0.24f))
                 .withEndAction { onDone() }
                 .start()
             return
         }
-        cardContainer.animate()
+        target.animate()
             .alpha(0f)
             .translationY(-dp(14).toFloat())
             .scaleX(0.97f)
@@ -1086,21 +1247,22 @@ internal class FloatingLivePillCardView(
      * One UI 9.5 stacked-card carousel entrance: rises smoothly from beneath the outgoing card.
      */
     fun playStackFlipEnterAnimation() {
-        cardContainer.animate().cancel()
-        cardContainer.alpha = 0f
-        cardContainer.translationY = dp(28).toFloat()
-        cardContainer.scaleX = 0.92f
-        cardContainer.scaleY = 0.92f
-        post {
-            cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-            cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
-            cardContainer.animate()
+        val target = resolvedAnimTarget()
+        target.animate().cancel()
+        target.alpha = 0f
+        target.translationY = dp(24).toFloat()
+        target.scaleX = 0.93f
+        target.scaleY = 0.93f
+        target.post {
+            target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+            target.pivotY = (target.height / 2f).coerceAtLeast(1f)
+            target.animate()
                 .alpha(1f)
                 .translationY(0f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(250L)
-                .setInterpolator(PathInterpolator(0.20f, 1.08f, 0.34f, 1.0f))
+                .setDuration(230L)
+                .setInterpolator(PathInterpolator(0.20f, 0.96f, 0.30f, 1.0f))
                 .start()
         }
     }
@@ -1109,14 +1271,15 @@ internal class FloatingLivePillCardView(
      * One UI 9.5 stacked-card carousel exit: slides gently forward/downward out of view.
      */
     fun playStackFlipExitAnimation(onDone: () -> Unit) {
-        cardContainer.animate().cancel()
-        cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-        cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
-        cardContainer.animate()
+        val target = resolvedAnimTarget()
+        target.animate().cancel()
+        target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+        target.pivotY = (target.height / 2f).coerceAtLeast(1f)
+        target.animate()
             .alpha(0f)
-            .translationY(dp(24).toFloat())
-            .scaleX(0.93f)
-            .scaleY(0.93f)
+            .translationY(dp(22).toFloat())
+            .scaleX(0.94f)
+            .scaleY(0.94f)
             .setDuration(145L)
             .setInterpolator(DecelerateInterpolator(1.5f))
             .withEndAction { onDone() }
@@ -1127,20 +1290,21 @@ internal class FloatingLivePillCardView(
      * In-place vertical stack-flip morph when cycling directly between two non-media live cards.
      */
     fun playInPlaceStackSwapAnimation() {
-        cardContainer.animate().cancel()
-        cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-        cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
-        cardContainer.alpha = 0.72f
-        cardContainer.translationY = dp(18).toFloat()
-        cardContainer.scaleX = 0.94f
-        cardContainer.scaleY = 0.94f
-        cardContainer.animate()
+        val target = resolvedAnimTarget()
+        target.animate().cancel()
+        target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+        target.pivotY = (target.height / 2f).coerceAtLeast(1f)
+        target.alpha = 0.72f
+        target.translationY = dp(16).toFloat()
+        target.scaleX = 0.95f
+        target.scaleY = 0.95f
+        target.animate()
             .alpha(1f)
             .translationY(0f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(220L)
-            .setInterpolator(PathInterpolator(0.20f, 1.08f, 0.34f, 1.0f))
+            .setDuration(210L)
+            .setInterpolator(PathInterpolator(0.20f, 0.96f, 0.30f, 1.0f))
             .start()
     }
 
@@ -1345,21 +1509,26 @@ internal class FloatingLivePillCardView(
             invalidate()
         }
 
+        private val tileRect = RectF()
+
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
             val cx = w / 2f
             val cy = h / 2f
-            val r = minOf(w, h) / 2f
+            val side = minOf(w, h)
+            val corner = side * 0.28f
+            val inset = (resources.displayMetrics.density * 0.6f).coerceAtLeast(0.75f)
+            tileRect.set(inset, inset, w - inset, h - inset)
             val bmp = logoBmp
             if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
                 bgPaint.color = discBgColor
-                canvas.drawCircle(cx, cy, r - 1f, bgPaint)
+                canvas.drawRoundRect(tileRect, corner, corner, bgPaint)
                 rimPaint.strokeWidth = (resources.displayMetrics.density * 0.9f).coerceAtLeast(1f)
-                canvas.drawCircle(cx, cy, r - rimPaint.strokeWidth, rimPaint)
-                val pad = r * 0.24f
-                val maxBox = (r - pad) * 2f
+                canvas.drawRoundRect(tileRect, corner, corner, rimPaint)
+                val pad = side * 0.14f
+                val maxBox = (side - pad * 2f).coerceAtLeast(1f)
                 val scale = minOf(maxBox / bmp.width.toFloat(), maxBox / bmp.height.toFloat())
                 val dstW = bmp.width * scale
                 val dstH = bmp.height * scale
@@ -1367,9 +1536,10 @@ internal class FloatingLivePillCardView(
                 canvas.drawBitmap(bmp, null, dstRect, bmpPaint)
             } else {
                 bgPaint.color = monogramBgColor
-                canvas.drawCircle(cx, cy, r - 1f, bgPaint)
+                canvas.drawRoundRect(tileRect, corner, corner, bgPaint)
                 rimPaint.strokeWidth = (resources.displayMetrics.density * 0.9f).coerceAtLeast(1f)
-                canvas.drawCircle(cx, cy, r - rimPaint.strokeWidth, rimPaint)
+                canvas.drawRoundRect(tileRect, corner, corner, rimPaint)
+                val r = side / 2f
                 textPaint.textSize = when {
                     abbrevText.length >= 4 -> r * 0.56f
                     abbrevText.length == 3 -> r * 0.66f
@@ -1509,5 +1679,125 @@ internal class FloatingLivePillCardView(
                 canvas.drawRoundRect(rect, r, r, fillPaint)
             }
         }
+    }
+}
+
+/**
+ * Lightweight translucent overlay Dialog host that unlocks Android 12+ public
+ * Window.setBackgroundBlurRadius(int) clipped cleanly to the rounded GradientDrawable outline,
+ * matching native Samsung One UI's real-time frosted glass Live Sports card blur.
+ */
+internal class FloatingGlassOverlayDialog(
+    serviceContext: Context,
+    private val cardView: FloatingLivePillCardView,
+    private val windowType: Int,
+    private val cardWidthPx: Int,
+    private val topMarginPx: Int,
+    private val onOutsideTouch: () -> Unit
+) : Dialog(ContextThemeWrapper(serviceContext, android.R.style.Theme_Translucent_NoTitleBar)) {
+
+    private var activeSurfaceDrawable: Drawable? = null
+    private var activeBlurRadiusPx: Int = 0
+
+    init {
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        setCancelable(false)
+        setCanceledOnTouchOutside(false)
+        setContentView(
+            cardView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val wm = serviceContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        val blurEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                wm?.isCrossWindowBlurEnabled == true
+            } catch (_: Throwable) {
+                false
+            }
+        } else {
+            false
+        }
+
+        window?.let { win ->
+            win.decorView.setPadding(0, 0, 0, 0)
+            configureWindowLayout(win)
+            cardView.configureBlurWindowHost(
+                liveBlurEnabled = blurEnabled,
+                animTarget = win.decorView
+            ) { surfaceDrawable, blurRadiusPx ->
+                activeSurfaceDrawable = surfaceDrawable
+                activeBlurRadiusPx = blurRadiusPx.coerceAtLeast(0)
+                applyBlurSurface(win)
+            }
+        }
+    }
+
+    private fun configureWindowLayout(win: Window) {
+        win.setType(windowType)
+        win.setFormat(PixelFormat.TRANSLUCENT)
+        win.clearFlags(
+            WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        )
+        win.setDimAmount(0f)
+        win.setWindowAnimations(0)
+        win.addFlags(
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        )
+        win.setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        win.setLayout(cardWidthPx, WindowManager.LayoutParams.WRAP_CONTENT)
+        win.attributes = win.attributes.apply {
+            width = cardWidthPx
+            height = WindowManager.LayoutParams.WRAP_CONTENT
+            y = topMarginPx
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                blurBehindRadius = 0
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+            }
+        }
+    }
+
+    private fun applyBlurSurface(win: Window) {
+        activeSurfaceDrawable?.let { win.setBackgroundDrawable(it) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                win.setBackgroundBlurRadius(activeBlurRadiusPx)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        window?.let { win ->
+            win.decorView.setPadding(0, 0, 0, 0)
+            configureWindowLayout(win)
+            applyBlurSurface(win)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        window?.let { applyBlurSurface(it) }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            onOutsideTouch()
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
     }
 }
