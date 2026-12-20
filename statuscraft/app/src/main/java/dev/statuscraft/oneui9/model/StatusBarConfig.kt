@@ -185,7 +185,7 @@ data class LockScreenVisibilityConfig(
 
 data class MediaPlayerConfig(
     val enabled: Boolean = true,
-    val theme: String = "oneui9_artwork", // "oneui9_artwork" | "album_art" | "dark_glass" | "light_glass" | "amoled_black" | "custom_tint"
+    val theme: String = "oneui9_artwork", // "oneui9_artwork" | "album_art" | "dark_glass" | "light_glass" | "amoled_black" | "custom_tint" | "m3_expressive"
     val customAccentColor: String = "#E11D48",
     val layout: String = "oneui9", // "oneui9" | "expanded" | "compact"
     val cornerRadiusDp: Int = 28,
@@ -718,7 +718,7 @@ object QuickTapZonePlanner {
 data class DynamicIslandConfig(
     val enabled: Boolean = false,
     val mode: String = "hybrid_alerts", // "hybrid_alerts" | "full_island"
-    val visualStyle: String = "oled_seamless", // "oled_seamless" | "oneui_frosted" | "app_tinted"
+    val visualStyle: String = "oled_seamless", // "oled_seamless" | "oneui_frosted" | "app_tinted" | "m3_expressive"
     val alertLayout: String = "detailed_card", // "compact_brief" | "detailed_card"
     val autoHideSeconds: Int = 5, // 2..10
     val showActionButtons: Boolean = true,
@@ -2410,7 +2410,7 @@ YWxzZX19
                 else -> "hybrid_alerts"
             })
             put("visualStyle", when (di.visualStyle) {
-                "oneui_frosted", "app_tinted" -> di.visualStyle
+                "oneui_frosted", "app_tinted", "m3_expressive" -> di.visualStyle
                 else -> "oled_seamless"
             })
             put("alertLayout", when (di.alertLayout) {
@@ -3326,6 +3326,7 @@ YWxzZX19
                     visualStyle = when (diObj?.optString("visualStyle", "oled_seamless")?.trim()?.lowercase()) {
                         "oneui_frosted" -> "oneui_frosted"
                         "app_tinted" -> "app_tinted"
+                        "m3_expressive" -> "m3_expressive"
                         else -> "oled_seamless"
                     },
                     alertLayout = when (diObj?.optString("alertLayout", "detailed_card")?.trim()?.lowercase()) {

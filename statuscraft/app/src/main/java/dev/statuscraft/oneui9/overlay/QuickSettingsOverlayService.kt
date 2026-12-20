@@ -24,6 +24,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -320,6 +321,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
     }
     private var mediaCardView: OneUiMediaCardView? = null
+    private var mediaCardDialog: FloatingGlassOverlayDialog? = null
     private var mediaCardParams: WindowManager.LayoutParams? = null
     private var mediaCardDismissing: Boolean = false
     private var mediaCardShowingDemo: Boolean = false
@@ -331,6 +333,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
     private var lastLiveCardOutsideDismissElapsedMs: Long = 0L
     private var pendingStackFlipSwitch: Boolean = false
     private var islandAlertView: DynamicIslandAlertView? = null
+    private var islandAlertDialog: FloatingGlassOverlayDialog? = null
     private var islandAlertParams: WindowManager.LayoutParams? = null
     private var islandAlertDismissing: Boolean = false
     private var islandAlertCurrent: IslandAlertEvent? = null
@@ -2828,44 +2831,71 @@ class QuickSettingsOverlayService : AccessibilityService() {
         )
         card.bindSnapshot(mediaSnap, mp)
 
-        val lp = WindowManager.LayoutParams(
-            cardW,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = topMargin
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        val shownViaBlurDialog = try {
+            val dialog = FloatingGlassOverlayDialog(
+                serviceContext = this,
+                cardView = card,
+                windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                cardWidthPx = cardW,
+                topMarginPx = topMargin,
+                onOutsideTouch = {
+                    lastMediaCardOutsideDismissElapsedMs = SystemClock.elapsedRealtime()
+                    dismissMediaCard(animated = true)
+                }
+            )
+            dialog.show()
+            mediaCardDialog = dialog
+            mediaCardView = card
+            mediaCardParams = dialog.window?.attributes
+            true
+        } catch (_: Throwable) {
+            mediaCardDialog = null
+            (card.parent as? ViewGroup)?.removeView(card)
+            card.resetBlurWindowHost()
+            false
+        }
+
+        if (!shownViaBlurDialog) {
+            val lp = WindowManager.LayoutParams(
+                cardW,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = topMargin
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = 0
+                }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = 0
+            try {
+                windowManager.addView(card, lp)
+                mediaCardView = card
+                mediaCardParams = lp
+            } catch (_: Throwable) {
+                mediaCardView = null
+                mediaCardParams = null
+                mediaCardShowingDemo = false
+                return
             }
         }
 
-        try {
-            windowManager.addView(card, lp)
-            mediaCardView = card
-            mediaCardParams = lp
-            if (fromStackFlip) {
-                card.playStackFlipEnterAnimation()
-            } else {
-                card.playEnterAnimation(
-                    fromDynamicIsland = OverlayRenderBus.snapshot.config.usesDynamicIslandLiveActivities()
-                )
-            }
-            syncMediaProgressTicker(mediaSnap, mp)
-            scheduleMediaAutoDismiss(mp)
-        } catch (_: Throwable) {
-            mediaCardView = null
-            mediaCardParams = null
-            mediaCardShowingDemo = false
+        if (fromStackFlip) {
+            card.playStackFlipEnterAnimation()
+        } else {
+            card.playEnterAnimation(
+                fromDynamicIsland = OverlayRenderBus.snapshot.config.usesDynamicIslandLiveActivities()
+            )
         }
+        syncMediaProgressTicker(mediaSnap, mp)
+        scheduleMediaAutoDismiss(mp)
     }
 
     private fun syncMediaProgressTicker(mediaSnap: ActiveMediaSnapshot?, mp: MediaPlayerConfig) {
@@ -2911,11 +2941,22 @@ class QuickSettingsOverlayService : AccessibilityService() {
         mainHandler.removeCallbacks(mediaAutoDismissRunnable)
         mediaCardDismissing = false
         mediaCardShowingDemo = false
-        mediaCardView?.let { v ->
+        val dialog = mediaCardDialog
+        mediaCardDialog = null
+        if (dialog != null) {
             try {
-                v.animate().cancel()
-                windowManager.removeView(v)
+                dialog.window?.decorView?.animate()?.cancel()
+                mediaCardView?.animate()?.cancel()
+                dialog.dismiss()
             } catch (_: Throwable) {
+            }
+        } else {
+            mediaCardView?.let { v ->
+                try {
+                    v.animate().cancel()
+                    windowManager.removeView(v)
+                } catch (_: Throwable) {
+                }
             }
         }
         mediaCardView = null
@@ -3276,42 +3317,88 @@ class QuickSettingsOverlayService : AccessibilityService() {
         view.bindAlert(alert, di, redactContent, resetExpansion = true)
         view.setQueuedCount(islandAlertQueue.size)
 
-        val lp = WindowManager.LayoutParams(
-            scaledW,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = topAnchorY
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        val shownViaBlurDialog = if (DynamicIslandAlertView.prefersBlurWindowHost(di)) {
+            try {
+                val dialog = FloatingGlassOverlayDialog(
+                    serviceContext = this,
+                    cardView = view,
+                    windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    cardWidthPx = scaledW,
+                    topMarginPx = topAnchorY,
+                    onOutsideTouch = {
+                        if (view.isReplyModeActive()) {
+                            view.releaseFocusIfNeeded()
+                        }
+                        if (!view.isIncomingCallActive()) {
+                            islandAlertQueue.clear()
+                            dismissDynamicIslandAlert(animated = true)
+                        }
+                    },
+                    allowNoLimits = true
+                )
+                dialog.show()
+                islandAlertDialog = dialog
+                islandAlertView = view
+                islandAlertParams = dialog.window?.attributes
+                true
+            } catch (_: Throwable) {
+                islandAlertDialog = null
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.resetBlurWindowHost()
+                false
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = 0
+        } else {
+            false
+        }
+
+        if (!shownViaBlurDialog) {
+            val lp = WindowManager.LayoutParams(
+                scaledW,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = topAnchorY
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = 0
+                }
+            }
+
+            try {
+                windowManager.addView(view, lp)
+                islandAlertView = view
+                islandAlertParams = lp
+            } catch (_: Throwable) {
+                islandAlertView = null
+                islandAlertParams = null
+                islandAlertCurrent = null
+                return
             }
         }
 
-        try {
-            windowManager.addView(view, lp)
-            islandAlertView = view
-            islandAlertParams = lp
-            view.playEnterAnimation()
-            scheduleDynamicIslandAutoHide(alert, di, extended = false)
-        } catch (_: Throwable) {
-            islandAlertView = null
-            islandAlertParams = null
-            islandAlertCurrent = null
-        }
+        view.playEnterAnimation()
+        scheduleDynamicIslandAutoHide(alert, di, extended = false)
     }
 
     private fun setIslandAlertFocusable(focusable: Boolean) {
+        val dialog = islandAlertDialog
+        if (dialog != null) {
+            try {
+                dialog.setFocusableForInput(focusable)
+            } catch (_: Throwable) {
+            }
+            return
+        }
         val view = islandAlertView ?: return
         val params = islandAlertParams ?: return
         val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -3374,12 +3461,24 @@ class QuickSettingsOverlayService : AccessibilityService() {
         mainHandler.removeCallbacks(islandAutoHideRunnable)
         islandAlertDismissing = false
         islandAlertCurrent = null
-        islandAlertView?.let { v ->
+        val dialog = islandAlertDialog
+        islandAlertDialog = null
+        if (dialog != null) {
             try {
-                v.releaseFocusIfNeeded()
-                v.animate().cancel()
-                windowManager.removeView(v)
+                islandAlertView?.releaseFocusIfNeeded()
+                dialog.window?.decorView?.animate()?.cancel()
+                islandAlertView?.animate()?.cancel()
+                dialog.dismiss()
             } catch (_: Throwable) {
+            }
+        } else {
+            islandAlertView?.let { v ->
+                try {
+                    v.releaseFocusIfNeeded()
+                    v.animate().cancel()
+                    windowManager.removeView(v)
+                } catch (_: Throwable) {
+                }
             }
         }
         islandAlertView = null
@@ -3748,6 +3847,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private var cornerRadiusPx: Float = 28f * resources.displayMetrics.density
         private var cardAlphaByte: Int = 245
         private var scrimStrength: Float = 0.54f
+        private var skipFillForLiveBlur: Boolean = false
 
         private val clipPath = Path()
         private val rectF = RectF()
@@ -3780,7 +3880,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
             borderColor: Int,
             cornerPx: Float,
             alphaByte: Int,
-            scrimPct: Int
+            scrimPct: Int,
+            skipFillForBlur: Boolean = false
         ) {
             artwork = if (art != null && !art.isRecycled) art else null
             useFullBleedArt = fullBleedArt
@@ -3788,8 +3889,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
             endColor = endBg
             strokeColor = borderColor
             cornerRadiusPx = cornerPx
-            cardAlphaByte = alphaByte.coerceIn(178, 255)
+            cardAlphaByte = alphaByte.coerceIn(96, 255)
             scrimStrength = (scrimPct.coerceIn(20, 85) / 100f)
+            skipFillForLiveBlur = skipFillForBlur
             invalidateOutline()
             invalidate()
         }
@@ -3832,7 +3934,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 )
                 canvas.drawRect(rectF, scrimPaint)
                 scrimPaint.shader = null
-            } else {
+            } else if (!skipFillForLiveBlur) {
                 fillPaint.shader = LinearGradient(
                     0f, 0f, w, h,
                     startColor,
@@ -3859,7 +3961,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private val onOpenAppRequested: () -> Unit,
         private val onCycleActivity: ((Boolean) -> Unit)? = null,
         private val onUserInteraction: () -> Unit
-    ) : FrameLayout(context) {
+    ) : FrameLayout(context), BlurHostableOverlayView {
         private val cardContainer: MediaCardContainerLayout
         private val headerRow: LinearLayout
         private val appIconView: RoundedBitmapView
@@ -3899,6 +4001,47 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private var currentMp: MediaPlayerConfig = MediaPlayerConfig()
         private var useSeek15Mode: Boolean = false
         private var demoSpeed: Float = 1f
+        private var hostedInBlurWindow: Boolean = false
+        private var liveHardwareBlurEnabled: Boolean = false
+        private var animationTargetView: View? = null
+        private var onGlassSurfaceChanged: ((Drawable, Int) -> Unit)? = null
+        private var lastSurfaceDrawable: Drawable? = null
+        private var lastSurfaceBlurRadiusPx: Int = 0
+
+        override fun configureBlurWindowHost(
+            liveBlurEnabled: Boolean,
+            animTarget: View?,
+            onSurfaceChanged: (Drawable, Int) -> Unit
+        ) {
+            hostedInBlurWindow = true
+            liveHardwareBlurEnabled = liveBlurEnabled
+            animationTargetView = animTarget
+            onGlassSurfaceChanged = onSurfaceChanged
+            setPadding(0, 0, 0, 0)
+            cardContainer.elevation = 0f
+            val snap = currentSnap
+            if (snap != null) {
+                bindSnapshot(snap, currentMp)
+            } else {
+                val cached = lastSurfaceDrawable
+                if (cached != null) {
+                    onSurfaceChanged(cached, lastSurfaceBlurRadiusPx)
+                }
+            }
+        }
+
+        override fun resetBlurWindowHost() {
+            hostedInBlurWindow = false
+            liveHardwareBlurEnabled = false
+            animationTargetView = null
+            onGlassSurfaceChanged = null
+            setPadding(dp(4), dp(2), dp(4), dp(10))
+            cardContainer.elevation = dp(16).toFloat()
+            val snap = currentSnap
+            if (snap != null) {
+                bindSnapshot(snap, currentMp)
+            }
+        }
 
         init {
             clipToPadding = false
@@ -4318,46 +4461,130 @@ class QuickSettingsOverlayService : AccessibilityService() {
             val isOneUi9Layout = mp.layout == "oneui9"
             val isCompact = mp.layout == "compact"
             val isFullBleedArt = mp.theme == "oneui9_artwork"
+            val hasFullBleedBitmap = isFullBleedArt && mp.showAlbumArt && snap.artwork != null && !snap.artwork.isRecycled
             val isLightTheme = mp.theme == "light_glass"
-            val alphaByte = (mp.opacity.coerceIn(70, 100) * 255 / 100).coerceIn(178, 255)
-            val cornerPx = dp(mp.cornerRadiusDp.coerceIn(12, 34)).toFloat()
-            val accent = if (mp.theme == "custom_tint") {
-                safeParseColor(mp.customAccentColor, snap.accentColor)
+            val isM3Expressive = mp.theme == "m3_expressive"
+            val m3Palette = if (isM3Expressive) MaterialExpressivePalette.resolve(context) else null
+            val useLiveGlassBlur = hostedInBlurWindow &&
+                liveHardwareBlurEnabled &&
+                mp.theme != "amoled_black" &&
+                !isM3Expressive &&
+                !hasFullBleedBitmap
+            val userOpacityFrac = ((mp.opacity.coerceIn(70, 100) - 70f) / 30f).coerceIn(0f, 1f)
+            val alphaByte = if (useLiveGlassBlur) {
+                // Consistent One UI translucent frosted glass curve matching FloatingLivePillCardView
+                val minA = if (isLightTheme) 130 else 108
+                val maxA = if (isLightTheme) 172 else 148
+                (minA + (maxA - minA) * userOpacityFrac).toInt().coerceIn(96, 185)
             } else {
-                snap.accentColor
+                (mp.opacity.coerceIn(70, 100) * 255 / 100).coerceIn(178, 255)
+            }
+            val cornerDp = if (isM3Expressive) mp.cornerRadiusDp.coerceIn(22, 34) else mp.cornerRadiusDp.coerceIn(12, 34)
+            val cornerPx = dp(cornerDp).toFloat()
+            val accent = when {
+                isM3Expressive && m3Palette != null -> m3Palette.primaryContainer
+                mp.theme == "custom_tint" -> safeParseColor(mp.customAccentColor, snap.accentColor)
+                else -> snap.accentColor
             }
 
-            val (startBg, endBg, strokeColor) = when (mp.theme) {
-                "oneui9_artwork" -> Triple(
-                    blendColors(Color.parseColor("#141923"), accent, 0.34f, alphaByte),
-                    blendColors(Color.parseColor("#0A0D13"), accent, 0.14f, alphaByte),
-                    Color.argb(40, 255, 255, 255)
+            val glassTopAlpha = (alphaByte - 12).coerceIn(88, 255)
+            val glassMidAlpha = alphaByte.coerceIn(96, 255)
+            val glassBotAlpha = (alphaByte + 18).coerceIn(108, 255)
+
+            val (glassColors, strokeColor) = when {
+                isM3Expressive && m3Palette != null -> Pair(
+                    intArrayOf(
+                        withAlpha(m3Palette.surfaceContainerHighest, alphaByte),
+                        withAlpha(m3Palette.surfaceContainerHigh, alphaByte)
+                    ),
+                    m3Palette.outlineVariant
                 )
-                "light_glass" -> Triple(
-                    withAlpha(Color.parseColor("#F5F8FC"), alphaByte),
-                    withAlpha(Color.parseColor("#E6ECF5"), alphaByte),
-                    Color.argb(34, 15, 23, 42)
-                )
-                "amoled_black" -> Triple(
-                    withAlpha(Color.BLACK, alphaByte),
-                    withAlpha(Color.parseColor("#06070A"), alphaByte),
+                mp.theme == "oneui9_artwork" && useLiveGlassBlur -> Pair(
+                    intArrayOf(
+                        blendColors(Color.parseColor("#202632"), accent, 0.22f, glassTopAlpha),
+                        blendColors(Color.parseColor("#131720"), accent, 0.12f, glassMidAlpha),
+                        blendColors(Color.parseColor("#0B0E15"), accent, 0.06f, glassBotAlpha)
+                    ),
                     Color.argb(46, 255, 255, 255)
                 )
-                "dark_glass" -> Triple(
-                    withAlpha(Color.parseColor("#181D26"), alphaByte),
-                    withAlpha(Color.parseColor("#10131A"), alphaByte),
-                    Color.argb(40, 255, 255, 255)
+                mp.theme == "oneui9_artwork" -> Pair(
+                    intArrayOf(
+                        blendColors(Color.parseColor("#141923"), accent, 0.34f, alphaByte),
+                        blendColors(Color.parseColor("#0A0D13"), accent, 0.14f, alphaByte)
+                    ),
+                    Color.argb(44, 255, 255, 255)
                 )
-                "custom_tint" -> Triple(
-                    blendColors(Color.parseColor("#141923"), accent, 0.34f, alphaByte),
-                    blendColors(Color.parseColor("#0F1219"), accent, 0.16f, alphaByte),
-                    Color.argb(48, 255, 255, 255)
+                mp.theme == "light_glass" -> Pair(
+                    intArrayOf(
+                        withAlpha(Color.parseColor("#FAFDFE"), glassTopAlpha),
+                        withAlpha(Color.parseColor("#EEF4FB"), glassMidAlpha),
+                        withAlpha(Color.parseColor("#E2ECF8"), glassBotAlpha)
+                    ),
+                    if (useLiveGlassBlur) Color.argb(72, 255, 255, 255) else Color.argb(34, 15, 23, 42)
                 )
-                else -> Triple(
-                    blendColors(Color.parseColor("#141923"), snap.accentColor, 0.30f, alphaByte),
-                    blendColors(Color.parseColor("#0F1219"), snap.accentColor, 0.13f, alphaByte),
-                    Color.argb(42, 255, 255, 255)
+                mp.theme == "amoled_black" -> Pair(
+                    intArrayOf(
+                        withAlpha(Color.BLACK, alphaByte),
+                        withAlpha(Color.parseColor("#06070A"), alphaByte)
+                    ),
+                    Color.argb(46, 255, 255, 255)
                 )
+                mp.theme == "dark_glass" && useLiveGlassBlur -> Pair(
+                    // Matches native One UI frosted glass Live Sports card
+                    intArrayOf(
+                        withAlpha(Color.parseColor("#202632"), glassTopAlpha),
+                        withAlpha(Color.parseColor("#131720"), glassMidAlpha),
+                        withAlpha(Color.parseColor("#0B0E15"), glassBotAlpha)
+                    ),
+                    Color.argb(46, 255, 255, 255)
+                )
+                mp.theme == "dark_glass" -> Pair(
+                    intArrayOf(
+                        withAlpha(Color.parseColor("#181D26"), alphaByte),
+                        withAlpha(Color.parseColor("#10131A"), alphaByte)
+                    ),
+                    Color.argb(44, 255, 255, 255)
+                )
+                mp.theme == "custom_tint" -> Pair(
+                    intArrayOf(
+                        blendColors(Color.parseColor("#181E2B"), accent, if (useLiveGlassBlur) 0.24f else 0.34f, glassTopAlpha),
+                        blendColors(Color.parseColor("#11151F"), accent, if (useLiveGlassBlur) 0.14f else 0.22f, glassMidAlpha),
+                        blendColors(Color.parseColor("#0C0F16"), accent, if (useLiveGlassBlur) 0.08f else 0.14f, glassBotAlpha)
+                    ),
+                    Color.argb(52, 255, 255, 255)
+                )
+                useLiveGlassBlur -> Pair(
+                    // Album Tint over real One UI frosted glass blur
+                    intArrayOf(
+                        blendColors(Color.parseColor("#1E2432"), snap.accentColor, 0.22f, glassTopAlpha),
+                        blendColors(Color.parseColor("#131720"), snap.accentColor, 0.12f, glassMidAlpha),
+                        blendColors(Color.parseColor("#0B0E15"), snap.accentColor, 0.06f, glassBotAlpha)
+                    ),
+                    Color.argb(46, 255, 255, 255)
+                )
+                else -> Pair(
+                    intArrayOf(
+                        blendColors(Color.parseColor("#141923"), snap.accentColor, 0.30f, alphaByte),
+                        blendColors(Color.parseColor("#0F1219"), snap.accentColor, 0.13f, alphaByte)
+                    ),
+                    Color.argb(44, 255, 255, 255)
+                )
+            }
+            val startBg = glassColors.first()
+            val endBg = glassColors.last()
+
+            if (hostedInBlurWindow) {
+                val desiredBlurPx = if (useLiveGlassBlur) dp(40).coerceIn(48, 150) else 0
+                val hostDrawable = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    if (hasFullBleedBitmap) intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT) else glassColors
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = cornerPx
+                }
+                lastSurfaceDrawable = hostDrawable
+                lastSurfaceBlurRadiusPx = desiredBlurPx
+                onGlassSurfaceChanged?.invoke(hostDrawable, desiredBlurPx)
             }
 
             val padV = when {
@@ -4380,14 +4607,35 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 borderColor = strokeColor,
                 cornerPx = cornerPx,
                 alphaByte = alphaByte,
-                scrimPct = mp.artworkScrimOpacity
+                scrimPct = mp.artworkScrimOpacity,
+                skipFillForBlur = hostedInBlurWindow && !hasFullBleedBitmap
             )
 
-            val primaryFg = if (isLightTheme) Color.parseColor("#0F172A") else Color.WHITE
-            val secondaryFg = if (isLightTheme) Color.argb(180, 15, 23, 42) else Color.argb(200, 255, 255, 255)
-            val hintFg = if (isLightTheme) Color.argb(120, 15, 23, 42) else Color.argb(125, 255, 255, 255)
-            val subtleBtnBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(34, 255, 255, 255)
-            val chipBg = if (isLightTheme) Color.argb(26, 15, 23, 42) else Color.argb(46, 255, 255, 255)
+            val primaryFg = when {
+                isM3Expressive && m3Palette != null -> m3Palette.onSurface
+                isLightTheme -> Color.parseColor("#0F172A")
+                else -> Color.WHITE
+            }
+            val secondaryFg = when {
+                isM3Expressive && m3Palette != null -> m3Palette.onSurfaceVariant
+                isLightTheme -> Color.argb(180, 15, 23, 42)
+                else -> Color.argb(200, 255, 255, 255)
+            }
+            val hintFg = when {
+                isM3Expressive && m3Palette != null -> withAlpha(m3Palette.onSurfaceVariant, 175)
+                isLightTheme -> Color.argb(120, 15, 23, 42)
+                else -> Color.argb(125, 255, 255, 255)
+            }
+            val subtleBtnBg = when {
+                isM3Expressive && m3Palette != null -> m3Palette.secondaryContainer
+                isLightTheme -> Color.argb(24, 15, 23, 42)
+                else -> Color.argb(34, 255, 255, 255)
+            }
+            val chipBg = when {
+                isM3Expressive && m3Palette != null -> m3Palette.secondaryContainer
+                isLightTheme -> Color.argb(26, 15, 23, 42)
+                else -> Color.argb(46, 255, 255, 255)
+            }
 
             // Decide Skip vs Rewind/Forward 15s mode
             useSeek15Mode = when (mp.transportMode) {
@@ -4536,7 +4784,13 @@ class QuickSettingsOverlayService : AccessibilityService() {
             val glassDiscBg = if (isLightTheme) Color.argb(30, 15, 23, 42) else Color.argb(44, 255, 255, 255)
             val glassCenterBg = if (isLightTheme) Color.argb(44, 15, 23, 42) else Color.argb(54, 255, 255, 255)
             val glassRim = if (isLightTheme) Color.argb(20, 15, 23, 42) else Color.argb(24, 255, 255, 255)
-            val accentBtnFg = if (isLightColor(accent)) Color.parseColor("#0F172A") else Color.WHITE
+            val accentBtnFg = if (isM3Expressive && m3Palette != null) {
+                m3Palette.onPrimaryContainer
+            } else if (isLightColor(accent)) {
+                Color.parseColor("#0F172A")
+            } else {
+                Color.WHITE
+            }
             val solidBg = if (isLightTheme) Color.parseColor("#0F172A") else Color.WHITE
             val solidFg = if (isLightTheme) Color.WHITE else Color.parseColor("#0F172A")
 
@@ -4544,7 +4798,17 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 "accent_pill" -> Tuple5(subtleBtnBg, primaryFg, accent, accentBtnFg, false)
                 "solid_contrast" -> Tuple5(subtleBtnBg, primaryFg, solidBg, solidFg, false)
                 "minimal_bare" -> Tuple5(Color.TRANSPARENT, primaryFg, Color.TRANSPARENT, primaryFg, false)
-                else -> Tuple5(glassDiscBg, primaryFg, glassCenterBg, primaryFg, true) // oneui9_glass
+                else -> if (isM3Expressive && m3Palette != null) {
+                    Tuple5(
+                        m3Palette.secondaryContainer,
+                        m3Palette.onSecondaryContainer,
+                        m3Palette.primaryContainer,
+                        m3Palette.onPrimaryContainer,
+                        false
+                    )
+                } else {
+                    Tuple5(glassDiscBg, primaryFg, glassCenterBg, primaryFg, true) // oneui9_glass
+                }
             }
 
             val leftEnabled = useSeek15Mode || snap.canSkipPrev
@@ -4561,6 +4825,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             prevBtn.setGlassRim(useGlassRim, glassRim)
             nextBtn.setGlassRim(useGlassRim, glassRim)
             playPauseBtn.setGlassRim(useGlassRim, glassRim)
+            playPauseBtn.setSquircle(isM3Expressive && snap.isPlaying)
 
             inlinePrevBtn.setKind(leftKind)
             inlineNextBtn.setKind(rightKind)
@@ -4573,6 +4838,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             inlinePrevBtn.setGlassRim(useGlassRim, glassRim)
             inlineNextBtn.setGlassRim(useGlassRim, glassRim)
             inlinePlayPauseBtn.setGlassRim(useGlassRim, glassRim)
+            inlinePlayPauseBtn.setSquircle(isM3Expressive && snap.isPlaying)
 
             elapsedView.setTextColor(secondaryFg)
             durationView.setTextColor(secondaryFg)
@@ -4586,10 +4852,10 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 timesRow.visibility = if (mp.showProgressTimestamps) View.VISIBLE else View.GONE
                 val pos = snap.currentPositionMs()
                 val isLightTheme = mp.theme == "light_glass"
-                val accent = if (mp.theme == "custom_tint") {
-                    safeParseColor(mp.customAccentColor, snap.accentColor)
-                } else {
-                    snap.accentColor
+                val accent = when (mp.theme) {
+                    "m3_expressive" -> MaterialExpressivePalette.resolve(context).primaryContainer
+                    "custom_tint" -> safeParseColor(mp.customAccentColor, snap.accentColor)
+                    else -> snap.accentColor
                 }
                 seekBar.updateProgress(
                     posMs = pos,
@@ -4610,16 +4876,17 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
 
         fun playEnterAnimation(fromDynamicIsland: Boolean = false) {
-            cardContainer.animate().cancel()
+            val target = animationTargetView ?: cardContainer
+            target.animate().cancel()
             if (fromDynamicIsland) {
-                cardContainer.alpha = 0f
-                cardContainer.translationY = -dp(10).toFloat()
-                cardContainer.scaleX = 0.28f
-                cardContainer.scaleY = 0.20f
+                target.alpha = 0f
+                target.translationY = -dp(10).toFloat()
+                target.scaleX = 0.28f
+                target.scaleY = 0.20f
                 post {
-                    cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-                    cardContainer.pivotY = 0f
-                    cardContainer.animate()
+                    target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+                    target.pivotY = 0f
+                    target.animate()
                         .alpha(1f)
                         .translationY(0f)
                         .scaleX(1f)
@@ -4630,11 +4897,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 }
                 return
             }
-            cardContainer.alpha = 0f
-            cardContainer.translationY = -dp(18).toFloat()
-            cardContainer.scaleX = 0.96f
-            cardContainer.scaleY = 0.96f
-            cardContainer.animate()
+            target.alpha = 0f
+            target.translationY = -dp(18).toFloat()
+            target.scaleX = 0.96f
+            target.scaleY = 0.96f
+            target.animate()
                 .alpha(1f)
                 .translationY(0f)
                 .scaleX(1f)
@@ -4645,11 +4912,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
 
         fun playExitAnimation(fromDynamicIsland: Boolean = false, onDone: () -> Unit) {
-            cardContainer.animate().cancel()
+            val target = animationTargetView ?: cardContainer
+            target.animate().cancel()
             if (fromDynamicIsland) {
-                cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-                cardContainer.pivotY = 0f
-                cardContainer.animate()
+                target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+                target.pivotY = 0f
+                target.animate()
                     .alpha(0f)
                     .translationY(-dp(12).toFloat())
                     .scaleX(0.26f)
@@ -4660,7 +4928,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     .start()
                 return
             }
-            cardContainer.animate()
+            target.animate()
                 .alpha(0f)
                 .translationY(-dp(14).toFloat())
                 .scaleX(0.97f)
@@ -4672,15 +4940,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
 
         fun playStackFlipEnterAnimation() {
-            cardContainer.animate().cancel()
-            cardContainer.alpha = 0f
-            cardContainer.translationY = dp(28).toFloat()
-            cardContainer.scaleX = 0.92f
-            cardContainer.scaleY = 0.92f
+            val target = animationTargetView ?: cardContainer
+            target.animate().cancel()
+            target.alpha = 0f
+            target.translationY = dp(28).toFloat()
+            target.scaleX = 0.92f
+            target.scaleY = 0.92f
             post {
-                cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-                cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
-                cardContainer.animate()
+                target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+                target.pivotY = (target.height / 2f).coerceAtLeast(1f)
+                target.animate()
                     .alpha(1f)
                     .translationY(0f)
                     .scaleX(1f)
@@ -4692,10 +4961,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
 
         fun playStackFlipExitAnimation(onDone: () -> Unit) {
-            cardContainer.animate().cancel()
-            cardContainer.pivotX = (cardContainer.width / 2f).coerceAtLeast(1f)
-            cardContainer.pivotY = (cardContainer.height / 2f).coerceAtLeast(1f)
-            cardContainer.animate()
+            val target = animationTargetView ?: cardContainer
+            target.animate().cancel()
+            target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+            target.pivotY = (target.height / 2f).coerceAtLeast(1f)
+            target.animate()
                 .alpha(0f)
                 .translationY(dp(24).toFloat())
                 .scaleX(0.93f)
@@ -4969,6 +5239,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 else -> {
                     if (lightSurface) {
                         if (isLightColor(accentColor)) Color.parseColor("#0F172A") else accentColor
+                    } else if (cardTheme == "m3_expressive") {
+                        accentColor
                     } else if (cardTheme == "oneui9_artwork") {
                         if (Color.red(accentColor) + Color.green(accentColor) + Color.blue(accentColor) < 115) {
                             Color.parseColor("#EF4444")
@@ -5268,6 +5540,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private val path = Path()
         private val arcRect = RectF()
         private var drawGlassRim = false
+        private var useSquircleShape = false
 
         init {
             isClickable = true
@@ -5293,6 +5566,13 @@ class QuickSettingsOverlayService : AccessibilityService() {
             invalidate()
         }
 
+        fun setSquircle(enabled: Boolean) {
+            if (useSquircleShape != enabled) {
+                useSquircleShape = enabled
+                invalidate()
+            }
+        }
+
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -5314,10 +5594,23 @@ class QuickSettingsOverlayService : AccessibilityService() {
             val cy = h / 2f
             val r = minOf(w, h) / 2f
             if (Color.alpha(bgPaint.color) > 0) {
-                canvas.drawCircle(cx, cy, r, bgPaint)
+                if (useSquircleShape) {
+                    arcRect.set(cx - r, cy - r, cx + r, cy + r)
+                    val corner = r * 0.62f
+                    canvas.drawRoundRect(arcRect, corner, corner, bgPaint)
+                } else {
+                    canvas.drawCircle(cx, cy, r, bgPaint)
+                }
             }
             if (drawGlassRim && Color.alpha(rimPaint.color) > 0) {
-                canvas.drawCircle(cx, cy, r - rimPaint.strokeWidth * 0.6f, rimPaint)
+                val inset = rimPaint.strokeWidth * 0.6f
+                if (useSquircleShape) {
+                    arcRect.set(cx - r + inset, cy - r + inset, cx + r - inset, cy + r - inset)
+                    val corner = (r - inset) * 0.62f
+                    canvas.drawRoundRect(arcRect, corner, corner, rimPaint)
+                } else {
+                    canvas.drawCircle(cx, cy, r - inset, rimPaint)
+                }
             }
 
             val s = r * 0.48f

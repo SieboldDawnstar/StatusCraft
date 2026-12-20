@@ -1344,19 +1344,24 @@ internal class DynamicIslandLiveView(
     private fun applyCapsuleSurface(target: View, accent: Int, cfg: DynamicIslandConfig, isOval: Boolean) {
         val isOneUi95 = cfg.compactLiveStyle == "oneui95_now_island"
         val isOledWrap = isOneUi95 || cfg.compactLiveStyle == "oled_dot_wrap" || cfg.visualStyle == "oled_seamless"
+        val isM3Expressive = cfg.visualStyle == "m3_expressive"
+        val m3Palette = if (isM3Expressive) MaterialExpressivePalette.resolve(context) else null
         val bgColor = when {
             isOneUi95 -> Color.BLACK
+            isM3Expressive && m3Palette != null && cfg.compactLiveStyle != "oled_dot_wrap" ->
+                m3Palette.surfaceContainerHigh
             cfg.visualStyle == "oneui_frosted" && cfg.compactLiveStyle != "oled_dot_wrap" ->
-                Color.argb(242, 20, 24, 34)
+                Color.argb(226, 20, 25, 36)
             else -> Color.BLACK
         }
         val defaultStrokeColor = when {
             isOval -> Color.argb(95, Color.red(accent), Color.green(accent), Color.blue(accent))
+            isM3Expressive && m3Palette != null -> m3Palette.outlineVariant
             isOneUi95 -> Color.argb(56, 255, 255, 255)
             cfg.visualStyle == "app_tinted" ->
                 Color.argb(92, Color.red(accent), Color.green(accent), Color.blue(accent))
             isOledWrap -> Color.argb(46, 255, 255, 255)
-            else -> Color.argb(62, 255, 255, 255)
+            else -> Color.argb(58, 255, 255, 255)
         }
         val strokePx = if (isOneUi95) dpF(0.85f).coerceAtLeast(1f) else dpF(1f)
         target.background = IslandRimDrawable(

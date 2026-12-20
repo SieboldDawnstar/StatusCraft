@@ -755,6 +755,7 @@ class StatusBarOverlayService : Service() {
     private var fallbackLiveCardDismissing: Boolean = false
     private var lastFallbackLiveCardOutsideDismissElapsedMs: Long = 0L
     private var fallbackIslandView: DynamicIslandAlertView? = null
+    private var fallbackIslandDialog: FloatingGlassOverlayDialog? = null
     private var fallbackIslandParams: WindowManager.LayoutParams? = null
     private var fallbackIslandDismissing: Boolean = false
     private var fallbackIslandCurrent: IslandAlertEvent? = null
@@ -4473,42 +4474,88 @@ class StatusBarOverlayService : Service() {
         view.bindAlert(alert, di, redactContent, resetExpansion = true)
         view.setQueuedCount(fallbackIslandAlertQueue.size)
 
-        val lp = WindowManager.LayoutParams(
-            scaledW,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = topAnchorY
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        val shownViaBlurDialog = if (DynamicIslandAlertView.prefersBlurWindowHost(di)) {
+            try {
+                val dialog = FloatingGlassOverlayDialog(
+                    serviceContext = this,
+                    cardView = view,
+                    windowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    cardWidthPx = scaledW,
+                    topMarginPx = topAnchorY,
+                    onOutsideTouch = {
+                        if (view.isReplyModeActive()) {
+                            view.releaseFocusIfNeeded()
+                        }
+                        if (!view.isIncomingCallActive()) {
+                            fallbackIslandAlertQueue.clear()
+                            dismissFallbackDynamicIslandAlert(animated = true)
+                        }
+                    },
+                    allowNoLimits = true
+                )
+                dialog.show()
+                fallbackIslandDialog = dialog
+                fallbackIslandView = view
+                fallbackIslandParams = dialog.window?.attributes
+                true
+            } catch (_: Throwable) {
+                fallbackIslandDialog = null
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.resetBlurWindowHost()
+                false
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = 0
+        } else {
+            false
+        }
+
+        if (!shownViaBlurDialog) {
+            val lp = WindowManager.LayoutParams(
+                scaledW,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = topAnchorY
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = 0
+                }
+            }
+
+            try {
+                windowManager.addView(view, lp)
+                fallbackIslandView = view
+                fallbackIslandParams = lp
+            } catch (_: Throwable) {
+                fallbackIslandView = null
+                fallbackIslandParams = null
+                fallbackIslandCurrent = null
+                return
             }
         }
 
-        try {
-            windowManager.addView(view, lp)
-            fallbackIslandView = view
-            fallbackIslandParams = lp
-            view.playEnterAnimation()
-            scheduleFallbackDynamicIslandAutoHide(alert, di, extended = false)
-        } catch (_: Throwable) {
-            fallbackIslandView = null
-            fallbackIslandParams = null
-            fallbackIslandCurrent = null
-        }
+        view.playEnterAnimation()
+        scheduleFallbackDynamicIslandAutoHide(alert, di, extended = false)
     }
 
     private fun setFallbackIslandAlertFocusable(focusable: Boolean) {
+        val dialog = fallbackIslandDialog
+        if (dialog != null) {
+            try {
+                dialog.setFocusableForInput(focusable)
+            } catch (_: Throwable) {
+            }
+            return
+        }
         val view = fallbackIslandView ?: return
         val params = fallbackIslandParams ?: return
         val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -4571,12 +4618,24 @@ class StatusBarOverlayService : Service() {
         mainHandler.removeCallbacks(fallbackIslandAutoHideRunnable)
         fallbackIslandDismissing = false
         fallbackIslandCurrent = null
-        fallbackIslandView?.let { v ->
+        val dialog = fallbackIslandDialog
+        fallbackIslandDialog = null
+        if (dialog != null) {
             try {
-                v.releaseFocusIfNeeded()
-                v.animate().cancel()
-                windowManager.removeView(v)
+                fallbackIslandView?.releaseFocusIfNeeded()
+                dialog.window?.decorView?.animate()?.cancel()
+                fallbackIslandView?.animate()?.cancel()
+                dialog.dismiss()
             } catch (_: Throwable) {
+            }
+        } else {
+            fallbackIslandView?.let { v ->
+                try {
+                    v.releaseFocusIfNeeded()
+                    v.animate().cancel()
+                    windowManager.removeView(v)
+                } catch (_: Throwable) {
+                }
             }
         }
         fallbackIslandView = null

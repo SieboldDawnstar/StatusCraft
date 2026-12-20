@@ -1429,6 +1429,7 @@ private fun OneUiSettingsHome(
                         "dark_glass" -> "Dark Glass"
                         "light_glass" -> "Light Glass"
                         "amoled_black" -> "AMOLED Black"
+                        "m3_expressive" -> "M3 Expressive"
                         else -> "Custom Tint"
                     }
                     val layoutLabel = when (mp.layout) {
@@ -10564,10 +10565,11 @@ private fun CustomizerTab(
             VisualPreviewGrid(
                 items = listOf(
                     "oled_seamless" to "OLED Seamless",
-                    "oneui_frosted" to "One UI Dark",
-                    "app_tinted" to "App Tinted"
+                    "oneui_frosted" to "One UI Glass",
+                    "app_tinted" to "App Tinted",
+                    "m3_expressive" to "M3 Expressive"
                 ),
-                columns = 3
+                columns = 2
             ) { (styleId, styleLabel), itemModifier ->
                 VisualStylePreviewCard(
                     label = styleLabel,
@@ -10578,22 +10580,31 @@ private fun CustomizerTab(
                     modifier = itemModifier,
                     previewHeightDp = 34
                 ) {
-                    val capsuleBg = when (styleId) {
-                        "oneui_frosted" -> Color(0xFF1A202E)
-                        "app_tinted" -> Color(0xFF0E1B2B)
-                        else -> Color(0xFF000000)
+                    val capsuleBrush = when (styleId) {
+                        "oneui_frosted" -> Brush.verticalGradient(
+                            listOf(Color(0xCC242B3A), Color(0xD8151A25), Color(0xE60D1119))
+                        )
+                        "app_tinted" -> Brush.verticalGradient(
+                            listOf(Color(0xD813263B), Color(0xEA0A1320))
+                        )
+                        "m3_expressive" -> Brush.verticalGradient(
+                            listOf(Color(0xFF2C2A3E), Color(0xFF1F1E2E))
+                        )
+                        else -> Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF000000)))
                     }
                     val capsuleBorder = when (styleId) {
-                        "oneui_frosted" -> Color.White.copy(alpha = 0.24f)
+                        "oneui_frosted" -> Color.White.copy(alpha = 0.28f)
                         "app_tinted" -> Color(0xFF38BDF8).copy(alpha = 0.50f)
+                        "m3_expressive" -> Color(0xFFD0BCFF).copy(alpha = 0.42f)
                         else -> Color.White.copy(alpha = 0.18f)
                     }
+                    val dotTint = if (styleId == "m3_expressive") Color(0xFFD0BCFF) else Color(0xFF38BDF8)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth(0.92f)
                             .height(22.dp)
                             .clip(RoundedCornerShape(99.dp))
-                            .background(capsuleBg)
+                            .background(capsuleBrush)
                             .border(1.dp, capsuleBorder, RoundedCornerShape(99.dp))
                             .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -10603,7 +10614,7 @@ private fun CustomizerTab(
                             modifier = Modifier
                                 .size(11.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF38BDF8))
+                                .background(dotTint)
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -10621,7 +10632,9 @@ private fun CustomizerTab(
                                     .fillMaxWidth(0.55f)
                                     .height(2.5.dp)
                                     .clip(RoundedCornerShape(99.dp))
-                                    .background(Color.White.copy(alpha = 0.45f))
+                                    .background(
+                                        if (styleId == "m3_expressive") Color(0xFFCAC4D8) else Color.White.copy(alpha = 0.45f)
+                                    )
                             )
                         }
                     }
@@ -11237,11 +11250,33 @@ private fun CustomizerTab(
                         progressThumbStyle = "oneui9_ring",
                         progressBarHeightDp = 4
                     )
+                ),
+                Triple(
+                    "pixel_m3e",
+                    "Pixel M3E",
+                    mp.copy(
+                        theme = "m3_expressive",
+                        layout = "expanded",
+                        cornerRadiusDp = 28,
+                        opacity = 98,
+                        showAlbumArt = true,
+                        showArtistSubtitle = true,
+                        showOutputHeader = true,
+                        showExtraControls = false,
+                        controlButtonStyle = "accent_pill",
+                        transportMode = "skip",
+                        showProgressBar = true,
+                        progressBarStyle = "oneui_wave",
+                        progressThumbStyle = "pill",
+                        progressColorMode = "auto",
+                        progressBarHeightDp = 5,
+                        showProgressTimestamps = true
+                    )
                 )
             )
             VisualPreviewGrid(
                 items = mpQuickPresets,
-                columns = 3
+                columns = 2
             ) { (presetKey, presetLabel, targetMp), itemModifier ->
                 val isMpSel = mp.theme == targetMp.theme && mp.layout == targetMp.layout && mp.progressBarStyle == targetMp.progressBarStyle
                 VisualStylePreviewCard(
@@ -11254,7 +11289,13 @@ private fun CustomizerTab(
                     val cardBrush = when (presetKey) {
                         "oneui9_official" -> Brush.linearGradient(listOf(Color(0xFF312E81), Color(0xFF9D174D)))
                         "classic_wave" -> Brush.linearGradient(listOf(Color(0xFF4C1D95), Color(0xFF2563EB)))
+                        "pixel_m3e" -> Brush.linearGradient(listOf(Color(0xFF2E2A42), Color(0xFF1F1D2E)))
                         else -> Brush.linearGradient(listOf(Color(0xFF1E293B), Color(0xFF0F172A)))
+                    }
+                    val presetBorder = if (presetKey == "pixel_m3e") {
+                        Color(0xFFD0BCFF).copy(alpha = 0.38f)
+                    } else {
+                        Color.White.copy(alpha = 0.18f)
                     }
                     Box(
                         modifier = Modifier
@@ -11262,7 +11303,7 @@ private fun CustomizerTab(
                             .height(if (presetKey == "compact_mini") 22.dp else 30.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(cardBrush)
-                            .border(0.75.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                            .border(0.75.dp, presetBorder, RoundedCornerShape(8.dp))
                             .padding(horizontal = 5.dp, vertical = 4.dp)
                     ) {
                         Column(
@@ -11284,9 +11325,13 @@ private fun CustomizerTab(
                                 Box(
                                     modifier = Modifier
                                         .size(8.dp)
-                                        .clip(CircleShape)
+                                        .clip(if (presetKey == "pixel_m3e") RoundedCornerShape(3.dp) else CircleShape)
                                         .background(
-                                            if (presetKey == "classic_wave") Color(0xFF38BDF8) else Color.White.copy(alpha = 0.28f)
+                                            when (presetKey) {
+                                                "classic_wave" -> Color(0xFF38BDF8)
+                                                "pixel_m3e" -> Color(0xFFD0BCFF)
+                                                else -> Color.White.copy(alpha = 0.28f)
+                                            }
                                         )
                                 )
                             }
@@ -11303,7 +11348,9 @@ private fun CustomizerTab(
                                             .fillMaxWidth(0.62f)
                                             .fillMaxHeight()
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.90f))
+                                            .background(
+                                                if (presetKey == "pixel_m3e") Color(0xFFD0BCFF) else Color.White.copy(alpha = 0.90f)
+                                            )
                                     )
                                 }
                             }
@@ -11327,7 +11374,8 @@ private fun CustomizerTab(
                     "dark_glass" to "Dark Glass",
                     "light_glass" to "Light Glass",
                     "amoled_black" to "AMOLED",
-                    "custom_tint" to "Custom Tint"
+                    "custom_tint" to "Custom Tint",
+                    "m3_expressive" to "M3 Expressive"
                 ),
                 columns = 3
             ) { (themeId, themeLabel), itemModifier ->
@@ -11343,23 +11391,29 @@ private fun CustomizerTab(
                     val swatchBrush = when (themeId) {
                         "oneui9_artwork" -> Brush.linearGradient(listOf(Color(0xFF312E81), Color(0xFF9D174D), Color(0xFF1E1B4B)))
                         "album_art" -> Brush.linearGradient(listOf(Color(0xFF4C1D95), Color(0xFF2563EB)))
-                        "dark_glass" -> Brush.linearGradient(listOf(Color(0xFF1E293B), Color(0xFF0F172A)))
-                        "light_glass" -> Brush.linearGradient(listOf(Color(0xFFF8FAFC), Color(0xFFCBD5E1)))
+                        "dark_glass" -> Brush.verticalGradient(listOf(Color(0xFF252D3D), Color(0xFF131822)))
+                        "light_glass" -> Brush.verticalGradient(listOf(Color(0xFFF8FAFC), Color(0xFFCBD5E1)))
                         "amoled_black" -> Brush.linearGradient(listOf(Color(0xFF000000), Color(0xFF09090B)))
+                        "m3_expressive" -> Brush.verticalGradient(listOf(Color(0xFF2E2A42), Color(0xFF1E1D2D)))
                         else -> Brush.linearGradient(listOf(customTintParsed, customTintParsed.copy(alpha = 0.55f)))
                     }
-                    val dotColor = if (themeId == "light_glass") Color(0xFF0F172A) else Color.White
+                    val swatchBorder = when (themeId) {
+                        "light_glass" -> Color.White.copy(alpha = 0.45f)
+                        "m3_expressive" -> Color(0xFFD0BCFF).copy(alpha = 0.40f)
+                        else -> Color.White.copy(alpha = 0.22f)
+                    }
+                    val dotColor = when (themeId) {
+                        "light_glass" -> Color(0xFF0F172A)
+                        "m3_expressive" -> Color(0xFFD0BCFF)
+                        else -> Color.White
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.86f)
                             .height(26.dp)
                             .clip(RoundedCornerShape(9.dp))
                             .background(swatchBrush)
-                            .border(
-                                0.75.dp,
-                                Color.White.copy(alpha = if (themeId == "light_glass") 0.35f else 0.18f),
-                                RoundedCornerShape(9.dp)
-                            )
+                            .border(0.75.dp, swatchBorder, RoundedCornerShape(9.dp))
                             .padding(horizontal = 6.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -11371,7 +11425,7 @@ private fun CustomizerTab(
                                 modifier = Modifier
                                     .size(12.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(dotColor.copy(alpha = 0.28f))
+                                    .background(dotColor.copy(alpha = if (themeId == "m3_expressive") 0.85f else 0.28f))
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Box(
@@ -11379,14 +11433,18 @@ private fun CustomizerTab(
                                         .width(24.dp)
                                         .height(3.dp)
                                         .clip(CircleShape)
-                                        .background(dotColor.copy(alpha = 0.85f))
+                                        .background(
+                                            if (themeId == "m3_expressive") Color(0xFFF4F5FA) else dotColor.copy(alpha = 0.85f)
+                                        )
                                 )
                                 Box(
                                     modifier = Modifier
                                         .width(15.dp)
                                         .height(2.5.dp)
                                         .clip(CircleShape)
-                                        .background(dotColor.copy(alpha = 0.45f))
+                                        .background(
+                                            if (themeId == "m3_expressive") Color(0xFFC8CAD8) else dotColor.copy(alpha = 0.45f)
+                                        )
                                 )
                             }
                         }
@@ -22477,8 +22535,9 @@ private fun MediaPlayerLivePreviewCard(mp: MediaPlayerConfig) {
     val isCompact = mp.layout == "compact"
     val isFullBleed = mp.theme == "oneui9_artwork"
     val isLight = mp.theme == "light_glass"
+    val isM3Expressive = mp.theme == "m3_expressive"
     val cardAlpha = (mp.opacity.coerceIn(70, 100) / 100f)
-    val corner = mp.cornerRadiusDp.coerceIn(12, 34).dp
+    val corner = (if (isM3Expressive) mp.cornerRadiusDp.coerceIn(22, 34) else mp.cornerRadiusDp.coerceIn(12, 34)).dp
     val scrim = (mp.artworkScrimOpacity.coerceIn(20, 85) / 100f)
 
     fun parseComposeColor(hex: String, fallback: Color): Color = try {
@@ -22488,25 +22547,41 @@ private fun MediaPlayerLivePreviewCard(mp: MediaPlayerConfig) {
     }
 
     val demoAccent = Color(0xFFEF4444)
-    val accent = if (mp.theme == "custom_tint") {
-        parseComposeColor(mp.customAccentColor, demoAccent)
-    } else {
-        demoAccent
+    val m3PrimaryContainer = Color(0xFFD0BCFF)
+    val m3OnPrimaryContainer = Color(0xFF1B1A26)
+    val m3SecondaryContainer = Color(0xFF3B394F)
+    val accent = when (mp.theme) {
+        "m3_expressive" -> m3PrimaryContainer
+        "custom_tint" -> parseComposeColor(mp.customAccentColor, demoAccent)
+        else -> demoAccent
     }
     val seekColor = when (mp.progressColorMode) {
         "white" -> if (isLight) Color(0xFF0F172A) else Color.White
         "accent" -> accent
         "custom" -> parseComposeColor(mp.progressCustomColor, accent)
         else -> when {
+            isM3Expressive -> m3PrimaryContainer
             isLight -> accent
             isFullBleed -> accent
             mp.theme == "dark_glass" || mp.theme == "amoled_black" -> Color.White
             else -> Color.White
         }
     }
-    val primaryFg = if (isLight) Color(0xFF0F172A) else Color.White
-    val secondaryFg = if (isLight) Color(0xB40F172A) else Color(0xCCFFFFFF)
-    val strokeColor = if (isLight) Color(0x220F172A) else Color(0x28FFFFFF)
+    val primaryFg = when {
+        isM3Expressive -> Color(0xFFF5F6FC)
+        isLight -> Color(0xFF0F172A)
+        else -> Color.White
+    }
+    val secondaryFg = when {
+        isM3Expressive -> Color(0xFFC7C8D8)
+        isLight -> Color(0xB40F172A)
+        else -> Color(0xCCFFFFFF)
+    }
+    val strokeColor = when {
+        isM3Expressive -> Color(0x48B69DF8)
+        isLight -> Color(0x280F172A)
+        else -> Color(0x30FFFFFF)
+    }
     val shape = RoundedCornerShape(corner)
 
     val bgBrush = when (mp.theme) {
@@ -22517,10 +22592,17 @@ private fun MediaPlayerLivePreviewCard(mp: MediaPlayerConfig) {
                 Color(0xFF14121B).copy(alpha = cardAlpha)
             )
         )
-        "light_glass" -> Brush.linearGradient(
+        "m3_expressive" -> Brush.verticalGradient(
             colors = listOf(
-                Color(0xFFF5F8FC).copy(alpha = cardAlpha),
-                Color(0xFFE6ECF5).copy(alpha = cardAlpha)
+                Color(0xFF2B283D).copy(alpha = cardAlpha),
+                Color(0xFF1E1D2C).copy(alpha = cardAlpha)
+            )
+        )
+        "light_glass" -> Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFFAFDFE).copy(alpha = cardAlpha),
+                Color(0xFFEEF4FB).copy(alpha = cardAlpha),
+                Color(0xFFE2ECF8).copy(alpha = cardAlpha)
             )
         )
         "amoled_black" -> Brush.linearGradient(
@@ -22529,22 +22611,24 @@ private fun MediaPlayerLivePreviewCard(mp: MediaPlayerConfig) {
                 Color(0xFF06070A).copy(alpha = cardAlpha)
             )
         )
-        "dark_glass" -> Brush.linearGradient(
+        "dark_glass" -> Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF181D26).copy(alpha = cardAlpha),
-                Color(0xFF10131A).copy(alpha = cardAlpha)
+                Color(0xFF222836).copy(alpha = (cardAlpha * 0.86f).coerceIn(0.60f, 0.92f)),
+                Color(0xFF141822).copy(alpha = (cardAlpha * 0.90f).coerceIn(0.65f, 0.94f)),
+                Color(0xFF0C0F16).copy(alpha = (cardAlpha * 0.94f).coerceIn(0.70f, 0.96f))
             )
         )
-        "custom_tint" -> Brush.linearGradient(
+        "custom_tint" -> Brush.verticalGradient(
             colors = listOf(
-                accent.copy(alpha = 0.42f * cardAlpha),
+                accent.copy(alpha = 0.36f * cardAlpha),
                 Color(0xFF11151E).copy(alpha = cardAlpha)
             )
         )
-        else -> Brush.linearGradient(
+        else -> Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF421A22).copy(alpha = cardAlpha),
-                Color(0xFF11141C).copy(alpha = cardAlpha)
+                Color(0xFF421A22).copy(alpha = cardAlpha * 0.92f),
+                Color(0xFF141822).copy(alpha = cardAlpha * 0.94f),
+                Color(0xFF0D1017).copy(alpha = cardAlpha * 0.96f)
             )
         )
     }
@@ -22554,27 +22638,33 @@ private fun MediaPlayerLivePreviewCard(mp: MediaPlayerConfig) {
     val glassSideBg = if (isLight) Color(0x220F172A) else Color(0x2EFFFFFF)
     val glassCenterBg = if (isLight) Color(0x300F172A) else Color(0x3AFFFFFF)
     val glassRim = if (isLight) Color(0x240F172A) else Color(0x38FFFFFF)
-    val subtleBg = if (isLight) Color(0x180F172A) else Color(0x22FFFFFF)
+    val subtleBg = when {
+        isM3Expressive -> m3SecondaryContainer
+        isLight -> Color(0x180F172A)
+        else -> Color(0x22FFFFFF)
+    }
 
     val resolvedSideBg = when (mp.controlButtonStyle) {
         "accent_pill", "solid_contrast" -> subtleBg
         "minimal_bare" -> Color.Transparent
-        else -> glassSideBg
+        else -> if (isM3Expressive) m3SecondaryContainer else glassSideBg
     }
     val resolvedSideFg = primaryFg
     val resolvedCenterBg = when (mp.controlButtonStyle) {
         "accent_pill" -> accent
         "solid_contrast" -> if (isLight) Color(0xFF0F172A) else Color.White
         "minimal_bare" -> Color.Transparent
-        else -> glassCenterBg
+        else -> if (isM3Expressive) m3PrimaryContainer else glassCenterBg
     }
     val resolvedCenterFg = when (mp.controlButtonStyle) {
-        "accent_pill" -> Color.White
+        "accent_pill" -> if (isM3Expressive) m3OnPrimaryContainer else Color.White
         "solid_contrast" -> if (isLight) Color.White else Color(0xFF0F172A)
-        else -> primaryFg
+        else -> if (isM3Expressive) m3OnPrimaryContainer else primaryFg
     }
-    val resolvedDrawRim = mp.controlButtonStyle == "oneui9_glass" ||
-        (mp.controlButtonStyle != "accent_pill" && mp.controlButtonStyle != "solid_contrast" && mp.controlButtonStyle != "minimal_bare")
+    val resolvedDrawRim = !isM3Expressive && (
+        mp.controlButtonStyle == "oneui9_glass" ||
+            (mp.controlButtonStyle != "accent_pill" && mp.controlButtonStyle != "solid_contrast" && mp.controlButtonStyle != "minimal_bare")
+        )
 
     Box(
         modifier = Modifier

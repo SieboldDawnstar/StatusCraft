@@ -12,6 +12,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.transition.ChangeBounds
@@ -57,7 +58,7 @@ internal class DynamicIslandAlertView(
     private val onFocusModeChanged: (Boolean) -> Unit,
     private val onExpandedByUser: () -> Unit,
     private val onAdvanceQueuedAlert: () -> Unit = {}
-) : FrameLayout(context) {
+) : FrameLayout(context), BlurHostableOverlayView {
 
     private val islandCapsule: LinearLayout
     private val innerContent: LinearLayout
@@ -107,6 +108,49 @@ internal class DynamicIslandAlertView(
     private val islandSpringOut = PathInterpolator(0.20f, 1.18f, 0.34f, 1.0f)
     private val islandCollapseIn = PathInterpolator(0.42f, 0.0f, 0.84f, 0.24f)
     private val islandMorphCurve = PathInterpolator(0.22f, 1.08f, 0.36f, 1.0f)
+    private var hostedInBlurWindow: Boolean = false
+    private var liveHardwareBlurEnabled: Boolean = false
+    private var animationTargetView: View? = null
+    private var onGlassSurfaceChanged: ((Drawable, Int) -> Unit)? = null
+    private var lastSurfaceDrawable: Drawable? = null
+    private var lastSurfaceBlurRadiusPx: Int = 0
+
+    override fun configureBlurWindowHost(
+        liveBlurEnabled: Boolean,
+        animTarget: View?,
+        onSurfaceChanged: (Drawable, Int) -> Unit
+    ) {
+        hostedInBlurWindow = true
+        liveHardwareBlurEnabled = liveBlurEnabled
+        animationTargetView = animTarget
+        onGlassSurfaceChanged = onSurfaceChanged
+        setPadding(0, 0, 0, 0)
+        islandCapsule.elevation = 0f
+        val alert = currentAlert
+        if (alert != null) {
+            applyVisualStyle(alert, currentConfig)
+            applyContent(alert, currentConfig, currentRedacted)
+        } else {
+            val cached = lastSurfaceDrawable
+            if (cached != null) {
+                onSurfaceChanged(cached, lastSurfaceBlurRadiusPx)
+            }
+        }
+    }
+
+    override fun resetBlurWindowHost() {
+        hostedInBlurWindow = false
+        liveHardwareBlurEnabled = false
+        animationTargetView = null
+        onGlassSurfaceChanged = null
+        setPadding(dp(8), dp(5), dp(8), dp(14))
+        islandCapsule.elevation = dp(18).toFloat()
+        val alert = currentAlert
+        if (alert != null) {
+            applyVisualStyle(alert, currentConfig)
+            applyContent(alert, currentConfig, currentRedacted)
+        }
+    }
 
     init {
         clipToPadding = false
@@ -714,24 +758,81 @@ internal class DynamicIslandAlertView(
 
     private fun applyVisualStyle(alert: IslandAlertEvent, cfg: DynamicIslandConfig) {
         val isCompact = alert.isSystemEvent || (cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall)
-        val cornerDp = if (alert.isSystemEvent) 30f else if (isCompact) 28f else 26f
+        val isM3Expressive = cfg.visualStyle == "m3_expressive"
+        val m3Palette = if (isM3Expressive) MaterialExpressivePalette.resolve(context) else null
+        val cornerDp = when {
+            alert.isSystemEvent -> 30f
+            isM3Expressive -> if (isCompact) 30f else 28f
+            isCompact -> 28f
+            else -> 26f
+        }
+        val cornerPx = dpF(cornerDp)
         val accent = normalizeAccentColor(alert.accentColor)
+        val wantsFrostedGlass = (cfg.visualStyle == "oneui_frosted" || cfg.visualStyle == "app_tinted") &&
+            cfg.borderStyle != "neon_glow"
+        val useLiveGlassBlur = hostedInBlurWindow && liveHardwareBlurEnabled && wantsFrostedGlass
 
         val fillStart: Int
         val fillEnd: Int
         val defaultStroke: Int
-        when (cfg.visualStyle) {
-            "oneui_frosted" -> {
-                fillStart = Color.argb(242, 20, 24, 34)
-                fillEnd = fillStart
-                defaultStroke = Color.argb(46, 255, 255, 255)
+        var windowSurfaceDrawable: Drawable? = null
+        var desiredBlurPx = 0
+
+        when {
+            isM3Expressive && m3Palette != null -> {
+                fillStart = m3Palette.surfaceContainerHighest
+                fillEnd = m3Palette.surfaceContainerHigh
+                defaultStroke = m3Palette.outlineVariant
             }
-            "app_tinted" -> {
-                val tintTop = blendColors(Color.rgb(10, 12, 18), accent, 0.24f)
-                val tintBot = Color.rgb(6, 8, 12)
-                fillStart = Color.argb(248, Color.red(tintTop), Color.green(tintTop), Color.blue(tintTop))
-                fillEnd = Color.argb(250, Color.red(tintBot), Color.green(tintBot), Color.blue(tintBot))
-                defaultStroke = Color.argb(72, Color.red(accent), Color.green(accent), Color.blue(accent))
+            cfg.visualStyle == "oneui_frosted" && useLiveGlassBlur -> {
+                // Real Android 12+ rounded behind-window blur matching native One UI Live Sports glass
+                windowSurfaceDrawable = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.argb(118, 32, 38, 50),
+                        Color.argb(136, 19, 23, 32),
+                        Color.argb(154, 11, 14, 21)
+                    )
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = cornerPx
+                }
+                desiredBlurPx = dp(38).coerceIn(46, 144)
+                fillStart = Color.TRANSPARENT
+                fillEnd = Color.TRANSPARENT
+                defaultStroke = Color.argb(52, 255, 255, 255)
+            }
+            cfg.visualStyle == "oneui_frosted" -> {
+                fillStart = Color.argb(232, 24, 29, 40)
+                fillEnd = Color.argb(242, 14, 17, 25)
+                defaultStroke = Color.argb(52, 255, 255, 255)
+            }
+            cfg.visualStyle == "app_tinted" && useLiveGlassBlur -> {
+                val tintTop = blendColors(Color.rgb(26, 32, 45), accent, 0.24f)
+                val tintMid = blendColors(Color.rgb(17, 21, 30), accent, 0.14f)
+                val tintBot = blendColors(Color.rgb(11, 14, 20), accent, 0.08f)
+                windowSurfaceDrawable = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.argb(128, Color.red(tintTop), Color.green(tintTop), Color.blue(tintTop)),
+                        Color.argb(144, Color.red(tintMid), Color.green(tintMid), Color.blue(tintMid)),
+                        Color.argb(160, Color.red(tintBot), Color.green(tintBot), Color.blue(tintBot))
+                    )
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = cornerPx
+                }
+                desiredBlurPx = dp(36).coerceIn(44, 140)
+                fillStart = Color.TRANSPARENT
+                fillEnd = Color.TRANSPARENT
+                defaultStroke = Color.argb(78, Color.red(accent), Color.green(accent), Color.blue(accent))
+            }
+            cfg.visualStyle == "app_tinted" -> {
+                val tintTop = blendColors(Color.rgb(14, 17, 25), accent, 0.24f)
+                val tintBot = Color.rgb(8, 10, 15)
+                fillStart = Color.argb(242, Color.red(tintTop), Color.green(tintTop), Color.blue(tintTop))
+                fillEnd = Color.argb(248, Color.red(tintBot), Color.green(tintBot), Color.blue(tintBot))
+                defaultStroke = Color.argb(76, Color.red(accent), Color.green(accent), Color.blue(accent))
             }
             else -> {
                 fillStart = Color.BLACK
@@ -751,20 +852,49 @@ internal class DynamicIslandAlertView(
             cfg.borderStyle
         }
 
-        islandCapsule.background = IslandRimDrawable(
-            fillStartColor = fillStart,
-            fillEndColor = fillEnd,
-            cornerRadiusPx = dpF(cornerDp),
-            isOval = false,
-            borderStyle = effectiveBorderStyle,
-            accentColor = accent,
-            customStartColor = safeParseIslandColor(cfg.borderColor, Color.parseColor("#38BDF8")),
-            customEndColor = safeParseIslandColor(cfg.borderColorEnd, Color.parseColor("#A855F7")),
-            glowIntensity = cfg.glowIntensity,
-            defaultStrokeColor = defaultStroke,
-            defaultStrokePx = dpF(1f),
-            density = resources.displayMetrics.density
-        )
+        if (hostedInBlurWindow) {
+            val hostDrawable = windowSurfaceDrawable ?: GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(fillStart, fillEnd)
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerPx
+            }
+            lastSurfaceDrawable = hostDrawable
+            lastSurfaceBlurRadiusPx = desiredBlurPx
+            onGlassSurfaceChanged?.invoke(hostDrawable, desiredBlurPx)
+            islandCapsule.background = IslandRimDrawable(
+                fillStartColor = Color.TRANSPARENT,
+                fillEndColor = Color.TRANSPARENT,
+                cornerRadiusPx = cornerPx,
+                isOval = false,
+                borderStyle = effectiveBorderStyle,
+                accentColor = accent,
+                customStartColor = safeParseIslandColor(cfg.borderColor, Color.parseColor("#38BDF8")),
+                customEndColor = safeParseIslandColor(cfg.borderColorEnd, Color.parseColor("#A855F7")),
+                glowIntensity = cfg.glowIntensity,
+                defaultStrokeColor = defaultStroke,
+                defaultStrokePx = dpF(1f),
+                density = resources.displayMetrics.density
+            )
+        } else {
+            lastSurfaceDrawable = null
+            lastSurfaceBlurRadiusPx = 0
+            islandCapsule.background = IslandRimDrawable(
+                fillStartColor = fillStart,
+                fillEndColor = fillEnd,
+                cornerRadiusPx = cornerPx,
+                isOval = false,
+                borderStyle = effectiveBorderStyle,
+                accentColor = accent,
+                customStartColor = safeParseIslandColor(cfg.borderColor, Color.parseColor("#38BDF8")),
+                customEndColor = safeParseIslandColor(cfg.borderColorEnd, Color.parseColor("#A855F7")),
+                glowIntensity = cfg.glowIntensity,
+                defaultStrokeColor = defaultStroke,
+                defaultStrokePx = dpF(1f),
+                density = resources.displayMetrics.density
+            )
+        }
 
         val heightScale = cfg.heightScale.coerceIn(0.85f, 1.60f)
         val padHCompact = dp(12)
@@ -966,15 +1096,32 @@ internal class DynamicIslandAlertView(
             alert.actions.isNotEmpty()
         boundActions = if (showOtherActions) alert.actions.take(maxOtherActions) else emptyList()
 
+        val isM3Expressive = cfg.visualStyle == "m3_expressive"
+        val isOneUiFrosted = cfg.visualStyle == "oneui_frosted"
+        val m3Palette = if (isM3Expressive) MaterialExpressivePalette.resolve(context) else null
+        titleView.setTextColor(if (isM3Expressive && m3Palette != null) m3Palette.onSurface else Color.WHITE)
+        bodyView.setTextColor(if (isM3Expressive && m3Palette != null) m3Palette.onSurfaceVariant else Color.argb(215, 255, 255, 255))
+        appNameView.setTextColor(if (isM3Expressive && m3Palette != null) m3Palette.onSurfaceVariant else Color.argb(175, 255, 255, 255))
+
         if (!replyModeActive && (canShowReplyPill || boundActions.isNotEmpty())) {
             actionsRow.visibility = View.VISIBLE
             if (canShowReplyPill) {
                 replyTriggerBtn.text = alert.quickReply?.label?.ifBlank { "Reply" } ?: "Reply"
                 replyTriggerBtn.visibility = View.VISIBLE
+                val replyBg = when {
+                    isM3Expressive && m3Palette != null -> m3Palette.primaryContainer
+                    isOneUiFrosted -> Color.argb(184, Color.red(accent), Color.green(accent), Color.blue(accent))
+                    else -> Color.argb(215, Color.red(accent), Color.green(accent), Color.blue(accent))
+                }
+                val replyFg = if (isM3Expressive && m3Palette != null) m3Palette.onPrimaryContainer else Color.WHITE
+                replyTriggerBtn.setTextColor(replyFg)
                 replyTriggerBtn.background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dpF(99f)
-                    setColor(Color.argb(215, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                    setColor(replyBg)
+                    if (isOneUiFrosted) {
+                        setStroke(dp(1), Color.argb(56, 255, 255, 255))
+                    }
                 }
             } else {
                 replyTriggerBtn.visibility = View.GONE
@@ -995,6 +1142,8 @@ internal class DynamicIslandAlertView(
                     val pillColor = when {
                         act.isPositive -> Color.argb(225, 34, 197, 94)
                         act.isDestructive -> Color.argb(225, 239, 68, 68)
+                        isM3Expressive && m3Palette != null -> m3Palette.secondaryContainer
+                        isOneUiFrosted -> Color.argb(42, 255, 255, 255)
                         else -> Color.argb(
                             62,
                             Color.red(accent),
@@ -1004,6 +1153,8 @@ internal class DynamicIslandAlertView(
                     }
                     val strokeColor = when {
                         act.isPositive || act.isDestructive -> Color.TRANSPARENT
+                        isM3Expressive -> Color.TRANSPARENT
+                        isOneUiFrosted -> Color.argb(46, 255, 255, 255)
                         else -> Color.argb(
                             92,
                             Color.red(accent),
@@ -1011,6 +1162,13 @@ internal class DynamicIslandAlertView(
                             Color.blue(accent)
                         )
                     }
+                    btn.setTextColor(
+                        when {
+                            act.isPositive || act.isDestructive -> Color.WHITE
+                            isM3Expressive && m3Palette != null -> m3Palette.onSecondaryContainer
+                            else -> Color.WHITE
+                        }
+                    )
                     btn.background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
                         cornerRadius = dpF(99f)
@@ -1031,20 +1189,21 @@ internal class DynamicIslandAlertView(
     }
 
     fun playEnterAnimation() {
-        islandCapsule.animate().cancel()
+        val target = animationTargetView ?: islandCapsule
+        target.animate().cancel()
         innerContent.animate().cancel()
-        islandCapsule.translationX = 0f
-        islandCapsule.translationY = -dp(5).toFloat()
-        islandCapsule.scaleX = 0.14f
-        islandCapsule.scaleY = 0.18f
-        islandCapsule.alpha = 0f
+        target.translationX = 0f
+        target.translationY = -dp(5).toFloat()
+        target.scaleX = 0.14f
+        target.scaleY = 0.18f
+        target.alpha = 0f
         innerContent.alpha = 0f
         innerContent.translationY = dp(6).toFloat()
 
         post {
-            islandCapsule.pivotX = (islandCapsule.width / 2f).coerceAtLeast(1f)
-            islandCapsule.pivotY = dp(8).toFloat()
-            islandCapsule.animate()
+            target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+            target.pivotY = dp(8).toFloat()
+            target.animate()
                 .translationY(0f)
                 .scaleX(1f)
                 .scaleY(1f)
@@ -1063,19 +1222,20 @@ internal class DynamicIslandAlertView(
     }
 
     fun playUpdatePulseAnimation() {
-        islandCapsule.animate().cancel()
-        islandCapsule.translationX = 0f
-        islandCapsule.translationY = 0f
-        islandCapsule.alpha = 1f
-        islandCapsule.pivotX = (islandCapsule.width / 2f).coerceAtLeast(1f)
-        islandCapsule.pivotY = dp(8).toFloat()
-        islandCapsule.animate()
+        val target = animationTargetView ?: islandCapsule
+        target.animate().cancel()
+        target.translationX = 0f
+        target.translationY = 0f
+        target.alpha = 1f
+        target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+        target.pivotY = dp(8).toFloat()
+        target.animate()
             .scaleX(1.035f)
             .scaleY(1.045f)
             .setDuration(110L)
             .setInterpolator(DecelerateInterpolator())
             .withEndAction {
-                islandCapsule.animate()
+                target.animate()
                     .scaleX(1f)
                     .scaleY(1f)
                     .setDuration(190L)
@@ -1086,17 +1246,18 @@ internal class DynamicIslandAlertView(
     }
 
     fun playCollapseAnimation(onFinished: () -> Unit) {
-        islandCapsule.animate().cancel()
+        val target = animationTargetView ?: islandCapsule
+        target.animate().cancel()
         innerContent.animate().cancel()
-        islandCapsule.pivotX = (islandCapsule.width / 2f).coerceAtLeast(1f)
-        islandCapsule.pivotY = dp(8).toFloat()
+        target.pivotX = (target.width / 2f).coerceAtLeast(1f)
+        target.pivotY = dp(8).toFloat()
         innerContent.animate()
             .alpha(0f)
             .translationY(-dp(5).toFloat())
             .setDuration(105L)
             .setInterpolator(DecelerateInterpolator())
             .start()
-        islandCapsule.animate()
+        target.animate()
             .translationY(-dp(7).toFloat())
             .scaleX(0.12f)
             .scaleY(0.16f)
@@ -1105,7 +1266,7 @@ internal class DynamicIslandAlertView(
             .setInterpolator(islandCollapseIn)
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    islandCapsule.animate().setListener(null)
+                    target.animate().setListener(null)
                     onFinished()
                 }
             })
@@ -1113,9 +1274,10 @@ internal class DynamicIslandAlertView(
     }
 
     fun playSwipeOutAnimation(directionSign: Float, onFinished: () -> Unit) {
-        islandCapsule.animate().cancel()
+        val target = animationTargetView ?: islandCapsule
+        target.animate().cancel()
         val targetX = directionSign * (width.coerceAtLeast(dp(260)) * 0.85f)
-        islandCapsule.animate()
+        target.animate()
             .translationX(targetX)
             .scaleX(0.88f)
             .scaleY(0.88f)
@@ -1124,11 +1286,18 @@ internal class DynamicIslandAlertView(
             .setInterpolator(DecelerateInterpolator(1.6f))
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    islandCapsule.animate().setListener(null)
+                    target.animate().setListener(null)
                     onFinished()
                 }
             })
             .start()
+    }
+
+    companion object {
+        fun prefersBlurWindowHost(cfg: DynamicIslandConfig): Boolean {
+            return (cfg.visualStyle == "oneui_frosted" || cfg.visualStyle == "app_tinted") &&
+                cfg.borderStyle != "neon_glow"
+        }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

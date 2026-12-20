@@ -55,7 +55,7 @@ internal class FloatingLivePillCardView(
     private val onActionClicked: (String, Int, LivePillAction) -> Unit,
     private val onCycleActivity: (Boolean) -> Unit,
     private val onUserInteraction: () -> Unit
-) : FrameLayout(context) {
+) : FrameLayout(context), BlurHostableOverlayView {
 
     private val cardContainer: LinearLayout
     private val headerRow: LinearLayout
@@ -118,7 +118,7 @@ internal class FloatingLivePillCardView(
     private var lastSurfaceDrawable: Drawable? = null
     private var lastSurfaceBlurRadiusPx: Int = 0
 
-    fun configureBlurWindowHost(
+    override fun configureBlurWindowHost(
         liveBlurEnabled: Boolean,
         animTarget: View?,
         onSurfaceChanged: (Drawable, Int) -> Unit
@@ -145,7 +145,7 @@ internal class FloatingLivePillCardView(
         }
     }
 
-    fun resetBlurWindowHost() {
+    override fun resetBlurWindowHost() {
         hostedInBlurWindow = false
         liveHardwareBlurEnabled = false
         animationTargetView = null
@@ -627,8 +627,13 @@ internal class FloatingLivePillCardView(
         currentPill = pill
 
         val isLightTheme = mp.theme == "light_glass"
+        val isM3Expressive = mp.theme == "m3_expressive"
+        val m3Palette = if (isM3Expressive) MaterialExpressivePalette.resolve(context) else null
         val isSportsCard = pill.category == LivePillCategory.SPORTS
-        val useLiveGlassBlur = hostedInBlurWindow && liveHardwareBlurEnabled && mp.theme != "amoled_black"
+        val useLiveGlassBlur = hostedInBlurWindow &&
+            liveHardwareBlurEnabled &&
+            mp.theme != "amoled_black" &&
+            !isM3Expressive
         val userOpacityFrac = ((mp.opacity.coerceIn(70, 100) - 70f) / 30f).coerceIn(0f, 1f)
         val alphaByte = if (useLiveGlassBlur) {
             // Native One UI frosted glass keeps tint opacity around ~42%–56% so real blurred
@@ -639,17 +644,17 @@ internal class FloatingLivePillCardView(
         } else {
             (mp.opacity.coerceIn(70, 100) * 255 / 100).coerceIn(186, 255)
         }
-        val baseCornerDp = if (isSportsCard) {
-            mp.cornerRadiusDp.coerceIn(22, 34)
-        } else {
-            mp.cornerRadiusDp.coerceIn(14, 34)
+        val baseCornerDp = when {
+            isM3Expressive -> mp.cornerRadiusDp.coerceIn(24, 34)
+            isSportsCard -> mp.cornerRadiusDp.coerceIn(22, 34)
+            else -> mp.cornerRadiusDp.coerceIn(14, 34)
         }
         val cornerPx = dp(baseCornerDp).toFloat()
         val rawAccent = if (pill.bgColor != 0) pill.bgColor else Color.parseColor("#2563EB")
-        val accent = if (mp.theme == "custom_tint") {
-            safeParseColor(mp.customAccentColor, rawAccent)
-        } else {
-            rawAccent
+        val accent = when {
+            isM3Expressive && m3Palette != null -> m3Palette.primaryContainer
+            mp.theme == "custom_tint" -> safeParseColor(mp.customAccentColor, rawAccent)
+            else -> rawAccent
         }
 
         val glassTopAlpha = (alphaByte - 12).coerceIn(88, 255)
@@ -657,6 +662,13 @@ internal class FloatingLivePillCardView(
         val glassBotAlpha = (alphaByte + 18).coerceIn(108, 255)
 
         val (glassColors, strokeColor) = when {
+            isM3Expressive && m3Palette != null -> Pair(
+                intArrayOf(
+                    withAlpha(m3Palette.surfaceContainerHighest, alphaByte),
+                    withAlpha(m3Palette.surfaceContainerHigh, alphaByte)
+                ),
+                m3Palette.outlineVariant
+            )
             mp.theme == "light_glass" -> Pair(
                 intArrayOf(
                     withAlpha(Color.parseColor("#FAFDFE"), glassTopAlpha),
@@ -736,11 +748,31 @@ internal class FloatingLivePillCardView(
             cardContainer.background = surfaceDrawable
         }
 
-        val primaryFg = if (isLightTheme) Color.parseColor("#0F172A") else Color.WHITE
-        val secondaryFg = if (isLightTheme) Color.argb(180, 15, 23, 42) else Color.argb(195, 255, 255, 255)
-        val tertiaryFg = if (isLightTheme) Color.argb(145, 15, 23, 42) else Color.argb(150, 255, 255, 255)
-        val subtleBtnBg = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(38, 255, 255, 255)
-        val chipBg = if (isLightTheme) Color.argb(26, 15, 23, 42) else Color.argb(46, 255, 255, 255)
+        val primaryFg = when {
+            isM3Expressive && m3Palette != null -> m3Palette.onSurface
+            isLightTheme -> Color.parseColor("#0F172A")
+            else -> Color.WHITE
+        }
+        val secondaryFg = when {
+            isM3Expressive && m3Palette != null -> m3Palette.onSurfaceVariant
+            isLightTheme -> Color.argb(180, 15, 23, 42)
+            else -> Color.argb(195, 255, 255, 255)
+        }
+        val tertiaryFg = when {
+            isM3Expressive && m3Palette != null -> withAlpha(m3Palette.onSurfaceVariant, 185)
+            isLightTheme -> Color.argb(145, 15, 23, 42)
+            else -> Color.argb(150, 255, 255, 255)
+        }
+        val subtleBtnBg = when {
+            isM3Expressive && m3Palette != null -> m3Palette.secondaryContainer
+            isLightTheme -> Color.argb(24, 15, 23, 42)
+            else -> Color.argb(38, 255, 255, 255)
+        }
+        val chipBg = when {
+            isM3Expressive && m3Palette != null -> m3Palette.secondaryContainer
+            isLightTheme -> Color.argb(26, 15, 23, 42)
+            else -> Color.argb(46, 255, 255, 255)
+        }
 
         val isSports = pill.category == LivePillCategory.SPORTS
         val appName = resolveAppDisplayName(pill.packageName, isSports = isSports)
@@ -1014,12 +1046,17 @@ internal class FloatingLivePillCardView(
             }
             val useFrostedCta = useLiveGlassBlur && pill.category == LivePillCategory.SPORTS && mp.theme != "custom_tint"
             val ctaBg = when {
+                isM3Expressive && m3Palette != null -> m3Palette.primaryContainer
                 useFrostedCta && isLightTheme -> Color.argb(32, 15, 23, 42)
                 useFrostedCta -> Color.argb(44, 255, 255, 255)
                 useLiveGlassBlur -> withAlpha(actionAccent, 198)
                 else -> actionAccent
             }
-            val ctaFg = if (useFrostedCta) primaryFg else accentBtnFg
+            val ctaFg = when {
+                isM3Expressive && m3Palette != null -> m3Palette.onPrimaryContainer
+                useFrostedCta -> primaryFg
+                else -> accentBtnFg
+            }
             val ctaStroke = if (useFrostedCta) {
                 if (isLightTheme) Color.argb(30, 15, 23, 42) else Color.argb(42, 255, 255, 255)
             } else {
@@ -1683,21 +1720,38 @@ internal class FloatingLivePillCardView(
 }
 
 /**
+ * Contract for floating overlay cards that support real-time Android 12+ rounded behind-window
+ * blur via [FloatingGlassOverlayDialog] (Live Sports, Media Player, and Heads-Up Island Alerts).
+ */
+internal interface BlurHostableOverlayView {
+    fun configureBlurWindowHost(
+        liveBlurEnabled: Boolean,
+        animTarget: View?,
+        onSurfaceChanged: (Drawable, Int) -> Unit
+    )
+
+    fun resetBlurWindowHost()
+}
+
+/**
  * Lightweight translucent overlay Dialog host that unlocks Android 12+ public
  * Window.setBackgroundBlurRadius(int) clipped cleanly to the rounded GradientDrawable outline,
- * matching native Samsung One UI's real-time frosted glass Live Sports card blur.
+ * keeping Live Sports, Floating Media Player, and Heads-Up Display cards visually unified
+ * with native Samsung One UI frosted glass while supporting Pixel/AOSP focus & input modes.
  */
 internal class FloatingGlassOverlayDialog(
     serviceContext: Context,
-    private val cardView: FloatingLivePillCardView,
+    private val cardView: View,
     private val windowType: Int,
     private val cardWidthPx: Int,
     private val topMarginPx: Int,
-    private val onOutsideTouch: () -> Unit
+    private val onOutsideTouch: () -> Unit,
+    private val allowNoLimits: Boolean = false
 ) : Dialog(ContextThemeWrapper(serviceContext, android.R.style.Theme_Translucent_NoTitleBar)) {
 
     private var activeSurfaceDrawable: Drawable? = null
     private var activeBlurRadiusPx: Int = 0
+    private var focusableForInput: Boolean = false
 
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1725,13 +1779,30 @@ internal class FloatingGlassOverlayDialog(
         window?.let { win ->
             win.decorView.setPadding(0, 0, 0, 0)
             configureWindowLayout(win)
-            cardView.configureBlurWindowHost(
+            (cardView as? BlurHostableOverlayView)?.configureBlurWindowHost(
                 liveBlurEnabled = blurEnabled,
                 animTarget = win.decorView
             ) { surfaceDrawable, blurRadiusPx ->
                 activeSurfaceDrawable = surfaceDrawable
                 activeBlurRadiusPx = blurRadiusPx.coerceAtLeast(0)
                 applyBlurSurface(win)
+            }
+        }
+    }
+
+    fun setFocusableForInput(focusable: Boolean) {
+        if (focusableForInput == focusable) return
+        focusableForInput = focusable
+        window?.let { win ->
+            if (focusable) {
+                win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                win.setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+                )
+            } else {
+                win.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
             }
         }
     }
@@ -1745,17 +1816,27 @@ internal class FloatingGlassOverlayDialog(
         )
         win.setDimAmount(0f)
         win.setWindowAnimations(0)
-        win.addFlags(
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        )
+        var baseFlags = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        if (!focusableForInput) {
+            baseFlags = baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (allowNoLimits) {
+            baseFlags = baseFlags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        }
+        win.addFlags(baseFlags)
         win.setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         win.setLayout(cardWidthPx, WindowManager.LayoutParams.WRAP_CONTENT)
         win.attributes = win.attributes.apply {
             width = cardWidthPx
             height = WindowManager.LayoutParams.WRAP_CONTENT
             y = topMarginPx
+            softInputMode = if (focusableForInput) {
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+            } else {
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 blurBehindRadius = 0
             }
@@ -1801,3 +1882,67 @@ internal class FloatingGlassOverlayDialog(
         return super.dispatchTouchEvent(ev)
     }
 }
+
+/**
+ * Dynamic Material 3 Expressive tonal palette for Pixel & AOSP ROM overlays.
+ * Reads Android 12+ Material You system Monet tokens when available, falling back to a rich
+ * violet-slate expressive tonal palette on ROMs without Monet overrides.
+ */
+internal data class MaterialExpressiveColors(
+    val surfaceContainerHigh: Int,
+    val surfaceContainerHighest: Int,
+    val primaryContainer: Int,
+    val onPrimaryContainer: Int,
+    val secondaryContainer: Int,
+    val onSecondaryContainer: Int,
+    val outlineVariant: Int,
+    val onSurface: Int,
+    val onSurfaceVariant: Int
+)
+
+internal object MaterialExpressivePalette {
+    fun resolve(context: Context): MaterialExpressiveColors {
+        fun sysColor(resId: Int, fallback: Int): Int {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    context.resources.getColor(resId, context.theme)
+                } catch (_: Throwable) {
+                    fallback
+                }
+            } else {
+                fallback
+            }
+        }
+
+        fun mix(base: Int, tint: Int, ratio: Float, alpha: Int = 255): Int {
+            val r = (Color.red(base) * (1f - ratio) + Color.red(tint) * ratio).toInt().coerceIn(0, 255)
+            val g = (Color.green(base) * (1f - ratio) + Color.green(tint) * ratio).toInt().coerceIn(0, 255)
+            val b = (Color.blue(base) * (1f - ratio) + Color.blue(tint) * ratio).toInt().coerceIn(0, 255)
+            return Color.argb(alpha.coerceIn(0, 255), r, g, b)
+        }
+
+        val n900 = sysColor(android.R.color.system_neutral1_900, Color.parseColor("#1A1B24"))
+        val n800 = sysColor(android.R.color.system_neutral1_800, Color.parseColor("#252734"))
+        val n100 = sysColor(android.R.color.system_neutral1_100, Color.parseColor("#ECECF5"))
+        val n50 = sysColor(android.R.color.system_neutral1_50, Color.parseColor("#F5F6FC"))
+        val n2_200 = sysColor(android.R.color.system_neutral2_200, Color.parseColor("#C7C8D8"))
+        val a1_200 = sysColor(android.R.color.system_accent1_200, Color.parseColor("#D0BCFF"))
+        val a1_300 = sysColor(android.R.color.system_accent1_300, Color.parseColor("#B69DF8"))
+        val a1_600 = sysColor(android.R.color.system_accent1_600, Color.parseColor("#6750A4"))
+        val a1_700 = sysColor(android.R.color.system_accent1_700, Color.parseColor("#4F378B"))
+        val a2_700 = sysColor(android.R.color.system_accent2_700, Color.parseColor("#3E3D52"))
+
+        return MaterialExpressiveColors(
+            surfaceContainerHigh = mix(n900, a1_700, 0.14f, 255),
+            surfaceContainerHighest = mix(n800, a1_600, 0.16f, 255),
+            primaryContainer = a1_200,
+            onPrimaryContainer = mix(n900, a1_700, 0.10f, 255),
+            secondaryContainer = mix(a2_700, n800, 0.35f, 232),
+            onSecondaryContainer = n100,
+            outlineVariant = Color.argb(72, Color.red(a1_300), Color.green(a1_300), Color.blue(a1_300)),
+            onSurface = n50,
+            onSurfaceVariant = n2_200
+        )
+    }
+}
+
