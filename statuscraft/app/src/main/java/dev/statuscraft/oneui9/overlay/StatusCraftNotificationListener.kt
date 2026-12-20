@@ -460,7 +460,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             if (isSports && openSportsMatchFallback(
                     context = context,
                     sports = pill.sportsScore,
-                    fallbackTitle = pill.cardTitle.ifBlank { pill.chipLabel }
+                    fallbackTitle = pill.cardTitle.ifBlank { pill.text }
                 )
             ) {
                 return true
