@@ -394,15 +394,20 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 t2.isNotBlank() -> t2
                 else -> ""
             }
-            val query = listOf(sports.leagueText.trim(), matchup)
+            val mid = sports.kgMid.trim()
+            val hasKgMid = mid.startsWith("/g/") || mid.startsWith("/m/")
+            val baseQuery = listOf(sports.leagueText.trim(), matchup)
                 .filter { it.isNotBlank() }
                 .joinToString(" ")
-                .ifBlank { "live sports scores" }
+            val query = when {
+                baseQuery.isBlank() -> "live sports scores"
+                hasKgMid || baseQuery.contains("score", ignoreCase = true) -> baseQuery
+                else -> "$baseQuery score"
+            }
             val url = buildString {
                 append("https://www.google.com/search?q=")
                 append(Uri.encode(query))
-                val mid = sports.kgMid.trim()
-                if (mid.startsWith("/g/") || mid.startsWith("/m/")) {
+                if (hasKgMid) {
                     append("&kgmid=")
                     append(Uri.encode(mid))
                 }
@@ -434,8 +439,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         fun openActiveLivePill(context: Context): Boolean {
             val pill = activeLivePill ?: return false
-            val isProxySports = pill.category == LivePillCategory.SPORTS &&
-                isSamsungSportsProxyPackage(pill.packageName)
+            val isSports = pill.category == LivePillCategory.SPORTS
+            val isProxySports = isSports && isSamsungSportsProxyPackage(pill.packageName)
 
             val pi = pill.contentIntent
             if (pi != null &&
@@ -444,17 +449,16 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             ) {
                 return true
             }
+            if (isSports && openSportsMatchFallback(context, pill.sportsScore)) {
+                return true
+            }
             val firstActionPi = pill.actions.firstOrNull()?.intent
-            if (firstActionPi != null &&
+            if (!isSports &&
+                firstActionPi != null &&
                 isSafeToLaunchPendingIntentForPill(firstActionPi, isProxySports) &&
                 sendPendingIntentAllowingBal(context, firstActionPi)
             ) {
                 return true
-            }
-            if (pill.category == LivePillCategory.SPORTS && isProxySports) {
-                if (openSportsMatchFallback(context, pill.sportsScore)) {
-                    return true
-                }
             }
             if (pill.packageName.isNotBlank() &&
                 !isSamsungSportsProxyPackage(pill.packageName)
@@ -470,9 +474,6 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     }
                 } catch (_: Throwable) {
                 }
-            }
-            if (pill.category == LivePillCategory.SPORTS) {
-                return openSportsMatchFallback(context, pill.sportsScore)
             }
             return false
         }

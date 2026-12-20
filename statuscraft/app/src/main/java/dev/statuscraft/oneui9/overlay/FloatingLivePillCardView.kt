@@ -172,6 +172,11 @@ internal class FloatingLivePillCardView(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
             elevation = dp(16).toFloat()
+            isClickable = true
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onOpenAppRequested()
+            }
         }
 
         // Header row: App icon + App name + Category/League badge + Stack switcher + Close button
@@ -939,6 +944,12 @@ internal class FloatingLivePillCardView(
         val accentBtnFg = if (isLightColor(actionAccent)) Color.parseColor("#0F172A") else Color.WHITE
         val visibleActions = pill.actions.take(3)
         boundActions = visibleActions
+        val isCleanSportsTapCard = pill.category == LivePillCategory.SPORTS && visibleActions.isEmpty()
+        if (isCleanSportsTapCard) {
+            cardContainer.setPadding(dp(18), dp(15), dp(18), dp(17))
+        } else {
+            cardContainer.setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
         val useHairlineFooter = oneUi95Style && pill.category != LivePillCategory.SPORTS
         val hairlineColor = if (isLightTheme) Color.argb(30, 15, 23, 42) else Color.argb(36, 255, 255, 255)
         if (visibleActions.isNotEmpty()) {
@@ -1029,48 +1040,33 @@ internal class FloatingLivePillCardView(
                     btn.visibility = View.GONE
                 }
             }
-            if (openAppButton.visibility != View.VISIBLE) {
-                openAppButton.visibility = View.VISIBLE
-            }
-            val openLabel = if (pill.category == LivePillCategory.SPORTS) {
-                if (appName.isBlank() || appName.equals("Sports", ignoreCase = true) || appName.equals("Live Activity", ignoreCase = true)) {
-                    "Open Match"
-                } else {
-                    "Open Match · $appName"
+            // Native One UI Live Sports cards are tapped directly without a footer CTA button.
+            if (pill.category == LivePillCategory.SPORTS) {
+                openAppButton.visibility = View.GONE
+            } else {
+                if (openAppButton.visibility != View.VISIBLE) {
+                    openAppButton.visibility = View.VISIBLE
                 }
-            } else {
-                "Open $appName"
-            }
-            if (openAppButton.text?.toString() != openLabel) {
-                openAppButton.text = openLabel
-            }
-            val useFrostedCta = useLiveGlassBlur && pill.category == LivePillCategory.SPORTS && mp.theme != "custom_tint"
-            val ctaBg = when {
-                isM3Expressive && m3Palette != null -> m3Palette.primaryContainer
-                useFrostedCta && isLightTheme -> Color.argb(32, 15, 23, 42)
-                useFrostedCta -> Color.argb(44, 255, 255, 255)
-                useLiveGlassBlur -> withAlpha(actionAccent, 198)
-                else -> actionAccent
-            }
-            val ctaFg = when {
-                isM3Expressive && m3Palette != null -> m3Palette.onPrimaryContainer
-                useFrostedCta -> primaryFg
-                else -> accentBtnFg
-            }
-            val ctaStroke = if (useFrostedCta) {
-                if (isLightTheme) Color.argb(30, 15, 23, 42) else Color.argb(42, 255, 255, 255)
-            } else {
-                0
-            }
-            openAppButton.setTextColor(ctaFg)
-            if (openAppBtnBgColor != ctaBg || openAppButton.background == null) {
-                openAppBtnBgColor = ctaBg
-                openAppButton.background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(99).toFloat()
-                    setColor(ctaBg)
-                    if (ctaStroke != 0) {
-                        setStroke(dp(1).coerceAtLeast(1), ctaStroke)
+                val openLabel = "Open $appName"
+                if (openAppButton.text?.toString() != openLabel) {
+                    openAppButton.text = openLabel
+                }
+                val ctaBg = when {
+                    isM3Expressive && m3Palette != null -> m3Palette.primaryContainer
+                    useLiveGlassBlur -> withAlpha(actionAccent, 198)
+                    else -> actionAccent
+                }
+                val ctaFg = when {
+                    isM3Expressive && m3Palette != null -> m3Palette.onPrimaryContainer
+                    else -> accentBtnFg
+                }
+                openAppButton.setTextColor(ctaFg)
+                if (openAppBtnBgColor != ctaBg || openAppButton.background == null) {
+                    openAppBtnBgColor = ctaBg
+                    openAppButton.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(99).toFloat()
+                        setColor(ctaBg)
                     }
                 }
             }
