@@ -1327,7 +1327,7 @@ class StatusBarOverlayService : Service() {
             syncLivePillTicker()
             logoOverlayView?.invalidate()
             val openFallbackCard = fallbackLiveCardView
-            if (openFallbackCard != null) {
+            if (openFallbackCard != null && !fallbackLiveCardDismissing) {
                 val pill = StatusCraftNotificationListener.activeLivePill
                 if (pill == null || shouldHideOverlayByContext()) {
                     dismissFallbackLiveActivityCard(animated = true)
@@ -3731,6 +3731,16 @@ class StatusBarOverlayService : Service() {
             },
             onUserInteraction = {
                 scheduleFallbackLiveCardAutoDismiss(config.mediaPlayer)
+            },
+            onSwipeDismissStarted = {
+                mainHandler.removeCallbacks(fallbackLiveCardChronoTicker)
+                mainHandler.removeCallbacks(fallbackLiveCardAutoDismissRunnable)
+                fallbackLiveCardDismissing = true
+            },
+            onSwipeDismissSports = { dismissedPill ->
+                detachFallbackLiveActivityCardImmediate()
+                StatusCraftNotificationListener.dismissLiveSportsPill(dismissedPill)
+                syncFallbackDynamicIslandLivePill()
             }
         )
         card.bindPill(
@@ -3840,13 +3850,14 @@ class StatusBarOverlayService : Service() {
         if (dlg != null) {
             try {
                 dlg.window?.decorView?.animate()?.cancel()
+                fallbackLiveCardView?.cancelAllAnimations()
                 dlg.dismiss()
             } catch (_: Throwable) {
             }
         } else {
             fallbackLiveCardView?.let { v ->
                 try {
-                    v.animate().cancel()
+                    v.cancelAllAnimations()
                     windowManager.removeView(v)
                 } catch (_: Throwable) {
                 }

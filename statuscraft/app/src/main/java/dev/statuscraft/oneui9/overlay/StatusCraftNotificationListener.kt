@@ -716,6 +716,122 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             return true
         }
 
+        private const val SPORTS_DISMISS_TTL_MS = 6L * 60L * 60L * 1000L
+        private const val MAX_DISMISSED_SPORTS_ENTRIES = 64
+        private val dismissedSportsUntilMs = ConcurrentHashMap<String, Long>()
+
+        private fun isPlaceholderTeamCodeStatic(abbrev: String): Boolean =
+            abbrev.isBlank() || abbrev.equals("AWAY", ignoreCase = true) || abbrev.equals("HOME", ignoreCase = true)
+
+        private fun buildSportsDismissTokens(pill: LiveNotificationPill): List<String> {
+            val tokens = ArrayList<String>(6)
+            if (pill.notificationKey.isNotBlank()) {
+                tokens.add("key:${pill.notificationKey}")
+            }
+            for (k in pill.mergedNotificationKeys) {
+                if (k.isNotBlank()) tokens.add("key:$k")
+            }
+            var hasStructuredMatchId = false
+            val sp = pill.sportsScore
+            if (sp != null) {
+                if (sp.kgMid.isNotBlank()) {
+                    tokens.add("mid:${sp.kgMid}")
+                    hasStructuredMatchId = true
+                }
+                if (!isPlaceholderTeamCodeStatic(sp.team1Abbrev) && !isPlaceholderTeamCodeStatic(sp.team2Abbrev)) {
+                    val pair = listOf(
+                        sp.team1Abbrev.trim().uppercase(Locale.US),
+                        sp.team2Abbrev.trim().uppercase(Locale.US)
+                    ).sorted()
+                    tokens.add("teams:${pair[0]}_${pair[1]}")
+                    hasStructuredMatchId = true
+                }
+            }
+            if (!hasStructuredMatchId) {
+                val fallback = (pill.cardTitle.ifBlank { pill.text }).trim().lowercase(Locale.US)
+                if (fallback.isNotBlank()) {
+                    tokens.add("title:${pill.packageName.lowercase(Locale.US)}:$fallback")
+                }
+            }
+            return tokens
+        }
+
+        private fun pruneExpiredDismissedSports(nowMs: Long) {
+            val it = dismissedSportsUntilMs.entries.iterator()
+            while (it.hasNext()) {
+                if (it.next().value <= nowMs) {
+                    it.remove()
+                }
+            }
+            if (dismissedSportsUntilMs.size > MAX_DISMISSED_SPORTS_ENTRIES) {
+                val overflow = dismissedSportsUntilMs.size - MAX_DISMISSED_SPORTS_ENTRIES
+                val oldestKeys = dismissedSportsUntilMs.entries
+                    .sortedBy { it.value }
+                    .take(overflow)
+                    .map { it.key }
+                for (k in oldestKeys) {
+                    dismissedSportsUntilMs.remove(k)
+                }
+            }
+        }
+
+        private fun recordSportsPillDismissed(pill: LiveNotificationPill, extraKey: String? = null) {
+            val now = SystemClock.elapsedRealtime()
+            pruneExpiredDismissedSports(now)
+            val expireAt = now + SPORTS_DISMISS_TTL_MS
+            for (token in buildSportsDismissTokens(pill)) {
+                dismissedSportsUntilMs[token] = expireAt
+            }
+            if (!extraKey.isNullOrBlank()) {
+                dismissedSportsUntilMs["key:$extraKey"] = expireAt
+            }
+        }
+
+        internal fun isSportsKeyDismissed(key: String?): Boolean {
+            if (key.isNullOrBlank() || dismissedSportsUntilMs.isEmpty()) return false
+            val token = "key:$key"
+            val until = dismissedSportsUntilMs[token] ?: return false
+            if (until <= SystemClock.elapsedRealtime()) {
+                dismissedSportsUntilMs.remove(token, until)
+                return false
+            }
+            return true
+        }
+
+        private fun isSportsPillDismissed(pill: LiveNotificationPill): Boolean {
+            if (pill.category != LivePillCategory.SPORTS || dismissedSportsUntilMs.isEmpty()) return false
+            val now = SystemClock.elapsedRealtime()
+            for (token in buildSportsDismissTokens(pill)) {
+                val until = dismissedSportsUntilMs[token] ?: continue
+                if (until <= now) {
+                    dismissedSportsUntilMs.remove(token, until)
+                } else {
+                    return true
+                }
+            }
+            return false
+        }
+
+        fun dismissLiveSportsPill(pill: LiveNotificationPill): Boolean {
+            if (pill.category != LivePillCategory.SPORTS) return false
+            recordSportsPillDismissed(pill)
+            val svc = instanceRef?.get()
+            if (svc != null && isConnected) {
+                return svc.handleUserDismissLiveSportsPill(pill)
+            }
+            val current = activeLivePills
+            val remaining = current.filterNot { candidate ->
+                candidate.notificationKey == pill.notificationKey || isSportsPillDismissed(candidate)
+            }
+            val stamped = remaining.mapIndexed { idx, p ->
+                p.copy(stackIndex = idx, stackCount = remaining.size)
+            }
+            activeLivePills = stamped
+            activeLivePill = stamped.firstOrNull()
+            notifyListeners()
+            return true
+        }
+
         fun openActiveMediaApp(context: Context): Boolean {
             val snap = activeMediaSnapshot
             if (snap != null) {
@@ -1200,6 +1316,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         if (isDisplayOffOrDozeNow()) return
         val pkg = sbn.packageName?.trim().orEmpty()
         if (pkg.isEmpty() || pkg == packageName) return
+        if (isSportsKeyDismissed(sbn.key)) return
         if (isIslandPackageMuted(pkg)) return
         if (isSyntheticSamsungMediaProxy(sbn) || isScreenRecordingNotification(sbn)) return
         if (pkg.equals("com.samsung.android.app.aodservice", ignoreCase = true)) return
@@ -1871,6 +1988,42 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             preferredMediaPackage = chosen.packageName
         }
         notifyListeners()
+        return true
+    }
+
+    private fun handleUserDismissLiveSportsPill(pill: LiveNotificationPill): Boolean {
+        val keysToCancel = LinkedHashSet<String>()
+        if (pill.notificationKey.isNotBlank()) keysToCancel.add(pill.notificationKey)
+        for (k in pill.mergedNotificationKeys) {
+            if (k.isNotBlank()) keysToCancel.add(k)
+        }
+        for (key in keysToCancel) {
+            try {
+                cancelNotification(key)
+            } catch (_: Throwable) {
+            }
+        }
+
+        val currentPills = activeLivePills
+        val removedIdx = currentPills.indexOfFirst { it.notificationKey == pill.notificationKey }
+        val remaining = currentPills.filterNot { candidate ->
+            candidate.notificationKey == pill.notificationKey || isSportsPillDismissed(candidate)
+        }
+        val stamped = remaining.mapIndexed { idx, p ->
+            p.copy(stackIndex = idx, stackCount = remaining.size)
+        }
+        val nextSelected = if (stamped.isEmpty()) {
+            selectedLivePillKey = null
+            null
+        } else {
+            val targetIdx = if (removedIdx >= 0) removedIdx.coerceAtMost(stamped.lastIndex) else 0
+            selectedLivePillKey = stamped[targetIdx].notificationKey
+            stamped[targetIdx]
+        }
+        activeLivePills = stamped
+        activeLivePill = nextSelected
+        notifyListeners()
+        scheduleRefresh(150L)
         return true
     }
 
@@ -6118,10 +6271,10 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             if (builtPills.size >= 6) break
             val pkg = sbn.packageName ?: continue
             val isSportsCand = isSportsNotification(sbn, sbn.notification?.extras)
+            if (isSportsCand && isSportsKeyDismissed(sbn.key)) continue
             // Keep one pill per package, except distinct sports games or urgent screen recording/call
             val dedupeKey = if (isSportsCand) "sport:${sbn.key ?: "$pkg:${sbn.id}"}" else pkg
             if (!pillDedupeKeys.add(dedupeKey) && priority < 5) continue
-            pillPackages.add(pkg)
             val isMediaLive = priority == 1
             val matchingController = if (isMediaLive) findTrackedControllerForPackage(pkg) else null
             val hasToken = sbn.notification?.let { hasMediaSessionToken(it) } == true
@@ -6130,6 +6283,11 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             } else {
                 buildLiveNotificationPill(sbn, matchingController, isMedia = isMediaLive)
             } ?: continue
+            if (pill.category == LivePillCategory.SPORTS && isSportsPillDismissed(pill)) {
+                recordSportsPillDismissed(pill, extraKey = sbn.key)
+                continue
+            }
+            pillPackages.add(pkg)
 
             // Deduplicate matching sports games posted simultaneously by Google Sports and
             // Samsung AlwaysOnDisplay Now Bar: index by BOTH kgMid and canonical team pair so
@@ -6206,6 +6364,15 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     } else {
                         primary.bgColor
                     }
+                    val combinedMergedKeys = buildList {
+                        addAll(primary.mergedNotificationKeys)
+                        addAll(secondary.mergedNotificationKeys)
+                        if (secondary.notificationKey.isNotBlank() &&
+                            secondary.notificationKey != primary.notificationKey
+                        ) {
+                            add(secondary.notificationKey)
+                        }
+                    }.distinct()
                     builtPills[existingIdx] = primary.copy(
                         bgColor = mergedBg,
                         text = mergedLabel,
@@ -6213,7 +6380,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                         sportsScore = mergedScore,
                         detailText = primary.detailText.ifBlank { secondary.detailText },
                         contentIntent = primary.contentIntent ?: secondary.contentIntent,
-                        actions = if (primary.actions.isNotEmpty()) primary.actions else secondary.actions
+                        actions = if (primary.actions.isNotEmpty()) primary.actions else secondary.actions,
+                        mergedNotificationKeys = combinedMergedKeys
                     )
                     for (lk in lookupKeys) sportsMatchupIndexByKey[lk] = existingIdx
                     if (mergedScore != null) {
@@ -6345,6 +6513,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         for (sbn in sbns) {
             val pkg = sbn.packageName ?: continue
             if (pkg == packageName || isPackageIgnored(pkg)) continue
+            if (isSportsKeyDismissed(sbn.key)) continue
             if (isSyntheticSamsungMediaProxy(sbn)) continue
             if (isScreenRecordingNotification(sbn)) continue
             val notif = sbn.notification ?: continue

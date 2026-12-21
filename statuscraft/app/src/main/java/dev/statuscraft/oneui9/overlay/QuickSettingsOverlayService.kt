@@ -3125,6 +3125,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
             },
             onUserInteraction = {
                 scheduleLiveCardAutoDismiss(OverlayRenderBus.snapshot.config.mediaPlayer)
+            },
+            onSwipeDismissStarted = {
+                mainHandler.removeCallbacks(liveCardChronoTicker)
+                mainHandler.removeCallbacks(liveCardAutoDismissRunnable)
+                liveCardDismissing = true
+            },
+            onSwipeDismissSports = { dismissedPill ->
+                detachLiveActivityCardImmediate()
+                StatusCraftNotificationListener.dismissLiveSportsPill(dismissedPill)
+                restoreCompactIslandIfApplicable()
             }
         )
         card.bindPill(pill, mp, oneUi95Style = oneUi95Style)

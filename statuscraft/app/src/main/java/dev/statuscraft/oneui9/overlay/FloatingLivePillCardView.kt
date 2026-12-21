@@ -1,5 +1,7 @@
 package dev.statuscraft.oneui9.overlay
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Bitmap
@@ -54,7 +56,9 @@ internal class FloatingLivePillCardView(
     private val onOpenAppRequested: () -> Unit,
     private val onActionClicked: (String, Int, LivePillAction) -> Unit,
     private val onCycleActivity: (Boolean) -> Unit,
-    private val onUserInteraction: () -> Unit
+    private val onUserInteraction: () -> Unit,
+    private val onSwipeDismissStarted: (() -> Unit)? = null,
+    private val onSwipeDismissSports: ((LiveNotificationPill) -> Unit)? = null
 ) : FrameLayout(context), BlurHostableOverlayView {
 
     private val cardContainer: LinearLayout
@@ -104,6 +108,12 @@ internal class FloatingLivePillCardView(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(12f)
     private var swipeStartX = 0f
     private var swipeStartY = 0f
+    private var swipeLastRawX = 0f
+    private var swipeLastMoveTimeMs = 0L
+    private var swipeVelocityX = 0f
+    private var isSwipingDismiss = false
+    private var swipeCrossedThreshold = false
+    private var swipeDismissInFlight = false
     private var currentPill: LiveNotificationPill? = null
     private var lastBoundPill: LiveNotificationPill? = null
     private var lastBoundMp: MediaPlayerConfig? = null
@@ -132,6 +142,10 @@ internal class FloatingLivePillCardView(
             removeCallbacks(it)
         }
         pendingStackFlipRunnable = null
+        isSwipingDismiss = false
+        swipeCrossedThreshold = false
+        swipeDismissInFlight = false
+        swipeVelocityX = 0f
         animate().setListener(null).cancel()
         cardContainer.animate().setListener(null).cancel()
         animationTargetView?.animate()?.setListener(null)?.cancel()
@@ -1242,6 +1256,7 @@ internal class FloatingLivePillCardView(
         pendingEnterRunnable?.let { target.removeCallbacks(it) }
         pendingEnterRunnable = null
         target.animate().setListener(null).cancel()
+        target.translationX = 0f
         if (fromDynamicIsland) {
             target.alpha = 0f
             target.translationY = -dp(10).toFloat()
@@ -1260,6 +1275,7 @@ internal class FloatingLivePillCardView(
                 }
                 target.animate()
                     .alpha(1f)
+                    .translationX(0f)
                     .translationY(0f)
                     .scaleX(1f)
                     .scaleY(1f)
@@ -1277,6 +1293,7 @@ internal class FloatingLivePillCardView(
         target.scaleY = 0.96f
         target.animate()
             .alpha(1f)
+            .translationX(0f)
             .translationY(0f)
             .scaleX(1f)
             .scaleY(1f)
@@ -1326,6 +1343,7 @@ internal class FloatingLivePillCardView(
         pendingStackFlipRunnable = null
         target.animate().setListener(null).cancel()
         target.alpha = 0f
+        target.translationX = 0f
         target.translationY = dp(24).toFloat()
         target.scaleX = 0.93f
         target.scaleY = 0.93f
@@ -1335,6 +1353,7 @@ internal class FloatingLivePillCardView(
             target.pivotY = (target.height / 2f).coerceAtLeast(1f)
             target.animate()
                 .alpha(1f)
+                .translationX(0f)
                 .translationY(0f)
                 .scaleX(1f)
                 .scaleY(1f)
@@ -1374,11 +1393,13 @@ internal class FloatingLivePillCardView(
         target.pivotX = (target.width / 2f).coerceAtLeast(1f)
         target.pivotY = (target.height / 2f).coerceAtLeast(1f)
         target.alpha = 0.72f
+        target.translationX = 0f
         target.translationY = dp(16).toFloat()
         target.scaleX = 0.95f
         target.scaleY = 0.95f
         target.animate()
             .alpha(1f)
+            .translationX(0f)
             .translationY(0f)
             .scaleX(1f)
             .scaleY(1f)
@@ -1387,7 +1408,88 @@ internal class FloatingLivePillCardView(
             .start()
     }
 
+    private fun playSwipeDismissAnimation(directionSign: Float, onDone: () -> Unit) {
+        val target = resolvedAnimTarget()
+        pendingEnterRunnable?.let { target.removeCallbacks(it) }
+        pendingEnterRunnable = null
+        pendingStackFlipRunnable?.let { target.removeCallbacks(it) }
+        pendingStackFlipRunnable = null
+        target.animate().setListener(null).cancel()
+        val targetX = directionSign * (width.coerceAtLeast(dp(280)) * 1.05f)
+        var cancelled = false
+        target.animate()
+            .translationX(targetX)
+            .scaleX(0.92f)
+            .scaleY(0.92f)
+            .alpha(0f)
+            .setDuration(185L)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    target.animate().setListener(null)
+                    if (!cancelled) {
+                        onDone()
+                    }
+                }
+            })
+            .start()
+    }
+
+    private fun canSwipeDismissCurrentPill(): Boolean =
+        currentPill?.category == LivePillCategory.SPORTS && onSwipeDismissSports != null
+
+    private fun resolveSwipeDismissThresholdPx(): Float =
+        maxOf(dp(72).toFloat(), width * 0.26f)
+
+    private fun updateSwipeVelocity(ev: MotionEvent) {
+        val dtMs = ev.eventTime - swipeLastMoveTimeMs
+        if (dtMs in 1L..120L) {
+            val instantVx = ((ev.rawX - swipeLastRawX) / dtMs) * 1000f
+            swipeVelocityX = if (swipeVelocityX == 0f) {
+                instantVx
+            } else {
+                swipeVelocityX * 0.45f + instantVx * 0.55f
+            }
+        } else if (dtMs > 120L) {
+            swipeVelocityX = 0f
+        }
+        swipeLastRawX = ev.rawX
+        swipeLastMoveTimeMs = ev.eventTime
+    }
+
+    private fun applySwipeDragVisuals(dx: Float) {
+        val target = resolvedAnimTarget()
+        target.translationX = dx
+        val fadeRange = (width.takeIf { it > 0 }?.toFloat() ?: dp(300).toFloat()) * 0.72f
+        target.alpha = (1f - (abs(dx) / fadeRange)).coerceIn(0.28f, 1f)
+        val crossed = abs(dx) >= resolveSwipeDismissThresholdPx()
+        if (crossed && !swipeCrossedThreshold) {
+            swipeCrossedThreshold = true
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        } else if (!crossed && swipeCrossedThreshold) {
+            swipeCrossedThreshold = false
+        }
+    }
+
+    private fun snapBackAfterSwipeCancel() {
+        val target = resolvedAnimTarget()
+        target.animate()
+            .setListener(null)
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(180L)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .start()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (swipeDismissInFlight) {
+            return true
+        }
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             onDismissRequested(true)
             return true
@@ -1399,14 +1501,31 @@ internal class FloatingLivePillCardView(
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (swipeDismissInFlight) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 swipeStartX = ev.rawX
                 swipeStartY = ev.rawY
+                swipeLastRawX = ev.rawX
+                swipeLastMoveTimeMs = ev.eventTime
+                swipeVelocityX = 0f
+                isSwipingDismiss = false
+                swipeCrossedThreshold = false
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = ev.rawX - swipeStartX
                 val dy = ev.rawY - swipeStartY
+                updateSwipeVelocity(ev)
+                if (canSwipeDismissCurrentPill() &&
+                    abs(dx) > touchSlop &&
+                    abs(dx) > abs(dy) * 1.15f
+                ) {
+                    isSwipingDismiss = true
+                    resolvedAnimTarget().animate().setListener(null).cancel()
+                    onUserInteraction()
+                    applySwipeDragVisuals(dx)
+                    return true
+                }
                 if (dy < -touchSlop * 2.2f && abs(dy) > abs(dx) * 1.4f) {
                     onDismissRequested(false)
                     return true
@@ -1421,7 +1540,8 @@ internal class FloatingLivePillCardView(
                     swipeStartY = ev.rawY
                     return true
                 }
-                if ((currentPill?.stackCount ?: 1) > 1 &&
+                if (!canSwipeDismissCurrentPill() &&
+                    (currentPill?.stackCount ?: 1) > 1 &&
                     abs(dx) > touchSlop * 2.4f &&
                     abs(dx) > abs(dy) * 1.5f
                 ) {
@@ -1437,9 +1557,83 @@ internal class FloatingLivePillCardView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-            onDismissRequested(true)
-            return true
+        if (swipeDismissInFlight) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_OUTSIDE -> {
+                onDismissRequested(true)
+                return true
+            }
+            MotionEvent.ACTION_DOWN -> {
+                swipeStartX = event.rawX
+                swipeStartY = event.rawY
+                swipeLastRawX = event.rawX
+                swipeLastMoveTimeMs = event.eventTime
+                swipeVelocityX = 0f
+                isSwipingDismiss = false
+                swipeCrossedThreshold = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - swipeStartX
+                val dy = event.rawY - swipeStartY
+                updateSwipeVelocity(event)
+                if (!isSwipingDismiss &&
+                    canSwipeDismissCurrentPill() &&
+                    abs(dx) > touchSlop &&
+                    abs(dx) > abs(dy) * 1.15f
+                ) {
+                    isSwipingDismiss = true
+                    resolvedAnimTarget().animate().setListener(null).cancel()
+                    onUserInteraction()
+                }
+                if (isSwipingDismiss) {
+                    applySwipeDragVisuals(dx)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (isSwipingDismiss) {
+                    isSwipingDismiss = false
+                    swipeCrossedThreshold = false
+                    snapBackAfterSwipeCancel()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (isSwipingDismiss) {
+                    isSwipingDismiss = false
+                    swipeCrossedThreshold = false
+                    val dx = event.rawX - swipeStartX
+                    val thresholdPx = resolveSwipeDismissThresholdPx()
+                    val effectiveVx = if (event.eventTime - swipeLastMoveTimeMs <= 120L) {
+                        swipeVelocityX
+                    } else {
+                        0f
+                    }
+                    val isFastFling = abs(effectiveVx) >= dp(520).toFloat() &&
+                        abs(dx) >= dp(28).toFloat() &&
+                        (effectiveVx * dx > 0f)
+                    val pill = currentPill
+                    val dismissCb = onSwipeDismissSports
+                    if ((abs(dx) >= thresholdPx || isFastFling) &&
+                        pill != null &&
+                        pill.category == LivePillCategory.SPORTS &&
+                        dismissCb != null
+                    ) {
+                        swipeDismissInFlight = true
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        onSwipeDismissStarted?.invoke()
+                        val dir = if (dx >= 0f) 1f else -1f
+                        playSwipeDismissAnimation(dir) {
+                            dismissCb(pill)
+                        }
+                    } else {
+                        onUserInteraction()
+                        snapBackAfterSwipeCancel()
+                    }
+                    return true
+                }
+            }
         }
         return super.onTouchEvent(event)
     }

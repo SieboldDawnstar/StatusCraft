@@ -123,7 +123,8 @@ data class LiveNotificationPill(
     val progressMax: Int = 0,
     val progressIndeterminate: Boolean = false,
     val stackIndex: Int = 0,
-    val stackCount: Int = 1
+    val stackCount: Int = 1,
+    val mergedNotificationKeys: List<String> = emptyList()
 )
 
 object StatusBarRenderer {
