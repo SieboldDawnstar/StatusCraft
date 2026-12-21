@@ -2367,6 +2367,15 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         return false
     }
 
+    private fun isGoogleOrSamsungSportsHost(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return p == "com.google.android.googlequicksearchbox" ||
+            p == "com.samsung.android.smartsuggestions" ||
+            p == "com.google.android.as" ||
+            p == "com.samsung.android.app.aodservice" ||
+            p == "com.android.systemui"
+    }
+
     private fun isKnownSportsPackage(pkg: String): Boolean {
         val p = pkg.lowercase()
         return p.contains("espn") ||
@@ -2380,19 +2389,93 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             p.contains("yahoosports") ||
             p.contains("nbcsports") ||
             p.contains("foxsports") ||
+            p.contains("tntsports") ||
             p.contains("365scores") ||
             p.contains("onefootball") ||
             p.contains("eurosport") ||
+            p.contains("sportsalerts") ||
+            p.contains("lunosoftware") ||
+            p.contains("realsports") ||
+            p.contains("actionnetwork") ||
+            p.contains("bundesliga") ||
+            p.contains("premierleague") ||
+            p.contains("formula1") ||
+            p.contains("pgatour") ||
+            p.contains("sleeperbot") ||
+            p.contains("draftkings") ||
+            p.contains("fanduel") ||
             p.contains("mlbam") ||
             p.contains(".mlb.") ||
             p.contains(".nba.") ||
             p.contains(".nfl.") ||
             p.contains(".nhl.") ||
+            p.contains(".wnba.") ||
+            p.contains(".mls.") ||
             p.contains("cricbuzz") ||
             p.contains("espncricinfo") ||
             p.contains("dazn") ||
             p.contains("theathletic") ||
-            p.contains("sports")
+            p.endsWith(".sports") ||
+            p.contains(".sports.")
+    }
+
+    private fun isDefinitelyNonSportsPackage(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        if (p.isBlank()) return false
+        return p == "com.google.android.gm" ||
+            p.startsWith("com.microsoft.office.outlook") ||
+            p.startsWith("com.samsung.android.email") ||
+            p.contains(".email") ||
+            p.contains(".mail") ||
+            p.contains("protonmail") ||
+            p.contains("bluemail") ||
+            p.contains("thunderbird") ||
+            p.contains("k9") ||
+            p == "com.google.android.apps.messaging" ||
+            p == "com.samsung.android.messaging" ||
+            p.startsWith("com.whatsapp") ||
+            p.startsWith("org.telegram") ||
+            p.startsWith("com.discord") ||
+            p.startsWith("com.slack") ||
+            p.startsWith("com.facebook.orca") ||
+            p.startsWith("com.facebook.katana") ||
+            p.startsWith("com.instagram.") ||
+            p.startsWith("com.snapchat.") ||
+            p.startsWith("org.thoughtcrime.securesms") ||
+            p.startsWith("com.microsoft.teams") ||
+            p.startsWith("com.google.android.apps.dynamite") ||
+            p.startsWith("com.amazon.") ||
+            p.startsWith("com.ups.") ||
+            p.startsWith("com.fedex.") ||
+            p.startsWith("com.usps.") ||
+            p.startsWith("com.dhl.") ||
+            p.startsWith("com.shopify.arrive") ||
+            p.startsWith("com.aftership.") ||
+            p.contains("parcel") ||
+            p.contains("tracking") ||
+            p.startsWith("com.ebay.") ||
+            p.startsWith("com.walmart.") ||
+            p.startsWith("com.target.") ||
+            p.startsWith("com.bestbuy.") ||
+            p.startsWith("com.samsung.ecomm") ||
+            p.startsWith("com.uber") ||
+            p.startsWith("me.lyft.") ||
+            p.startsWith("com.dd.doordash") ||
+            p.startsWith("com.grubhub") ||
+            p.startsWith("com.instacart") ||
+            p.startsWith("com.postmates") ||
+            p.startsWith("com.deliveroo") ||
+            p.startsWith("com.tinder") ||
+            p.startsWith("com.bumble") ||
+            p.startsWith("co.hinge") ||
+            p.startsWith("com.paypal.") ||
+            p.startsWith("com.venmo") ||
+            p.startsWith("com.squareup.cash") ||
+            p.startsWith("com.google.android.calendar") ||
+            p.startsWith("com.samsung.android.calendar") ||
+            p.startsWith("com.google.android.keep") ||
+            p.startsWith("com.samsung.android.app.notes") ||
+            p == "com.sec.android.daemonapp"
     }
 
     private fun hasNonSportsNowBarCue(channel: String, tag: String, combinedLower: String): Boolean {
@@ -2401,12 +2484,106 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             "commute", "traffic", "navigation", "maps", "timer", "stopwatch",
             "alarm", "voice_record", "screen_record", "delivery", "rideshare",
             "uber", "lyft", "doordash", "instacart", "workout", "interpreter",
-            "translate", "calendar", "reminder"
+            "translate", "calendar", "reminder",
+            "shipped", "shipping", "shipment", "package", "parcel", "tracking",
+            "your order", "order #", "order has", "out for delivery",
+            "estimated delivery", "after delivery", "arriving", "courier",
+            "usps", "fedex", "dhl", "amazon", "invoice", "receipt", "refund",
+            "statement", "payment", "verification code", "security code",
+            "one-time", "unsubscribe", "inbox", "business days", "days after",
+            "samsung account"
         )
         return nonSportsWords.any { w ->
             channel.contains(w) || tag.contains(w) || combinedLower.contains(w)
         }
     }
+
+    private fun hasDisqualifyingNonSportsActions(notif: Notification?): Boolean {
+        val actions = notif?.actions ?: return false
+        val badActionLabels = setOf(
+            "archive", "mark as read", "mark read", "reply", "reply all",
+            "forward", "unsubscribe", "track", "track package", "track order",
+            "track delivery", "view order", "snooze", "call driver", "contact driver",
+            "tip driver", "rate trip", "delete"
+        )
+        for (a in actions) {
+            if (a == null) continue
+            if (!a.remoteInputs.isNullOrEmpty()) return true
+            val title = a.title?.toString()?.trim()?.lowercase().orEmpty()
+            if (title in badActionLabels) return true
+        }
+        return false
+    }
+
+    private fun isDefinitelyNonSportsNotification(
+        sbn: StatusBarNotification,
+        notif: Notification?,
+        extras: Bundle?,
+        extraTextLower: String = ""
+    ): Boolean {
+        val pkg = sbn.packageName?.lowercase().orEmpty()
+        if (isDefinitelyNonSportsPackage(pkg)) return true
+
+        val isKnownSports = isKnownSportsPackage(pkg)
+        if (!isKnownSports) {
+            val cat = notif?.category?.lowercase().orEmpty()
+            if (cat == Notification.CATEGORY_EMAIL ||
+                cat == Notification.CATEGORY_MESSAGE ||
+                cat == Notification.CATEGORY_SOCIAL ||
+                cat == Notification.CATEGORY_CALL ||
+                cat == Notification.CATEGORY_TRANSPORT ||
+                cat == Notification.CATEGORY_ALARM ||
+                cat == Notification.CATEGORY_REMINDER ||
+                cat == Notification.CATEGORY_EVENT ||
+                cat == Notification.CATEGORY_PROMO ||
+                cat == Notification.CATEGORY_ERROR ||
+                cat == Notification.CATEGORY_SYSTEM ||
+                cat == Notification.CATEGORY_NAVIGATION ||
+                cat == "stopwatch" ||
+                cat == "workout" ||
+                cat == "location_sharing" ||
+                cat == "delivery" ||
+                cat == "rideshare"
+            ) {
+                return true
+            }
+            if (hasDisqualifyingNonSportsActions(notif)) return true
+        }
+
+        val channel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notif?.channelId?.lowercase().orEmpty()
+        } else {
+            ""
+        }
+        val tag = sbn.tag?.lowercase().orEmpty()
+        val combinedLower = buildString {
+            extras?.getCharSequence(Notification.EXTRA_TITLE)?.let { append(it).append(' ') }
+            extras?.getCharSequence(Notification.EXTRA_TEXT)?.let { append(it).append(' ') }
+            extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.let { append(it).append(' ') }
+            extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.let { append(it).append(' ') }
+            notif?.tickerText?.let { append(it).append(' ') }
+            if (extraTextLower.isNotBlank()) append(extraTextLower)
+        }.lowercase()
+        if (hasNonSportsNowBarCue(channel, tag, combinedLower)) return true
+        return false
+    }
+
+    private val nonSportsRangeWords = setOf(
+        "days", "day", "hours", "hour", "hrs", "hr", "mins", "min", "minutes", "minute",
+        "seconds", "second", "secs", "sec", "weeks", "week", "months", "month", "years", "year",
+        "am", "pm", "items", "item", "pages", "page", "percent", "pct", "dollars", "usd", "eur", "gbp",
+        "account", "order", "orders", "delivery", "shipping", "shipped", "tracking", "package", "parcel",
+        "business", "working", "approx", "about", "around", "within", "between", "from", "after",
+        "before", "until", "through", "ages", "age", "steps", "miles", "mi", "km", "feet", "ft",
+        "inches", "lbs", "oz", "kg", "mg", "gb", "mb", "kb", "degrees", "room", "rooms", "unit",
+        "units", "suite", "apt", "box", "code", "pin", "zip", "ext", "line", "lines", "version",
+        "part", "chapter", "section", "size", "sizes", "pack", "count", "qty", "number", "no", "num",
+        "id", "ref", "invoice", "receipt", "total", "save", "off", "discount", "up", "to", "of",
+        "in", "on", "at", "for", "the", "your", "our", "my", "his", "her", "their", "this", "that",
+        "with", "per", "each", "est", "eta", "arriving", "takes", "allow", "please", "valid",
+        "expires", "open", "closed", "mon", "tue", "wed", "thu", "fri", "sat", "sun",
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"
+    )
 
     private fun looksLikeSportsTextCue(text: String): Boolean {
         val clean = text.trim()
@@ -2414,8 +2591,25 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val low = clean.lowercase()
         // Reject obvious non-score clock strings like "12:34 PM"
         if (Regex("^\\d{1,2}:\\d{2}(\\s*(am|pm))?$").matches(low)) return false
-        if (Regex("\\b[a-z]{2,14}\\s+\\d{1,3}\\s*[-–—,]\\s*[a-z]{2,14}\\s+\\d{1,3}\\b").containsMatchIn(low)) return true
-        if (Regex("\\b[a-z0-9]{2,14}\\s+\\d{1,3}\\s*[-–—]\\s*\\d{1,3}\\s+[a-z0-9]{2,14}\\b").containsMatchIn(low)) return true
+        // Reject obvious shipping / time-range / email prose
+        if (hasNonSportsNowBarCue("", "", low)) return false
+
+        val teamScorePairRe = Regex("\\b([a-z]{2,14})\\s+\\d{1,3}\\s*[-–—,]\\s*([a-z]{2,14})\\s+\\d{1,3}\\b")
+        for (m in teamScorePairRe.findAll(low)) {
+            val w1 = m.groupValues[1]
+            val w2 = m.groupValues[2]
+            if (w1 !in nonSportsRangeWords && w2 !in nonSportsRangeWords) {
+                return true
+            }
+        }
+        val flankedScoreRe = Regex("\\b([a-z]{2,14})\\s+\\d{1,3}\\s*[-–—]\\s*\\d{1,3}\\s+([a-z]{2,14})\\b")
+        for (m in flankedScoreRe.findAll(low)) {
+            val w1 = m.groupValues[1]
+            val w2 = m.groupValues[2]
+            if (w1 !in nonSportsRangeWords && w2 !in nonSportsRangeWords) {
+                return true
+            }
+        }
         if (Regex("\\b(beat|beats|defeat|defeats|def\\.|lead|leads|leading|trail|trails|trailing|top|tops|edge|edges|rout|routs|tie|ties|tied|win|wins|won|over)\\b").containsMatchIn(low) &&
             Regex("\\b\\d{1,3}\\s*[-–—]\\s*\\d{1,3}\\b").containsMatchIn(low)
         ) {
@@ -2446,31 +2640,49 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         val probeTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val probeText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val probeBigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
         val probeSub = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+        val probeTicker = notif?.tickerText?.toString().orEmpty()
         val probePrimary = extras?.getCharSequence("android.ongoingActivityNoti.nowbarPrimaryInfo")?.toString()
             ?: extras?.getCharSequence("android.ongoingActivityNoti.primaryInfo")?.toString().orEmpty()
         val probeSecondary = extras?.getCharSequence("android.ongoingActivityNoti.nowbarSecondaryInfo")?.toString()
             ?: extras?.getCharSequence("android.ongoingActivityNoti.secondaryInfo")?.toString().orEmpty()
         val probeChip = extras?.getCharSequence("android.ongoingActivityNoti.chipExpandedText")?.toString()
             ?: extras?.getCharSequence("android.ongoingActivityNoti.chipText")?.toString().orEmpty()
-        val combinedProbe = "$probeTitle $probeText $probeSub $probePrimary $probeSecondary $probeChip"
+        val combinedProbe = "$probeTitle $probeText $probeBigText $probeSub $probeTicker $probePrimary $probeSecondary $probeChip"
         val combinedLower = combinedProbe.lowercase()
 
+        // Layer 1: Hard block emails, messaging, shipping/package tracking, delivery, shopping, etc.
+        if (isDefinitelyNonSportsNotification(sbn, notif, extras, combinedLower)) return false
+
+        // Layer 2a: Known dedicated sports apps
         if (isKnownSportsPackage(pkg)) return true
-        if (channel.contains("sport") || channel.contains("score") || channel.contains("live_game") || channel.contains("match")) {
-            return true
-        }
-        if (tag.contains("sport") || key.contains("sport") || tag.contains("score") || key.contains("score") ||
-            tag.contains("pinned_game") || tag.contains("live_game") ||
-            ((groupKey.contains("sport") || notifGroup.contains("sport") || groupKey.contains("score") || notifGroup.contains("score")) &&
-                !hasNonSportsNowBarCue(channel, tag, combinedLower))
-        ) {
-            return true
-        }
+
+        val isGoogleOrSamsungHost = isGoogleOrSamsungSportsHost(pkg)
+
+        // Check explicit sports metadata (avoiding generic "match" or internal "score" keys on unrelated apps)
+        val hasExplicitSportsChannel = channel.contains("sport") ||
+            channel.contains("live_game") ||
+            channel.contains("pinned_game") ||
+            channel.contains("scoreboard") ||
+            (isGoogleOrSamsungHost && channel.contains("score"))
+        if (hasExplicitSportsChannel) return true
+
+        val hasExplicitSportsTagOrGroup = tag.contains("sport") ||
+            key.contains("sport") ||
+            tag.contains("pinned_game") ||
+            tag.contains("live_game") ||
+            tag.contains("scoreboard") ||
+            groupKey.contains("sport") ||
+            notifGroup.contains("sport") ||
+            (isGoogleOrSamsungHost && (tag.contains("score") || key.contains("score") || groupKey.contains("score") || notifGroup.contains("score")))
+        if (hasExplicitSportsTagOrGroup) return true
         if (extras != null) {
             for (k in extras.keySet()) {
                 val lk = k.lowercase()
-                if (lk.contains("sport") || lk.contains("score")) return true
+                if (lk.contains("sport") || (isGoogleOrSamsungHost && lk.contains("sportsscore"))) {
+                    return true
+                }
                 val v = try {
                     @Suppress("DEPRECATION")
                     extras.get(k)
@@ -2483,25 +2695,24 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     vs.contains("live_sports") ||
                     vs.contains("nowbar_sports") ||
                     vs.contains("sports_ongoing") ||
+                    vs.contains("sportsscore:") ||
                     vs.contains("sports from google")
                 ) {
                     return true
                 }
             }
         }
-        if (looksLikeSportsTextCue(combinedProbe) && !hasNonSportsNowBarCue(channel, tag, combinedLower)) {
-            return true
+        // Layer 2b: Google Sports & Samsung Now Bar hosts — allow verified Now Bar / text-cue matches
+        if (isGoogleOrSamsungHost) {
+            if (hasSamsungNowBarExtras(extras) && !hasNonSportsNowBarCue(channel, tag, combinedLower)) {
+                return true
+            }
+            if (looksLikeSportsTextCue(combinedProbe) && !hasNonSportsNowBarCue(channel, tag, combinedLower)) {
+                return true
+            }
         }
-        val isGoogleOrSamsungHost = pkg == "com.google.android.googlequicksearchbox" ||
-            pkg == "com.samsung.android.smartsuggestions" ||
-            pkg == "com.google.android.as" ||
-            pkg == "com.samsung.android.app.aodservice"
-        if (isGoogleOrSamsungHost &&
-            hasSamsungNowBarExtras(extras) &&
-            !hasNonSportsNowBarCue(channel, tag, combinedLower)
-        ) {
-            return true
-        }
+        // Arbitrary unknown third-party apps must never be promoted to Live Sports purely from
+        // incidental hyphenated numbers (e.g. "15 - 45 days") in body prose.
         return false
     }
 
@@ -5533,7 +5744,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 notif.tickerText?.let { append(it) }
             }
             if (!isGoogleChimeTextAlert &&
-                (isOngoing || isPinnedNoClear || hasCustomView || looksLikeSportsTextCue(probeCombined))
+                (isOngoing || isPinnedNoClear || hasCustomView ||
+                    (isKnownSportsPackage(pkg) && looksLikeSportsTextCue(probeCombined)))
             ) {
                 return 3
             }
@@ -5770,10 +5982,13 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             extrasChronoFallback != null -> extrasChronoFallback.second || rawCountDown
             else -> rawCountDown
         }
-        val rvDetectedSports = !prelimIsSports && !isMedia && !isScreenRec && !showChrono &&
+        val rvJoined = if (rvTextsCached.isNotEmpty()) rvTextsCached.joinToString(" ") else ""
+        val rvEligibleForSports = !prelimIsSports && !isMedia && !isScreenRec && !showChrono &&
             prelimCategory == LivePillCategory.GENERIC &&
-            (rvTextsCached.any { looksLikeSportsTextCue(it) } ||
-                looksLikeSportsTextCue(rvTextsCached.joinToString(" ")))
+            (isKnownSportsPackage(pkg) || isGoogleOrSamsungSportsHost(pkg)) &&
+            !isDefinitelyNonSportsNotification(sbn, notif, extras, rvJoined)
+        val rvDetectedSports = rvEligibleForSports &&
+            (rvTextsCached.any { looksLikeSportsTextCue(it) } || looksLikeSportsTextCue(rvJoined))
         val isSports = !isMedia && !isScreenRec && !showChrono && (prelimIsSports || rvDetectedSports)
         val effectiveRvInfo = if (rvDetectedSports && rvInfo?.perViewLogos.isNullOrEmpty()) {
             extractNotificationRemoteViewsLiveInfo(
