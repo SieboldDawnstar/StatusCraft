@@ -17,8 +17,25 @@ object SvgPathParser {
     )
 
     private val IGNORED_TAGS = setOf("defs", "clippath", "mask", "pattern", "script", "style", "title", "desc")
+    private val VIEWBOX_SPLIT_REGEX = Regex("\\s+|,")
     private const val MAX_SVG_CHARS = 512 * 1024
     private const val MAX_VECTOR_PATHS = 512
+
+    private fun normalizeSvgColor(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase()
+        if (lower == "none" || lower == "transparent") return lower
+        if (lower == "currentcolor") return null
+        if (trimmed.startsWith('#')) {
+            return when (trimmed.length) {
+                4 -> "#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}"
+                5 -> "#${trimmed[4]}${trimmed[4]}${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}"
+                else -> trimmed
+            }
+        }
+        return trimmed
+    }
 
     fun parseSvg(svgText: String, filename: String, tintMode: String): ImportedSvgIcon {
         val cleaned = svgText.trim()
@@ -52,8 +69,10 @@ object SvgPathParser {
                 }
 
                 val parent = styleStack.last()
-                val curFill = attr(parser, "fill") ?: attr(parser, "android:fillColor") ?: parent.fill
-                val curStroke = attr(parser, "stroke") ?: attr(parser, "android:strokeColor") ?: parent.stroke
+                val rawFill = attr(parser, "fill") ?: attr(parser, "android:fillColor")
+                val rawStroke = attr(parser, "stroke") ?: attr(parser, "android:strokeColor")
+                val curFill = if (rawFill != null) normalizeSvgColor(rawFill) else parent.fill
+                val curStroke = if (rawStroke != null) normalizeSvgColor(rawStroke) else parent.stroke
                 val curStrokeW = attr(parser, "stroke-width") ?: attr(parser, "android:strokeWidth") ?: parent.strokeWidth
                 val curOpacity = attr(parser, "opacity") ?: attr(parser, "fill-opacity") ?: attr(parser, "android:fillAlpha") ?: parent.opacity
                 styleStack.addLast(StyleFrame(curFill, curStroke, curStrokeW, curOpacity))
@@ -62,7 +81,7 @@ object SvgPathParser {
                     "svg" -> {
                         val vb = attr(parser, "viewBox")
                         if (!vb.isNullOrBlank()) {
-                            val parts = vb.trim().split(Regex("\\s+|,")).mapNotNull { it.toFloatOrNull() }
+                            val parts = vb.trim().split(VIEWBOX_SPLIT_REGEX).mapNotNull { it.toFloatOrNull() }
                             if (parts.size == 4 && parts[2] > 0f && parts[3] > 0f) {
                                 vw = parts[2]
                                 vh = parts[3]
@@ -243,11 +262,15 @@ object SvgPathParser {
             val fillAttr = if (tintMode == "monochrome") {
                 if (hasFill || !hasStroke) "android:fillColor=\"#FFFFFFFF\"" else ""
             } else {
-                val fill = p.fill ?: "#FFFFFFFF"
+                val fill = p.fill?.takeUnless { it.equals("currentColor", ignoreCase = true) } ?: "#FFFFFFFF"
                 if (fill == "none") "" else "android:fillColor=\"${escapeXmlAttr(fill)}\""
             }
             val strokeAttr = if (hasStroke) {
-                val sc = if (tintMode == "monochrome") "#FFFFFFFF" else p.stroke.orEmpty()
+                val sc = if (tintMode == "monochrome") {
+                    "#FFFFFFFF"
+                } else {
+                    p.stroke?.takeUnless { it.equals("currentColor", ignoreCase = true) } ?: "#FFFFFFFF"
+                }
                 val sw = p.strokeWidth ?: "1.8"
                 " android:strokeColor=\"${escapeXmlAttr(sc)}\" android:strokeWidth=\"${escapeXmlAttr(sw)}\""
             } else {

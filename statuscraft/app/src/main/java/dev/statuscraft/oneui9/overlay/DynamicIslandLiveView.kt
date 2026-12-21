@@ -95,12 +95,56 @@ internal class IslandRimDrawable(
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rectF = RectF()
     private val glowRectF = RectF()
+    private var cachedWidth: Float = -1f
+    private var cachedHeight: Float = -1f
+    private var cachedGlowShader: LinearGradient? = null
+    private var cachedFillShader: LinearGradient? = null
+    private var cachedStrokeShader: LinearGradient? = null
+
+    override fun onBoundsChange(bounds: android.graphics.Rect) {
+        super.onBoundsChange(bounds)
+        cachedWidth = -1f
+        cachedHeight = -1f
+    }
+
+    private fun ensureShaders(w: Float, h: Float) {
+        if (cachedWidth == w && cachedHeight == h) return
+        cachedWidth = w
+        cachedHeight = h
+        val glowStart = when (borderStyle) {
+            "auto_accent" -> accentColor
+            else -> customStartColor
+        }
+        val glowEnd = when (borderStyle) {
+            "auto_accent" -> accentColor
+            "gradient", "neon_glow" -> customEndColor
+            else -> customStartColor
+        }
+        cachedGlowShader = if (glowStart != glowEnd) {
+            LinearGradient(0f, 0f, w, h, glowStart, glowEnd, Shader.TileMode.CLAMP)
+        } else {
+            null
+        }
+        cachedFillShader = if (fillStartColor != fillEndColor) {
+            LinearGradient(0f, 0f, w, h, fillStartColor, fillEndColor, Shader.TileMode.CLAMP)
+        } else {
+            null
+        }
+        cachedStrokeShader = when {
+            borderStyle == "gradient" ->
+                LinearGradient(0f, 0f, w, h, customStartColor, customEndColor, Shader.TileMode.CLAMP)
+            borderStyle == "neon_glow" && customStartColor != customEndColor ->
+                LinearGradient(0f, 0f, w, h, customStartColor, customEndColor, Shader.TileMode.CLAMP)
+            else -> null
+        }
+    }
 
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.width() <= 0 || b.height() <= 0) return
         val w = b.width().toFloat()
         val h = b.height().toFloat()
+        ensureShaders(w, h)
         val cr = if (isOval) minOf(w, h) / 2f else minOf(cornerRadiusPx, minOf(w, h) / 2f)
         val gi = glowIntensity.coerceIn(0f, 1f)
 
@@ -116,16 +160,7 @@ internal class IslandRimDrawable(
                 "auto_accent" -> accentColor
                 else -> customStartColor
             }
-            val glowEnd = when (borderStyle) {
-                "auto_accent" -> accentColor
-                "gradient", "neon_glow" -> customEndColor
-                else -> customStartColor
-            }
-            val glowShader = if (glowStart != glowEnd) {
-                LinearGradient(0f, 0f, w, h, glowStart, glowEnd, Shader.TileMode.CLAMP)
-            } else {
-                null
-            }
+            val glowShader = cachedGlowShader
             val passes = if (borderStyle == "neon_glow") 3 else 2
             val mult = when (borderStyle) {
                 "neon_glow" -> 1.0f
@@ -157,8 +192,9 @@ internal class IslandRimDrawable(
 
         // Capsule / card fill
         rectF.set(0f, 0f, w, h)
-        if (fillStartColor != fillEndColor) {
-            fillPaint.shader = LinearGradient(0f, 0f, w, h, fillStartColor, fillEndColor, Shader.TileMode.CLAMP)
+        val fillShader = cachedFillShader
+        if (fillShader != null) {
+            fillPaint.shader = fillShader
             fillPaint.color = Color.WHITE
         } else {
             fillPaint.shader = null
@@ -192,13 +228,14 @@ internal class IslandRimDrawable(
             "gradient" -> {
                 strokePaint.color = Color.WHITE
                 strokePaint.alpha = 245
-                strokePaint.shader = LinearGradient(0f, 0f, w, h, customStartColor, customEndColor, Shader.TileMode.CLAMP)
+                strokePaint.shader = cachedStrokeShader
             }
             "neon_glow" -> {
                 strokePaint.color = Color.WHITE
                 strokePaint.alpha = 255
-                if (customStartColor != customEndColor) {
-                    strokePaint.shader = LinearGradient(0f, 0f, w, h, customStartColor, customEndColor, Shader.TileMode.CLAMP)
+                val strokeShader = cachedStrokeShader
+                if (strokeShader != null) {
+                    strokePaint.shader = strokeShader
                 } else {
                     strokePaint.shader = null
                     strokePaint.color = customStartColor
@@ -282,6 +319,8 @@ internal class DynamicIslandLiveView(
         val p = primaryPill ?: return@Runnable
         onTapPrimary(p)
     }
+    private var pendingEnterRunnable: Runnable? = null
+    private var pendingSwapRunnable: Runnable? = null
     private var primaryPill: LiveNotificationPill? = null
     private var secondaryPill: LiveNotificationPill? = null
 
@@ -522,8 +561,21 @@ internal class DynamicIslandLiveView(
         )
     }
 
-    override fun onDetachedFromWindow() {
+    fun cancelAllAnimations() {
         removeCallbacks(pendingSingleTapRunnable)
+        pendingEnterRunnable?.let { removeCallbacks(it) }
+        pendingEnterRunnable = null
+        pendingSwapRunnable?.let { removeCallbacks(it) }
+        pendingSwapRunnable = null
+        rootRow.animate().setListener(null).cancel()
+        primaryCapsule.animate().setListener(null).cancel()
+        leftWing.animate().setListener(null).cancel()
+        rightSlot.animate().setListener(null).cancel()
+        splitBubble.animate().setListener(null).cancel()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelAllAnimations()
         super.onDetachedFromWindow()
     }
 
@@ -885,7 +937,6 @@ internal class DynamicIslandLiveView(
                 rightTickerText.setTextColor(Color.WHITE)
             }
         }
-        primaryCapsule.requestLayout()
 
         // Secondary split bubble with spring detach / retract animation (classic styles)
         val sec = secondaryPill
@@ -1095,18 +1146,18 @@ internal class DynamicIslandLiveView(
         return (primaryCapsule.paddingLeft + wingW + (bridgeW / 2f)).coerceAtLeast(1f)
     }
 
-    fun computeCutoutAlignmentOffsetXPx(): Int {
+    fun measureCutoutMetrics(): Pair<Int, Int> {
         measureForMetrics()
         val totalW = measuredWidth
-        if (totalW <= 0) return 0
-        return (totalW / 2) - lensCenterFromViewLeftPx()
+        val lensCenter = lensCenterFromViewLeftPx()
+        val offset = if (totalW <= 0) 0 else (totalW / 2) - lensCenter
+        val reservedHalf = lensCenter.coerceAtLeast(dp(40)) + dp(6)
+        return offset to reservedHalf
     }
 
-    fun computeReservedHalfWidthPx(): Int {
-        measureForMetrics()
-        val leftHalf = lensCenterFromViewLeftPx()
-        return leftHalf.coerceAtLeast(dp(40)) + dp(6)
-    }
+    fun computeCutoutAlignmentOffsetXPx(): Int = measureCutoutMetrics().first
+
+    fun computeReservedHalfWidthPx(): Int = measureCutoutMetrics().second
 
     private fun playGestureBounce() {
         primaryCapsule.animate().cancel()
@@ -1128,11 +1179,15 @@ internal class DynamicIslandLiveView(
     }
 
     fun playEnterAnimation() {
-        rootRow.animate().cancel()
-        primaryCapsule.animate().cancel()
-        leftWing.animate().cancel()
-        rightSlot.animate().cancel()
-        splitBubble.animate().cancel()
+        pendingEnterRunnable?.let { removeCallbacks(it) }
+        pendingEnterRunnable = null
+        pendingSwapRunnable?.let { removeCallbacks(it) }
+        pendingSwapRunnable = null
+        rootRow.animate().setListener(null).cancel()
+        primaryCapsule.animate().setListener(null).cancel()
+        leftWing.animate().setListener(null).cancel()
+        rightSlot.animate().setListener(null).cancel()
+        splitBubble.animate().setListener(null).cancel()
 
         primaryCapsule.scaleX = 0.16f
         primaryCapsule.scaleY = 0.62f
@@ -1150,7 +1205,8 @@ internal class DynamicIslandLiveView(
             splitBubble.alpha = 0f
         }
 
-        post {
+        val runnable = Runnable {
+            pendingEnterRunnable = null
             primaryCapsule.pivotX = resolveLensPivotX()
             primaryCapsule.pivotY = (primaryCapsule.height / 2f).coerceAtLeast(1f)
             primaryCapsule.animate()
@@ -1186,15 +1242,12 @@ internal class DynamicIslandLiveView(
                     .start()
             }
         }
+        pendingEnterRunnable = runnable
+        post(runnable)
     }
 
     fun playCollapseAnimation(onFinished: () -> Unit) {
-        removeCallbacks(pendingSingleTapRunnable)
-        rootRow.animate().cancel()
-        primaryCapsule.animate().cancel()
-        leftWing.animate().cancel()
-        rightSlot.animate().cancel()
-        splitBubble.animate().cancel()
+        cancelAllAnimations()
 
         primaryCapsule.pivotX = resolveLensPivotX()
         primaryCapsule.pivotY = (primaryCapsule.height / 2f).coerceAtLeast(1f)
@@ -1219,6 +1272,7 @@ internal class DynamicIslandLiveView(
             .alpha(0f)
             .setDuration(120L)
             .start()
+        var cancelled = false
         primaryCapsule.animate()
             .scaleX(0.14f)
             .scaleY(0.58f)
@@ -1226,24 +1280,33 @@ internal class DynamicIslandLiveView(
             .setDuration(210L)
             .setInterpolator(islandCollapseIn)
             .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) {
                     primaryCapsule.animate().setListener(null)
-                    onFinished()
+                    if (!cancelled) {
+                        onFinished()
+                    }
                 }
             })
             .start()
     }
 
     private fun playActivitySwapMorph(strongContract: Boolean) {
-        primaryCapsule.animate().cancel()
-        leftWing.animate().cancel()
-        rightSlot.animate().cancel()
+        pendingSwapRunnable?.let { removeCallbacks(it) }
+        pendingSwapRunnable = null
+        primaryCapsule.animate().setListener(null).cancel()
+        leftWing.animate().setListener(null).cancel()
+        rightSlot.animate().setListener(null).cancel()
 
         val pinchScaleX = if (strongContract) 0.56f else 0.78f
         val pinchScaleY = if (strongContract) 0.92f else 0.94f
         val slideOffset = dp(if (strongContract) 11 else 7).toFloat() * lastSwipeDirection
 
-        post {
+        val runnable = Runnable {
+            pendingSwapRunnable = null
             primaryCapsule.pivotX = resolveLensPivotX()
             primaryCapsule.pivotY = (primaryCapsule.height / 2f).coerceAtLeast(1f)
             leftWing.alpha = 0.25f
@@ -1281,6 +1344,8 @@ internal class DynamicIslandLiveView(
                 }
                 .start()
         }
+        pendingSwapRunnable = runnable
+        post(runnable)
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -1316,7 +1381,19 @@ internal class DynamicIslandLiveView(
                     return true
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_CANCEL -> {
+                if (swiped) {
+                    swiped = false
+                    primaryCapsule.animate()
+                        .translationX(0f)
+                        .scaleX(1f)
+                        .setDuration(150L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
                 if (swiped) {
                     val dx = event.rawX - downX
                     swiped = false

@@ -310,15 +310,19 @@ object StatusBarFontManager {
                 return Result.failure(IllegalArgumentException("Android could not parse this font file."))
             }
 
+            val canonicalDest = runCatching { dest.canonicalPath }.getOrDefault(dest.absolutePath)
             val entry = ImportedFontEntry(
                 id = "sbfont_$now",
                 displayName = cleanDisplayName(rawName),
-                filePath = dest.absolutePath,
+                filePath = canonicalDest,
                 fileSizeBytes = bytes.size.toLong(),
                 addedAt = now
             )
             synchronized(rawFileTypefaceCache) {
-                rawFileTypefaceCache.put(dest.absolutePath, loaded)
+                rawFileTypefaceCache.put(canonicalDest, loaded)
+                if (dest.absolutePath != canonicalDest) {
+                    rawFileTypefaceCache.put(dest.absolutePath, loaded)
+                }
             }
             val updated = listOf(entry) + listImportedFonts(context).filterNot { it.filePath == entry.filePath }
             persistLibrary(context, updated)
@@ -334,11 +338,13 @@ object StatusBarFontManager {
         synchronized(rawFileTypefaceCache) {
             rawFileTypefaceCache.remove(entry.filePath)
             safeFile?.path?.let { rawFileTypefaceCache.remove(it) }
+            safeFile?.canonicalPath?.let { rawFileTypefaceCache.remove(it) }
         }
-        val prefix = "file:${entry.filePath}|"
+        val prefix1 = "file:${entry.filePath}|"
+        val prefix2 = safeFile?.path?.let { "file:$it|" }
         synchronized(weightedTypefaceCache) {
             weightedTypefaceCache.snapshot().keys
-                .filter { it.startsWith(prefix) }
+                .filter { it.startsWith(prefix1) || (prefix2 != null && it.startsWith(prefix2)) }
                 .forEach { weightedTypefaceCache.remove(it) }
         }
         val remaining = listImportedFonts(context).filterNot { it.filePath == entry.filePath || it.id == entry.id }
@@ -367,6 +373,10 @@ object StatusBarFontManager {
 
     fun loadRawFileTypeface(filePath: String): Typeface? {
         if (filePath.isBlank()) return null
+        // Check cache before canonicalPath / File I/O to avoid per-frame realpath() syscalls at 120Hz.
+        synchronized(rawFileTypefaceCache) {
+            rawFileTypefaceCache.get(filePath)?.let { return it }
+        }
         val file = File(filePath)
         if (!isPathConfinedToFontsDir(file)) return null
         val canonicalPath = try {
@@ -375,7 +385,10 @@ object StatusBarFontManager {
             return null
         }
         synchronized(rawFileTypefaceCache) {
-            rawFileTypefaceCache.get(canonicalPath)?.let { return it }
+            rawFileTypefaceCache.get(canonicalPath)?.let {
+                rawFileTypefaceCache.put(filePath, it)
+                return it
+            }
         }
         if (!file.isFile || file.length() !in 12L..MAX_FONT_BYTES) return null
         val loaded = try {
@@ -385,6 +398,9 @@ object StatusBarFontManager {
         } ?: return null
         synchronized(rawFileTypefaceCache) {
             rawFileTypefaceCache.put(canonicalPath, loaded)
+            if (filePath != canonicalPath) {
+                rawFileTypefaceCache.put(filePath, loaded)
+            }
         }
         return loaded
     }
@@ -465,12 +481,14 @@ object StatusBarFontManager {
         weight: Int,
         respectWeight: Boolean
     ): Typeface {
-        val base = loadRawFileTypeface(filePath) ?: return resolveBuiltin("system", weight)
-        if (!respectWeight) return base
+        if (!respectWeight) {
+            return loadRawFileTypeface(filePath) ?: resolveBuiltin("system", weight)
+        }
         val key = "file:$filePath|$weight"
         synchronized(weightedTypefaceCache) {
             weightedTypefaceCache.get(key)?.let { return it }
         }
+        val base = loadRawFileTypeface(filePath) ?: return resolveBuiltin("system", weight)
         val weighted = try {
             Typeface.create(base, weight, false)
         } catch (_: Throwable) {

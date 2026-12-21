@@ -177,13 +177,21 @@ object StatusBarRenderer {
         return d
     }
 
+    private val failedColorKeys = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val MEDIUM_BOLD_TYPEFACE: Typeface by lazy {
+        Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+
     private fun formatDateWithPattern(pattern: String, date: Date): String {
         val locale = Locale.getDefault()
-        val key = "${locale.toLanguageTag()}|$pattern"
+        val tz = java.util.TimeZone.getDefault()
+        val key = "${locale.toLanguageTag()}|${tz.id}|$pattern"
         val map = threadLocalDateFormats.get() ?: LinkedHashMap<String, SimpleDateFormat>().also {
             threadLocalDateFormats.set(it)
         }
         val sdf = map[key] ?: SimpleDateFormat(pattern, locale).also { map[key] = it }
+        sdf.timeZone = tz
         return sdf.format(date)
     }
 
@@ -256,6 +264,7 @@ object StatusBarRenderer {
         synchronized(colorCache) {
             colorCache.get(hex)?.let { return it }
         }
+        if (failedColorKeys.contains(hex)) return fallback
         return try {
             val parsed = Color.parseColor(hex)
             synchronized(colorCache) {
@@ -263,6 +272,16 @@ object StatusBarRenderer {
             }
             parsed
         } catch (_: Throwable) {
+            synchronized(failedColorKeys) {
+                if (failedColorKeys.size >= 64) {
+                    val it = failedColorKeys.iterator()
+                    if (it.hasNext()) {
+                        it.next()
+                        it.remove()
+                    }
+                }
+                failedColorKeys.add(hex)
+            }
             fallback
         }
     }
@@ -5278,7 +5297,7 @@ object StatusBarRenderer {
                 String.format(Locale.US, "%02d:%02d", mins, secs)
             }
         }
-        return pill.text.trim().replace('\n', ' ').replace(Regex("\\s+"), " ")
+        return pill.text.trim().replace('\n', ' ').replace(MULTI_SPACE_REGEX, " ")
     }
 
     private fun formatLivePillText(pill: LiveNotificationPill): String {
@@ -6526,7 +6545,7 @@ object StatusBarRenderer {
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = adaptiveFg
             textSize = dp(density, 11.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = MEDIUM_BOLD_TYPEFACE
             textAlign = Paint.Align.CENTER
         }
         val tw = textPaint.measureText(sampleText)
@@ -8138,7 +8157,7 @@ object StatusBarRenderer {
                 val pillH = hPx.coerceIn(dp(density, 13f), dp(density, 22f))
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     textSize = (pillH * 0.64f).coerceIn(dp(density, 8.5f), dp(density, 13f))
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    typeface = MEDIUM_BOLD_TYPEFACE
                     color = tintColor
                 }
                 val textW = textPaint.measureText(label)
@@ -8161,7 +8180,7 @@ object StatusBarRenderer {
                 val fm = textPaint.fontMetrics
                 val baseline = centerY - (fm.ascent + fm.descent) / 2f
                 canvas.drawText(label, left + (pillW - textW) / 2f, baseline, textPaint)
-                return pillW
+                return left
             }
         }
 

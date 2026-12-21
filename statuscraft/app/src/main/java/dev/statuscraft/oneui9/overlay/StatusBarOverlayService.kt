@@ -920,6 +920,7 @@ class StatusBarOverlayService : Service() {
     private var nfcActive = false
     private var airplaneMode = false
     private var hotspotActive = false
+    private var hotspotObservedViaBroadcast = false
     private var isPowerSaving = false
     private var autoRotateEnabled = false
     private var rotationSettingsObserver: android.database.ContentObserver? = null
@@ -2041,6 +2042,21 @@ class StatusBarOverlayService : Service() {
                     publishRenderState(layoutChanged = true)
                     overlayView.invalidate()
                 }
+                "android.net.wifi.WIFI_AP_STATE_CHANGED" -> {
+                    val apState = intent.getIntExtra("wifi_state", -1)
+                    if (apState == 13 || apState == 11) {
+                        hotspotObservedViaBroadcast = true
+                        hotspotActive = (apState == 13)
+                    }
+                    if (!screenOn) {
+                        pendingScreenOnRefresh = true
+                        return
+                    }
+                    rebuildCachedSimState()
+                    applyWindowLayout()
+                    publishRenderState(layoutChanged = true)
+                    overlayView.invalidate()
+                }
                 else -> {
                     if (!screenOn) {
                         pendingScreenOnRefresh = true
@@ -2456,11 +2472,13 @@ class StatusBarOverlayService : Service() {
                     apState == 13 || apState == 3
                 }
                 isApEnabled
+            } else if (hotspotObservedViaBroadcast) {
+                hotspotActive
             } else {
                 false
             }
         } catch (_: Throwable) {
-            false
+            if (hotspotObservedViaBroadcast) hotspotActive else false
         }
 
         refreshBluetoothState(applyAndPublish = false)
@@ -2532,7 +2550,8 @@ class StatusBarOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && sub2Tm != null) {
                 val cb = object : TelephonyCallback(), TelephonyCallback.SignalStrengthsListener {
                     override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
-                        val nextLvl = (signalStrength.level.coerceIn(0, 4) + 1)
+                        val rawLvl = signalStrength.level.coerceIn(0, 4)
+                        val nextLvl = if (rawLvl == 0) 0 else rawLvl + 1
                         if (nextLvl != sim2Level) {
                             sim2Level = nextLvl
                             if (!screenOn) {
@@ -3959,7 +3978,8 @@ class StatusBarOverlayService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val cb = object : TelephonyCallback(), TelephonyCallback.SignalStrengthsListener {
                 override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
-                    val nextLvl = (signalStrength.level.coerceIn(0, 4) + 1)
+                    val rawLvl = signalStrength.level.coerceIn(0, 4)
+                    val nextLvl = if (rawLvl == 0) 0 else rawLvl + 1
                     if (nextLvl != signalLevel) {
                         signalLevel = nextLvl
                         if (!screenOn || serviceDestroyed) {

@@ -534,10 +534,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 val useFlip = pendingStackFlipSwitch
                 pendingStackFlipSwitch = false
                 val pill = StatusCraftNotificationListener.activeLivePill
+                val mediaSnap = if (pill != null && pill.isMedia && mp.enabled) {
+                    StatusCraftNotificationListener.activeMediaSnapshot
+                } else {
+                    null
+                }
                 if (pill == null) {
                     dismissLiveActivityCard(animated = true)
-                } else if (pill.isMedia && mp.enabled && StatusCraftNotificationListener.activeMediaSnapshot != null) {
-                    val mediaSnap = StatusCraftNotificationListener.activeMediaSnapshot!!
+                } else if (mediaSnap != null) {
                     if (useFlip) {
                         liveCardDismissing = true
                         openLiveCard.playStackFlipExitAnimation {
@@ -1092,7 +1096,6 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 val activeMedia = StatusCraftNotificationListener.activeMediaSnapshot ?: buildDemoMediaSnapshot()
                 openCard.bindSnapshot(activeMedia, snap.config.mediaPlayer)
                 syncMediaProgressTicker(activeMedia, snap.config.mediaPlayer)
-                scheduleMediaAutoDismiss(snap.config.mediaPlayer)
             }
         }
         val openLiveCard = liveCardView
@@ -1101,7 +1104,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
             if (!snap.running || contextHidden || _shadeExpandedFlow.value || activePill == null) {
                 dismissLiveActivityCard(animated = false)
             } else {
-                openLiveCard.bindPill(activePill, snap.config.mediaPlayer)
+                val oneUi95Style = snap.config.dynamicIsland.compactLiveStyle == "oneui95_now_island"
+                openLiveCard.bindPill(activePill, snap.config.mediaPlayer, oneUi95Style = oneUi95Style)
                 syncLiveCardChronoTicker(activePill)
             }
         }
@@ -1122,7 +1126,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
                         alert = current,
                         cfg = di,
                         redactSensitiveContent = isKeyguardNow && di.hideContentOnLockScreen && !current.isTestDemo,
-                        resetExpansion = false
+                        resetExpansion = false,
+                        queuedCount = islandAlertQueue.size
                     )
                 }
             }
@@ -3008,14 +3013,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
         if (dialog != null) {
             try {
                 dialog.window?.decorView?.animate()?.cancel()
-                mediaCardView?.animate()?.cancel()
+                mediaCardView?.cancelAllAnimations()
                 dialog.dismiss()
             } catch (_: Throwable) {
             }
         } else {
             mediaCardView?.let { v ->
                 try {
-                    v.animate().cancel()
+                    v.cancelAllAnimations()
                     windowManager.removeView(v)
                 } catch (_: Throwable) {
                 }
@@ -3201,13 +3206,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
         if (dlg != null) {
             try {
                 dlg.window?.decorView?.animate()?.cancel()
+                liveCardView?.cancelAllAnimations()
                 dlg.dismiss()
             } catch (_: Throwable) {
             }
         } else {
             liveCardView?.let { v ->
                 try {
-                    v.animate().cancel()
+                    v.cancelAllAnimations()
                     windowManager.removeView(v)
                 } catch (_: Throwable) {
                 }
@@ -3215,6 +3221,47 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
         liveCardView = null
         liveCardParams = null
+    }
+
+    private fun computeIslandAlertWidthPx(
+        alert: IslandAlertEvent,
+        di: dev.statuscraft.oneui9.model.DynamicIslandConfig
+    ): Int {
+        val displayW = windowManager.currentWindowMetrics.bounds.width()
+        val baseW = if (alert.isSystemEvent || (di.alertLayout == "compact_brief" && !alert.isIncomingCall)) {
+            (displayW - dp(56)).coerceIn(dp(248), dp(352))
+        } else {
+            (displayW - dp(24)).coerceIn(dp(284), dp(404))
+        }
+        return (baseW * di.widthScale.coerceIn(0.80f, 1.50f)).toInt()
+            .coerceIn(dp(220), (displayW - dp(8)).coerceAtLeast(dp(240)))
+    }
+
+    private fun updateIslandAlertWindowWidth(
+        alert: IslandAlertEvent,
+        di: dev.statuscraft.oneui9.model.DynamicIslandConfig
+    ) {
+        val scaledW = computeIslandAlertWidthPx(alert, di)
+        val topAnchorY = resolveDynamicIslandAnchorY(di)
+        val dialog = islandAlertDialog
+        if (dialog != null) {
+            try {
+                dialog.updateWidth(scaledW, topAnchorY)
+                islandAlertParams = dialog.window?.attributes
+            } catch (_: Throwable) {
+            }
+            return
+        }
+        val view = islandAlertView ?: return
+        val lp = islandAlertParams ?: return
+        if (lp.width != scaledW || lp.y != topAnchorY) {
+            lp.width = scaledW
+            lp.y = topAnchorY
+            try {
+                windowManager.updateViewLayout(view, lp)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun resolveDynamicIslandAnchorY(di: dev.statuscraft.oneui9.model.DynamicIslandConfig): Int {
@@ -3254,8 +3301,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 val isKeyguardNow = OverlayRenderBus.lockScreenActive || isSystemKeyguardLocked()
                 val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !next.isTestDemo && !next.isSystemEvent
                 islandAlertCurrent = next
-                existing.bindAlert(next, di, redactContent, resetExpansion = true)
-                existing.setQueuedCount(islandAlertQueue.size)
+                updateIslandAlertWindowWidth(next, di)
+                existing.bindAlert(next, di, redactContent, resetExpansion = true, queuedCount = islandAlertQueue.size)
                 existing.playUpdatePulseAnimation()
                 scheduleDynamicIslandAutoHide(next, di, extended = false)
                 return
@@ -3305,8 +3352,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 return
             }
             islandAlertCurrent = alert
-            existing.bindAlert(alert, di, redactContent, resetExpansion = true)
-            existing.setQueuedCount(islandAlertQueue.size)
+            updateIslandAlertWindowWidth(alert, di)
+            existing.bindAlert(alert, di, redactContent, resetExpansion = true, queuedCount = islandAlertQueue.size)
             existing.playUpdatePulseAnimation()
             scheduleDynamicIslandAutoHide(alert, di, extended = false)
             return
@@ -3316,14 +3363,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         islandAlertDismissing = false
         islandAlertCurrent = alert
 
-        val displayW = windowManager.currentWindowMetrics.bounds.width()
-        val baseW = if (alert.isSystemEvent || (di.alertLayout == "compact_brief" && !alert.isIncomingCall)) {
-            (displayW - dp(56)).coerceIn(dp(248), dp(352))
-        } else {
-            (displayW - dp(24)).coerceIn(dp(284), dp(404))
-        }
-        val scaledW = (baseW * di.widthScale.coerceIn(0.80f, 1.50f)).toInt()
-            .coerceIn(dp(220), (displayW - dp(8)).coerceAtLeast(dp(240)))
+        val scaledW = computeIslandAlertWidthPx(alert, di)
         val topAnchorY = resolveDynamicIslandAnchorY(di)
 
         val view = DynamicIslandAlertView(
@@ -3333,13 +3373,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 dismissDynamicIslandAlert(animated = true)
             },
             onSwipeDismissRequested = { dismissedAlert ->
-                if (di.swipeDismissCancelsNotification && !dismissedAlert.isSystemEvent) {
+                val latestDi = OverlayRenderBus.snapshot.config.dynamicIsland
+                if (latestDi.swipeDismissCancelsNotification && !dismissedAlert.isSystemEvent) {
                     StatusCraftNotificationListener.dismissIslandAlertNotification(dismissedAlert.key)
                 }
-                if (di.enableAlertQueue && islandAlertQueue.isNotEmpty()) {
+                if (latestDi.enableAlertQueue && islandAlertQueue.isNotEmpty()) {
                     val next = islandAlertQueue.removeFirst()
                     detachDynamicIslandAlertImmediate()
-                    showDynamicIslandAlert(next, di, forceShow = true)
+                    showDynamicIslandAlert(next, latestDi, forceShow = true)
                 } else {
                     detachDynamicIslandAlertImmediate()
                     restoreCompactIslandIfApplicable()
@@ -3366,11 +3407,13 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 if (focusable) {
                     mainHandler.removeCallbacks(islandAutoHideRunnable)
                 } else {
-                    scheduleDynamicIslandAutoHide(islandAlertCurrent ?: alert, di, extended = true)
+                    val latestDi = OverlayRenderBus.snapshot.config.dynamicIsland
+                    scheduleDynamicIslandAutoHide(islandAlertCurrent ?: alert, latestDi, extended = true)
                 }
             },
             onExpandedByUser = {
-                scheduleDynamicIslandAutoHide(islandAlertCurrent ?: alert, di, extended = true)
+                val latestDi = OverlayRenderBus.snapshot.config.dynamicIsland
+                scheduleDynamicIslandAutoHide(islandAlertCurrent ?: alert, latestDi, extended = true)
             },
             onAdvanceQueuedAlert = {
                 advanceOrDismissDynamicIslandAlert(animated = true)
@@ -3389,9 +3432,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     topMarginPx = topAnchorY,
                     onOutsideTouch = {
                         if (view.isReplyModeActive()) {
-                            view.releaseFocusIfNeeded()
-                        }
-                        if (!view.isIncomingCallActive()) {
+                            view.dismissQuickReplyBar()
+                        } else if (!view.isIncomingCallActive()) {
                             islandAlertQueue.clear()
                             dismissDynamicIslandAlert(animated = true)
                         }
@@ -3529,7 +3571,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             try {
                 islandAlertView?.releaseFocusIfNeeded()
                 dialog.window?.decorView?.animate()?.cancel()
-                islandAlertView?.animate()?.cancel()
+                islandAlertView?.cancelAllAnimations()
                 dialog.dismiss()
             } catch (_: Throwable) {
             }
@@ -3537,7 +3579,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             islandAlertView?.let { v ->
                 try {
                     v.releaseFocusIfNeeded()
-                    v.animate().cancel()
+                    v.cancelAllAnimations()
                     windowManager.removeView(v)
                 } catch (_: Throwable) {
                 }
@@ -3645,10 +3687,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
     private fun updateDynamicIslandLiveWindowPosition(
         view: DynamicIslandLiveView,
-        topAnchorY: Int? = null
+        topAnchorY: Int? = null,
+        precomputedAlignmentOffsetXPx: Int? = null
     ) {
         val lp = islandLiveParams ?: return
-        val targetX = resolveCenterCutoutCenterOffsetXPx() + view.computeCutoutAlignmentOffsetXPx()
+        val alignOffsetX = precomputedAlignmentOffsetXPx ?: view.computeCutoutAlignmentOffsetXPx()
+        val targetX = resolveCenterCutoutCenterOffsetXPx() + alignOffsetX
         val targetY = topAnchorY ?: lp.y
         if (lp.x != targetX || lp.y != targetY) {
             lp.x = targetX
@@ -3715,8 +3759,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
         val existing = islandLiveView
         if (existing != null && !islandLiveDismissing) {
             existing.bindLiveActivities(primary, secondary, di, bridgeWidthPx, maxRightWingTextPx)
-            updateDynamicIslandLiveWindowPosition(existing, topAnchorY)
-            OverlayRenderBus.setCompactIslandHalfWidthPx(existing.computeReservedHalfWidthPx())
+            val (alignOffsetX, reservedHalfW) = existing.measureCutoutMetrics()
+            updateDynamicIslandLiveWindowPosition(existing, topAnchorY, alignOffsetX)
+            OverlayRenderBus.setCompactIslandHalfWidthPx(reservedHalfW)
             syncDynamicIslandLiveTicker()
             return
         }
@@ -3729,7 +3774,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             onTapPrimary = { tappedPill ->
                 if (tappedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
                     turnOffFlashlight()
-                } else if (tappedPill.isMedia && snap.config.mediaPlayer.enabled &&
+                } else if (tappedPill.isMedia && OverlayRenderBus.snapshot.config.mediaPlayer.enabled &&
                     StatusCraftNotificationListener.activeMediaSnapshot != null
                 ) {
                     handleToggleMediaCard(allowDemoPreview = false)
@@ -3776,6 +3821,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             }
         )
         view.bindLiveActivities(primary, secondary, di, bridgeWidthPx, maxRightWingTextPx)
+        val (alignOffsetX, reservedHalfW) = view.measureCutoutMetrics()
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -3787,7 +3833,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = resolveCenterCutoutCenterOffsetXPx() + view.computeCutoutAlignmentOffsetXPx()
+            x = resolveCenterCutoutCenterOffsetXPx() + alignOffsetX
             y = topAnchorY
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
@@ -3803,7 +3849,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             islandLiveView = view
             islandLiveParams = lp
             view.playEnterAnimation()
-            OverlayRenderBus.setCompactIslandHalfWidthPx(view.computeReservedHalfWidthPx())
+            OverlayRenderBus.setCompactIslandHalfWidthPx(reservedHalfW)
             syncDynamicIslandLiveTicker()
         } catch (_: Throwable) {
             islandLiveView = null
@@ -3845,7 +3891,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         mainHandler.removeCallbacks(islandLiveTickerRunnable)
         islandLiveView?.let { v ->
             try {
-                v.animate().cancel()
+                v.cancelAllAnimations()
                 windowManager.removeView(v)
             } catch (_: Throwable) {
             }
@@ -3917,6 +3963,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var cachedScrimShader: LinearGradient? = null
+        private var cachedScrimH: Float = -1f
+        private var cachedScrimStrength: Float = -1f
+        private var cachedFillShader: LinearGradient? = null
+        private var cachedFillW: Float = -1f
+        private var cachedFillH: Float = -1f
+        private var cachedFillStart: Int = 0
+        private var cachedFillEnd: Int = 0
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = (1f * resources.displayMetrics.density).coerceAtLeast(1f)
@@ -3934,6 +3988,13 @@ class QuickSettingsOverlayService : AccessibilityService() {
             }
         }
 
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            cachedScrimH = -1f
+            cachedFillW = -1f
+            cachedFillH = -1f
+        }
+
         fun updateBackdrop(
             art: Bitmap?,
             fullBleedArt: Boolean,
@@ -3947,12 +4008,20 @@ class QuickSettingsOverlayService : AccessibilityService() {
         ) {
             artwork = if (art != null && !art.isRecycled) art else null
             useFullBleedArt = fullBleedArt
+            if (startColor != startBg || endColor != endBg) {
+                cachedFillW = -1f
+                cachedFillH = -1f
+            }
             startColor = startBg
             endColor = endBg
             strokeColor = borderColor
             cornerRadiusPx = cornerPx
             cardAlphaByte = alphaByte.coerceIn(96, 255)
-            scrimStrength = (scrimPct.coerceIn(20, 85) / 100f)
+            val nextScrim = (scrimPct.coerceIn(20, 85) / 100f)
+            if (scrimStrength != nextScrim) {
+                cachedScrimStrength = -1f
+            }
+            scrimStrength = nextScrim
             skipFillForLiveBlur = skipFillForBlur
             invalidateOutline()
             invalidate()
@@ -3981,30 +4050,42 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 canvas.drawBitmap(bmp, null, dstArtRect, bmpPaint)
 
                 // Authentic One UI 9 3-stop dark wash scrim: crisp text & frosted controls over any artwork
-                val topA = ((scrimStrength * 0.72f) * 255f).toInt().coerceIn(55, 190)
-                val midA = ((scrimStrength * 0.96f) * 255f).toInt().coerceIn(80, 215)
-                val botA = ((scrimStrength * 1.56f).coerceAtMost(0.95f) * 255f).toInt().coerceIn(135, 242)
-                scrimPaint.shader = LinearGradient(
-                    0f, 0f, 0f, h,
-                    intArrayOf(
-                        Color.argb(topA, 10, 11, 15),
-                        Color.argb(midA, 8, 9, 13),
-                        Color.argb(botA, 6, 7, 10)
-                    ),
-                    floatArrayOf(0f, 0.45f, 1f),
-                    Shader.TileMode.CLAMP
-                )
+                if (cachedScrimShader == null || cachedScrimH != h || cachedScrimStrength != scrimStrength) {
+                    val topA = ((scrimStrength * 0.72f) * 255f).toInt().coerceIn(55, 190)
+                    val midA = ((scrimStrength * 0.96f) * 255f).toInt().coerceIn(80, 215)
+                    val botA = ((scrimStrength * 1.56f).coerceAtMost(0.95f) * 255f).toInt().coerceIn(135, 242)
+                    cachedScrimShader = LinearGradient(
+                        0f, 0f, 0f, h,
+                        intArrayOf(
+                            Color.argb(topA, 10, 11, 15),
+                            Color.argb(midA, 8, 9, 13),
+                            Color.argb(botA, 6, 7, 10)
+                        ),
+                        floatArrayOf(0f, 0.45f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    cachedScrimH = h
+                    cachedScrimStrength = scrimStrength
+                }
+                scrimPaint.shader = cachedScrimShader
                 canvas.drawRect(rectF, scrimPaint)
-                scrimPaint.shader = null
             } else if (!skipFillForLiveBlur) {
-                fillPaint.shader = LinearGradient(
-                    0f, 0f, w, h,
-                    startColor,
-                    endColor,
-                    Shader.TileMode.CLAMP
-                )
+                if (cachedFillShader == null || cachedFillW != w || cachedFillH != h ||
+                    cachedFillStart != startColor || cachedFillEnd != endColor
+                ) {
+                    cachedFillShader = LinearGradient(
+                        0f, 0f, w, h,
+                        startColor,
+                        endColor,
+                        Shader.TileMode.CLAMP
+                    )
+                    cachedFillW = w
+                    cachedFillH = h
+                    cachedFillStart = startColor
+                    cachedFillEnd = endColor
+                }
+                fillPaint.shader = cachedFillShader
                 canvas.drawRect(rectF, fillPaint)
-                fillPaint.shader = null
             }
 
             canvas.restoreToCount(save)
@@ -4069,6 +4150,23 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private var onGlassSurfaceChanged: ((Drawable, Int) -> Unit)? = null
         private var lastSurfaceDrawable: Drawable? = null
         private var lastSurfaceBlurRadiusPx: Int = 0
+        private var pendingEnterRunnable: Runnable? = null
+        private var pendingStackFlipRunnable: Runnable? = null
+
+        fun cancelAllAnimations() {
+            pendingEnterRunnable?.let { removeCallbacks(it) }
+            pendingEnterRunnable = null
+            pendingStackFlipRunnable?.let { removeCallbacks(it) }
+            pendingStackFlipRunnable = null
+            animate().setListener(null).cancel()
+            cardContainer.animate().setListener(null).cancel()
+            animationTargetView?.animate()?.setListener(null)?.cancel()
+        }
+
+        override fun onDetachedFromWindow() {
+            cancelAllAnimations()
+            super.onDetachedFromWindow()
+        }
 
         override fun configureBlurWindowHost(
             liveBlurEnabled: Boolean,
@@ -4940,13 +5038,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         fun playEnterAnimation(fromDynamicIsland: Boolean = false) {
             val target = animationTargetView ?: cardContainer
-            target.animate().cancel()
+            pendingEnterRunnable?.let { removeCallbacks(it) }
+            pendingEnterRunnable = null
+            target.animate().setListener(null).cancel()
             if (fromDynamicIsland) {
                 target.alpha = 0f
                 target.translationY = -dp(10).toFloat()
                 target.scaleX = 0.28f
                 target.scaleY = 0.20f
-                post {
+                val runnable = Runnable {
+                    pendingEnterRunnable = null
                     target.pivotX = (target.width / 2f).coerceAtLeast(1f)
                     target.pivotY = 0f
                     target.animate()
@@ -4958,6 +5059,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
                         .setInterpolator(PathInterpolator(0.20f, 1.12f, 0.34f, 1.0f))
                         .start()
                 }
+                pendingEnterRunnable = runnable
+                post(runnable)
                 return
             }
             target.alpha = 0f
@@ -4976,7 +5079,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         fun playExitAnimation(fromDynamicIsland: Boolean = false, onDone: () -> Unit) {
             val target = animationTargetView ?: cardContainer
-            target.animate().cancel()
+            pendingEnterRunnable?.let { removeCallbacks(it) }
+            pendingEnterRunnable = null
+            pendingStackFlipRunnable?.let { removeCallbacks(it) }
+            pendingStackFlipRunnable = null
+            target.animate().setListener(null).cancel()
             if (fromDynamicIsland) {
                 target.pivotX = (target.width / 2f).coerceAtLeast(1f)
                 target.pivotY = 0f
@@ -5004,12 +5111,15 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         fun playStackFlipEnterAnimation() {
             val target = animationTargetView ?: cardContainer
-            target.animate().cancel()
+            pendingStackFlipRunnable?.let { removeCallbacks(it) }
+            pendingStackFlipRunnable = null
+            target.animate().setListener(null).cancel()
             target.alpha = 0f
             target.translationY = dp(28).toFloat()
             target.scaleX = 0.92f
             target.scaleY = 0.92f
-            post {
+            val runnable = Runnable {
+                pendingStackFlipRunnable = null
                 target.pivotX = (target.width / 2f).coerceAtLeast(1f)
                 target.pivotY = (target.height / 2f).coerceAtLeast(1f)
                 target.animate()
@@ -5021,11 +5131,17 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     .setInterpolator(PathInterpolator(0.20f, 1.08f, 0.34f, 1.0f))
                     .start()
             }
+            pendingStackFlipRunnable = runnable
+            post(runnable)
         }
 
         fun playStackFlipExitAnimation(onDone: () -> Unit) {
             val target = animationTargetView ?: cardContainer
-            target.animate().cancel()
+            pendingEnterRunnable?.let { removeCallbacks(it) }
+            pendingEnterRunnable = null
+            pendingStackFlipRunnable?.let { removeCallbacks(it) }
+            pendingStackFlipRunnable = null
+            target.animate().setListener(null).cancel()
             target.pivotX = (target.width / 2f).coerceAtLeast(1f)
             target.pivotY = (target.height / 2f).coerceAtLeast(1f)
             target.animate()
@@ -5103,6 +5219,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 onDismissRequested(true)
                 return true
             }
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                return true
+            }
             return super.onTouchEvent(event)
         }
     }
@@ -5136,6 +5255,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private var accentColor: Int = Color.parseColor("#3B82F6")
         private val clipPath = Path()
         private val rectF = RectF()
+        private val dstRectF = RectF()
         private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -5175,7 +5295,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 val dstH = bmp.height * scale
                 val left = (w - dstW) / 2f
                 val top = (h - dstH) / 2f
-                canvas.drawBitmap(bmp, null, RectF(left, top, left + dstW, top + dstH), bmpPaint)
+                dstRectF.set(left, top, left + dstW, top + dstH)
+                canvas.drawBitmap(bmp, null, dstRectF, bmpPaint)
             } else {
                 bgPaint.color = accentColor
                 canvas.drawRect(rectF, bgPaint)

@@ -62,6 +62,7 @@ class QsHeaderClockRenderer(context: Context) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean =
             size > 32
     }
+    private val failedColors = LinkedHashSet<String>()
     private val dateFormatCache = object : LinkedHashMap<String, SimpleDateFormat>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SimpleDateFormat>?): Boolean =
             size > 16
@@ -109,6 +110,10 @@ class QsHeaderClockRenderer(context: Context) {
                 }
             }
             cachedCustomTypeface?.let { return it }
+        } else if (cachedCustomFontPath.isNotEmpty() || cachedCustomTypeface != null) {
+            cachedCustomFontPath = ""
+            cachedCustomTypeface = null
+            weightedTypefaceCache.clear()
         }
         return when (hc.style) {
             "editorial_serif" -> Typeface.SERIF
@@ -146,9 +151,18 @@ class QsHeaderClockRenderer(context: Context) {
         val trimmed = hex.trim()
         if (trimmed.isEmpty()) return fallback
         colorCache[trimmed]?.let { return it }
+        if (failedColors.contains(trimmed)) return fallback
         return try {
             Color.parseColor(trimmed).also { colorCache[trimmed] = it }
         } catch (_: Throwable) {
+            if (failedColors.size >= 32) {
+                val it = failedColors.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                }
+            }
+            failedColors.add(trimmed)
             fallback
         }
     }
@@ -233,10 +247,12 @@ class QsHeaderClockRenderer(context: Context) {
     private fun safeFormat(pattern: String, now: Date, fallback: String): String {
         return try {
             val locale = Locale.getDefault()
-            val key = "${locale.toLanguageTag()}|$pattern"
+            val tz = java.util.TimeZone.getDefault()
+            val key = "${locale.toLanguageTag()}|${tz.id}|$pattern"
             val sdf = dateFormatCache[key] ?: SimpleDateFormat(pattern, locale).also {
                 dateFormatCache[key] = it
             }
+            sdf.timeZone = tz
             sdf.format(now)
         } catch (_: Throwable) {
             fallback
@@ -726,6 +742,7 @@ class QsHeaderClockRenderer(context: Context) {
         }
 
         // Live hands
+        calendar.timeZone = java.util.TimeZone.getDefault()
         calendar.time = now
         val hour = calendar.get(Calendar.HOUR)
         val minute = calendar.get(Calendar.MINUTE)
@@ -1086,11 +1103,11 @@ class QsHeaderClockRenderer(context: Context) {
                         (bytes[0] == 't'.code.toByte() && bytes[1] == 't'.code.toByte() && bytes[2] == 'c'.code.toByte() && bytes[3] == 'f'.code.toByte())
                 if (!validMagic) return null
 
-                val ext = if (rawName.lowercase(Locale.US).endsWith(".otf")) "otf" else "ttf"
-                context.filesDir.listFiles()?.forEach { old ->
-                    if (old.isFile && old.name.startsWith(FONT_FILE_PREFIX)) {
-                        runCatching { old.delete() }
-                    }
+                val lowerName = rawName.lowercase(Locale.US)
+                val ext = when {
+                    lowerName.endsWith(".otf") -> "otf"
+                    lowerName.endsWith(".ttc") -> "ttc"
+                    else -> "ttf"
                 }
                 val dest = File(context.filesDir, "${FONT_FILE_PREFIX}${System.currentTimeMillis()}.$ext")
                 FileOutputStream(dest).use { fos ->
@@ -1105,6 +1122,11 @@ class QsHeaderClockRenderer(context: Context) {
                 if (loaded == null) {
                     runCatching { dest.delete() }
                     return null
+                }
+                context.filesDir.listFiles()?.forEach { old ->
+                    if (old.isFile && old.name.startsWith(FONT_FILE_PREFIX) && old.absolutePath != dest.absolutePath) {
+                        runCatching { old.delete() }
+                    }
                 }
                 dest.absolutePath to rawName.take(64)
             } catch (_: Throwable) {

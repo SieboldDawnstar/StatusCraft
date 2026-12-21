@@ -114,6 +114,21 @@ internal class DynamicIslandAlertView(
     private var onGlassSurfaceChanged: ((Drawable, Int) -> Unit)? = null
     private var lastSurfaceDrawable: Drawable? = null
     private var lastSurfaceBlurRadiusPx: Int = 0
+    private var pendingEnterRunnable: Runnable? = null
+
+    fun cancelAllAnimations() {
+        pendingEnterRunnable?.let { removeCallbacks(it) }
+        pendingEnterRunnable = null
+        animate().cancel()
+        islandCapsule.animate().setListener(null).cancel()
+        innerContent.animate().setListener(null).cancel()
+        animationTargetView?.animate()?.setListener(null)?.cancel()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelAllAnimations()
+        super.onDetachedFromWindow()
+    }
 
     override fun configureBlurWindowHost(
         liveBlurEnabled: Boolean,
@@ -622,6 +637,10 @@ internal class DynamicIslandAlertView(
 
     fun releaseFocusIfNeeded() {
         closeQuickReplyBar(restoreActions = false)
+    }
+
+    fun dismissQuickReplyBar() {
+        closeQuickReplyBar(restoreActions = true)
     }
 
     private fun updateQueueBadges(alert: IslandAlertEvent, isCompact: Boolean) {
@@ -1190,8 +1209,10 @@ internal class DynamicIslandAlertView(
 
     fun playEnterAnimation() {
         val target = animationTargetView ?: islandCapsule
-        target.animate().cancel()
-        innerContent.animate().cancel()
+        pendingEnterRunnable?.let { removeCallbacks(it) }
+        pendingEnterRunnable = null
+        target.animate().setListener(null).cancel()
+        innerContent.animate().setListener(null).cancel()
         target.translationX = 0f
         target.translationY = -dp(5).toFloat()
         target.scaleX = 0.14f
@@ -1200,7 +1221,8 @@ internal class DynamicIslandAlertView(
         innerContent.alpha = 0f
         innerContent.translationY = dp(6).toFloat()
 
-        post {
+        val runnable = Runnable {
+            pendingEnterRunnable = null
             target.pivotX = (target.width / 2f).coerceAtLeast(1f)
             target.pivotY = dp(8).toFloat()
             target.animate()
@@ -1219,6 +1241,8 @@ internal class DynamicIslandAlertView(
                 .setInterpolator(DecelerateInterpolator(1.6f))
                 .start()
         }
+        pendingEnterRunnable = runnable
+        post(runnable)
     }
 
     fun playUpdatePulseAnimation() {
@@ -1247,8 +1271,10 @@ internal class DynamicIslandAlertView(
 
     fun playCollapseAnimation(onFinished: () -> Unit) {
         val target = animationTargetView ?: islandCapsule
-        target.animate().cancel()
-        innerContent.animate().cancel()
+        pendingEnterRunnable?.let { removeCallbacks(it) }
+        pendingEnterRunnable = null
+        target.animate().setListener(null).cancel()
+        innerContent.animate().setListener(null).cancel()
         target.pivotX = (target.width / 2f).coerceAtLeast(1f)
         target.pivotY = dp(8).toFloat()
         innerContent.animate()
@@ -1257,6 +1283,7 @@ internal class DynamicIslandAlertView(
             .setDuration(105L)
             .setInterpolator(DecelerateInterpolator())
             .start()
+        var cancelled = false
         target.animate()
             .translationY(-dp(7).toFloat())
             .scaleX(0.12f)
@@ -1265,9 +1292,15 @@ internal class DynamicIslandAlertView(
             .setDuration(235L)
             .setInterpolator(islandCollapseIn)
             .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) {
                     target.animate().setListener(null)
-                    onFinished()
+                    if (!cancelled) {
+                        onFinished()
+                    }
                 }
             })
             .start()
@@ -1275,8 +1308,11 @@ internal class DynamicIslandAlertView(
 
     fun playSwipeOutAnimation(directionSign: Float, onFinished: () -> Unit) {
         val target = animationTargetView ?: islandCapsule
-        target.animate().cancel()
+        pendingEnterRunnable?.let { removeCallbacks(it) }
+        pendingEnterRunnable = null
+        target.animate().setListener(null).cancel()
         val targetX = directionSign * (width.coerceAtLeast(dp(260)) * 0.85f)
+        var cancelled = false
         target.animate()
             .translationX(targetX)
             .scaleX(0.88f)
@@ -1285,9 +1321,15 @@ internal class DynamicIslandAlertView(
             .setDuration(185L)
             .setInterpolator(DecelerateInterpolator(1.6f))
             .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) {
                     target.animate().setListener(null)
-                    onFinished()
+                    if (!cancelled) {
+                        onFinished()
+                    }
                 }
             })
             .start()
@@ -1304,6 +1346,7 @@ internal class DynamicIslandAlertView(
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             if (replyModeActive) {
                 closeQuickReplyBar(restoreActions = true)
+                return true
             }
             if (!isIncomingCallActive()) {
                 onCollapseRequested()
@@ -1336,6 +1379,7 @@ internal class DynamicIslandAlertView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val target = animationTargetView ?: islandCapsule
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = event.rawX
@@ -1353,17 +1397,31 @@ internal class DynamicIslandAlertView(
                 }
                 if (isDragging) {
                     if (dragAxis == 1) {
-                        islandCapsule.translationX = dx
+                        target.translationX = dx
                         val fade = (1f - (abs(dx) / dp(180).toFloat())).coerceIn(0.32f, 1f)
-                        islandCapsule.alpha = fade
+                        target.alpha = fade
                     } else if (dragAxis == 2) {
                         val clampedY = if (dy < 0f) dy.coerceAtLeast(-dp(64).toFloat()) else (dy * 0.35f).coerceAtMost(dp(28).toFloat())
-                        islandCapsule.translationY = clampedY
+                        target.translationY = clampedY
                     }
                     return true
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_CANCEL -> {
+                if (isDragging) {
+                    isDragging = false
+                    dragAxis = 0
+                    target.animate()
+                        .translationX(0f)
+                        .translationY(0f)
+                        .alpha(1f)
+                        .setDuration(180L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
                 val dx = event.rawX - downRawX
                 val dy = event.rawY - downRawY
                 if (isDragging) {
@@ -1390,7 +1448,7 @@ internal class DynamicIslandAlertView(
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         expandToDetailedView()
                     }
-                    islandCapsule.animate()
+                    target.animate()
                         .translationX(0f)
                         .translationY(0f)
                         .alpha(1f)

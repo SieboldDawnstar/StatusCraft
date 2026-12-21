@@ -90,6 +90,18 @@ object IconStoreClient {
     private val EXCLUDED_ICONIFY_CATEGORIES = setOf(
         "Emoji", "Flags / Maps", "Flags"
     )
+    private const val ICONIFY_COLLECTIONS_TTL_MS = 15L * 60L * 1000L
+    @Volatile private var cachedIconifyCollectionsJson: String? = null
+    @Volatile private var cachedIconifyCollectionsElapsedMs: Long = 0L
+
+    private val SIZE_TOKEN_REGEX = Regex("\\b(?:16|20|24|32|48)(?:px|dp)?\\b")
+    private val BATTERY_LOW_NUM_REGEX = Regex("(?:^|[-_])(10|20|1)(?:$|[-_])")
+    private val SIGNAL_0_REGEX = Regex("(?:^|[-_])0(?:$|[-_])")
+    private val SIGNAL_1_REGEX = Regex("(?:^|[-_])1(?:$|[-_])")
+    private val SIGNAL_2_REGEX = Regex("(?:^|[-_])2(?:$|[-_])")
+    private val SIGNAL_3_REGEX = Regex("(?:^|[-_])3(?:$|[-_])")
+    private val SIGNAL_4_REGEX = Regex("(?:^|[-_])4(?:$|[-_])")
+    private val SIGNAL_5_REGEX = Regex("(?:^|[-_])5(?:$|[-_])")
 
     suspend fun searchRepositories(rawQuery: String): List<StoreRepoItem> = withContext(Dispatchers.IO) {
         val query = rawQuery.trim().ifBlank { "status bar signal battery svg" }
@@ -98,6 +110,8 @@ object IconStoreClient {
 
         try {
             results.addAll(searchIconifyCollections(query))
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             val msg = t.message ?: "error"
             errors.add("Iconify: $msg")
@@ -105,6 +119,8 @@ object IconStoreClient {
 
         try {
             results.addAll(searchGitHubRepos(query))
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             val msg = t.message ?: "error"
             errors.add("GitHub: $msg")
@@ -213,10 +229,7 @@ object IconStoreClient {
             }
         }
 
-        val needsIconifyFallback = effectivePrefix != null &&
-            (signalIcons.size < 2 || batDefault == null)
-
-        if (needsIconifyFallback && effectivePrefix != null) {
+        if (effectivePrefix != null && (signalIcons.size < 2 || batDefault == null)) {
             val iconifyPack = fetchFromIconify(
                 prefix = effectivePrefix,
                 packName = resolvedPackName ?: effectivePrefix.uppercase(),
@@ -300,7 +313,16 @@ object IconStoreClient {
     }
 
     private fun searchIconifyCollections(query: String): List<StoreRepoItem> {
-        val raw = httpGet("https://api.iconify.design/collections", mapOf("Accept" to "application/json"))
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val cached = cachedIconifyCollectionsJson
+        val raw = if (cached != null && nowMs - cachedIconifyCollectionsElapsedMs in 0L until ICONIFY_COLLECTIONS_TTL_MS) {
+            cached
+        } else {
+            val fetched = httpGet("https://api.iconify.design/collections", mapOf("Accept" to "application/json"))
+            cachedIconifyCollectionsJson = fetched
+            cachedIconifyCollectionsElapsedMs = nowMs
+            fetched
+        }
         val root = JSONObject(raw)
         val tokens = query.lowercase()
             .split(Regex("[^a-z0-9]+"))
@@ -332,8 +354,7 @@ object IconStoreClient {
             }
 
             // If user entered specific search terms that didn't match at all and it's not a top status-bar pack, skip
-            if (tokens.isNotEmpty() && score < 18) continue
-            if (tokens.isEmpty() && score < 18) continue
+            if (score < 18) continue
 
             val summary = buildString {
                 append("$total SVG icons · $category")
@@ -574,6 +595,7 @@ object IconStoreClient {
             val isBattery = (base.contains("battery") || base.contains("stat_sys_battery")) &&
                 !base.contains("heart") && !base.contains("thermometer") && !base.contains("unknown")
             if (isBattery) {
+                val baseNoSize = SIZE_TOKEN_REGEX.replace(base, "")
                 val baseScore = if (fullPath.endsWith(".svg", true)) 15 else 10
                 when {
                     base.contains("charg") || base.contains("bolt") || base.contains("flash") -> {
@@ -581,8 +603,7 @@ object IconStoreClient {
                         if (batChg == null || s > batChg!!.first) batChg = s to fullPath
                     }
                     base.contains("low") || base.contains("alert") || base.contains("warning") ||
-                        base.contains("10") || base.contains("20") || base.contains("1-bar") ||
-                        base.contains("_1") || base.contains("-1") -> {
+                        base.contains("1-bar") || BATTERY_LOW_NUM_REGEX.containsMatchIn(baseNoSize) -> {
                         val s = baseScore + (if (base.contains("low") || base.contains("alert")) 10 else 5) - base.length / 8
                         if (batLow == null || s > batLow!!.first) batLow = s to fullPath
                     }
@@ -650,6 +671,7 @@ object IconStoreClient {
 
         candidates.forEach { name ->
             val lower = name.lowercase()
+            val lowerNoSize = SIZE_TOKEN_REGEX.replace(lower, "")
             val lenPenalty = lower.length / 8
             when {
                 lower.contains("charg") || lower.contains("bolt") || lower.contains("flash") -> {
@@ -657,7 +679,7 @@ object IconStoreClient {
                     if (chgBest == null || s > chgBest!!.first) chgBest = s to name
                 }
                 lower.contains("low") || lower.contains("alert") || lower.contains("warning") ||
-                    lower.endsWith("-10") || lower.endsWith("-20") || lower.endsWith("-1") -> {
+                    BATTERY_LOW_NUM_REGEX.containsMatchIn(lowerNoSize) -> {
                     val s = (if (lower.contains("low") || lower.contains("alert")) 24 else 16) - lenPenalty
                     if (lowBest == null || s > lowBest!!.first) lowBest = s to name
                 }
@@ -676,13 +698,16 @@ object IconStoreClient {
     }
 
     private fun inferSignalLevel(name: String): Int? {
+        val cleaned = SIZE_TOKEN_REGEX.replace(name.lowercase(), "")
         return when {
-            name.contains("0") || name.contains("off") || name.contains("none") || name.contains("empty") || name.contains("outline") -> 0
-            name.contains("5") || name.contains("full") -> 5
-            name.contains("4") -> 4
-            name.contains("3") -> 3
-            name.contains("2") -> 2
-            name.contains("1") -> 1
+            cleaned.contains("off") || cleaned.contains("none") || cleaned.contains("empty") ||
+                SIGNAL_0_REGEX.containsMatchIn(cleaned) -> 0
+            cleaned.contains("full") || SIGNAL_5_REGEX.containsMatchIn(cleaned) -> 5
+            SIGNAL_4_REGEX.containsMatchIn(cleaned) -> 4
+            SIGNAL_3_REGEX.containsMatchIn(cleaned) -> 3
+            SIGNAL_2_REGEX.containsMatchIn(cleaned) -> 2
+            SIGNAL_1_REGEX.containsMatchIn(cleaned) -> 1
+            cleaned.contains("outline") -> 0
             else -> null
         }
     }
@@ -789,7 +814,19 @@ object IconStoreClient {
                     return httpGet(nextUrl.toString(), nextHeaders, depth + 1)
                 }
             }
-            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+            if (code !in 200..299) {
+                conn.errorStream?.let { errStream ->
+                    try {
+                        BufferedReader(InputStreamReader(errStream, Charsets.UTF_8)).use { reader ->
+                            val buf = CharArray(4096)
+                            reader.read(buf, 0, buf.size)
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+                throw IllegalStateException("HTTP $code from ${parsed.host}")
+            }
+            val stream = conn.inputStream
             val maxBytes = 2 * 1024 * 1024
             val sb = StringBuilder()
             BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
@@ -805,11 +842,7 @@ object IconStoreClient {
                     sb.append(buf, 0, n)
                 }
             }
-            val body = sb.toString()
-            if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code from ${parsed.host}")
-            }
-            return body
+            return sb.toString()
         } finally {
             conn.disconnect()
         }

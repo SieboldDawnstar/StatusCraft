@@ -117,6 +117,30 @@ internal class FloatingLivePillCardView(
     private var onGlassSurfaceChanged: ((Drawable, Int) -> Unit)? = null
     private var lastSurfaceDrawable: Drawable? = null
     private var lastSurfaceBlurRadiusPx: Int = 0
+    private var pendingEnterRunnable: Runnable? = null
+    private var pendingStackFlipRunnable: Runnable? = null
+
+    fun cancelAllAnimations() {
+        val target = animationTargetView ?: cardContainer
+        pendingEnterRunnable?.let {
+            target.removeCallbacks(it)
+            removeCallbacks(it)
+        }
+        pendingEnterRunnable = null
+        pendingStackFlipRunnable?.let {
+            target.removeCallbacks(it)
+            removeCallbacks(it)
+        }
+        pendingStackFlipRunnable = null
+        animate().setListener(null).cancel()
+        cardContainer.animate().setListener(null).cancel()
+        animationTargetView?.animate()?.setListener(null)?.cancel()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelAllAnimations()
+        super.onDetachedFromWindow()
+    }
 
     override fun configureBlurWindowHost(
         liveBlurEnabled: Boolean,
@@ -1207,7 +1231,9 @@ internal class FloatingLivePillCardView(
 
     fun playEnterAnimation(fromDynamicIsland: Boolean = false) {
         val target = resolvedAnimTarget()
-        target.animate().cancel()
+        pendingEnterRunnable?.let { target.removeCallbacks(it) }
+        pendingEnterRunnable = null
+        target.animate().setListener(null).cancel()
         if (fromDynamicIsland) {
             target.alpha = 0f
             target.translationY = -dp(10).toFloat()
@@ -1215,7 +1241,8 @@ internal class FloatingLivePillCardView(
             val startScaleY = if (hostedInBlurWindow) 0.80f else 0.20f
             target.scaleX = startScaleX
             target.scaleY = startScaleY
-            target.post {
+            val runnable = Runnable {
+                pendingEnterRunnable = null
                 target.pivotX = (target.width / 2f).coerceAtLeast(1f)
                 target.pivotY = 0f
                 val interp = if (hostedInBlurWindow) {
@@ -1232,6 +1259,8 @@ internal class FloatingLivePillCardView(
                     .setInterpolator(interp)
                     .start()
             }
+            pendingEnterRunnable = runnable
+            target.post(runnable)
             return
         }
         target.alpha = 0f
@@ -1250,7 +1279,11 @@ internal class FloatingLivePillCardView(
 
     fun playExitAnimation(fromDynamicIsland: Boolean = false, onDone: () -> Unit) {
         val target = resolvedAnimTarget()
-        target.animate().cancel()
+        pendingEnterRunnable?.let { target.removeCallbacks(it) }
+        pendingEnterRunnable = null
+        pendingStackFlipRunnable?.let { target.removeCallbacks(it) }
+        pendingStackFlipRunnable = null
+        target.animate().setListener(null).cancel()
         if (fromDynamicIsland) {
             target.pivotX = (target.width / 2f).coerceAtLeast(1f)
             target.pivotY = 0f
@@ -1281,12 +1314,15 @@ internal class FloatingLivePillCardView(
      */
     fun playStackFlipEnterAnimation() {
         val target = resolvedAnimTarget()
-        target.animate().cancel()
+        pendingStackFlipRunnable?.let { target.removeCallbacks(it) }
+        pendingStackFlipRunnable = null
+        target.animate().setListener(null).cancel()
         target.alpha = 0f
         target.translationY = dp(24).toFloat()
         target.scaleX = 0.93f
         target.scaleY = 0.93f
-        target.post {
+        val runnable = Runnable {
+            pendingStackFlipRunnable = null
             target.pivotX = (target.width / 2f).coerceAtLeast(1f)
             target.pivotY = (target.height / 2f).coerceAtLeast(1f)
             target.animate()
@@ -1298,6 +1334,8 @@ internal class FloatingLivePillCardView(
                 .setInterpolator(PathInterpolator(0.20f, 0.96f, 0.30f, 1.0f))
                 .start()
         }
+        pendingStackFlipRunnable = runnable
+        target.post(runnable)
     }
 
     /**
@@ -1739,8 +1777,8 @@ internal class FloatingGlassOverlayDialog(
     serviceContext: Context,
     private val cardView: View,
     private val windowType: Int,
-    private val cardWidthPx: Int,
-    private val topMarginPx: Int,
+    private var cardWidthPx: Int,
+    private var topMarginPx: Int,
     private val onOutsideTouch: () -> Unit,
     private val allowNoLimits: Boolean = false
 ) : Dialog(ContextThemeWrapper(serviceContext, android.R.style.Theme_Translucent_NoTitleBar)) {
@@ -1799,6 +1837,22 @@ internal class FloatingGlassOverlayDialog(
             } else {
                 win.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
                 win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
+            }
+        }
+    }
+
+    fun updateWidth(widthPx: Int, newTopMarginPx: Int? = null) {
+        val win = window ?: return
+        val attrs = win.attributes
+        val targetY = newTopMarginPx ?: attrs.y
+        cardWidthPx = widthPx
+        topMarginPx = targetY
+        if (attrs.width != widthPx || attrs.y != targetY) {
+            win.setLayout(widthPx, WindowManager.LayoutParams.WRAP_CONTENT)
+            win.attributes = attrs.apply {
+                width = widthPx
+                height = WindowManager.LayoutParams.WRAP_CONTENT
+                y = targetY
             }
         }
     }
