@@ -379,6 +379,29 @@ data class IconStyleOverride(
             colorMode == "adaptive"
 }
 
+data class BatteryPercentStyleConfig(
+    val sizeScale: Float = 1.0f, // 0.70..1.50
+    val fontWeight: Int = 0, // 0 = Auto, else 300..900
+    val letterSpacingEm: Float = 0.0f, // -0.06..0.12
+    val offsetXDp: Int = 0, // -16..16
+    val offsetYDp: Int = 0, // -6..6
+    val showPercentSign: Boolean = true,
+    val showChargingBolt: Boolean = true,
+    val colorMode: String = "adaptive", // "adaptive" | "battery_level" | "custom" | "gradient"
+    val customColor: String = "#38BDF8",
+    val gradientEndColor: String = "#A855F7"
+) {
+    fun isDefault(): Boolean =
+        kotlin.math.abs(sizeScale - 1.0f) < 0.005f &&
+            fontWeight == 0 &&
+            kotlin.math.abs(letterSpacingEm) < 0.002f &&
+            offsetXDp == 0 &&
+            offsetYDp == 0 &&
+            showPercentSign &&
+            showChargingBolt &&
+            colorMode == "adaptive"
+}
+
 data class SystemIconsConfig(
     val enabled: Boolean = true,
     val showSpeed: Boolean = true,
@@ -848,6 +871,7 @@ data class StatusBarConfig(
     val batteryChargingAnimation: String = "pulse_bolt",
     val batteryPercentColorMode: String = "adaptive",
     val batteryPercentColor: String = "#38BDF8",
+    val batteryPercentStyle: BatteryPercentStyleConfig = BatteryPercentStyleConfig(),
     val batteryColorRules: BatteryColorRules = BatteryColorRules(),
     val batteryNeonGlow: BatteryNeonGlowConfig = BatteryNeonGlowConfig(),
     val batteryDropShadowIntensity: Int = 0,
@@ -2052,6 +2076,19 @@ YWxzZX19
             put("lowColor", c.batteryColorRules.lowColor)
         })
 
+        root.put("batteryPercentStyle", JSONObject().apply {
+            put("sizeScale", c.batteryPercentStyle.sizeScale.toDouble())
+            put("fontWeight", c.batteryPercentStyle.fontWeight)
+            put("letterSpacingEm", c.batteryPercentStyle.letterSpacingEm.toDouble())
+            put("offsetXDp", c.batteryPercentStyle.offsetXDp)
+            put("offsetYDp", c.batteryPercentStyle.offsetYDp)
+            put("showPercentSign", c.batteryPercentStyle.showPercentSign)
+            put("showChargingBolt", c.batteryPercentStyle.showChargingBolt)
+            put("colorMode", c.batteryPercentStyle.colorMode)
+            put("customColor", c.batteryPercentStyle.customColor)
+            put("gradientEndColor", c.batteryPercentStyle.gradientEndColor)
+        })
+
         root.put("batteryNeonGlow", JSONObject().apply {
             put("enabled", c.batteryNeonGlow.enabled)
             put("intensity", c.batteryNeonGlow.intensity)
@@ -2671,6 +2708,30 @@ YWxzZX19
             batteryChargingAnimation = o.optString("batteryChargingAnimation", "pulse_bolt"),
             batteryPercentColorMode = o.optString("batteryPercentColorMode", "adaptive"),
             batteryPercentColor = o.optString("batteryPercentColor", "#38BDF8"),
+            batteryPercentStyle = run {
+                val pctObj = o.optJSONObject("batteryPercentStyle")
+                val legacyMode = o.optString("batteryPercentColorMode", "adaptive")
+                val legacyColor = o.optString("batteryPercentColor", "#38BDF8").ifBlank { "#38BDF8" }
+                val fallbackMode = if (legacyMode == "custom") "custom" else "adaptive"
+                val parsedMode = when (pctObj?.optString("colorMode", fallbackMode)) {
+                    "battery_level", "custom", "gradient" -> pctObj.optString("colorMode", fallbackMode)
+                    else -> if (pctObj == null) fallbackMode else "adaptive"
+                }
+                val rawWeight = pctObj?.optInt("fontWeight", 0) ?: 0
+                val safeWeight = if (rawWeight <= 0) 0 else rawWeight.coerceIn(300, 900)
+                BatteryPercentStyleConfig(
+                    sizeScale = pctObj?.optDouble("sizeScale", 1.0)?.toFloat()?.coerceIn(0.70f, 1.50f) ?: 1.0f,
+                    fontWeight = safeWeight,
+                    letterSpacingEm = pctObj?.optDouble("letterSpacingEm", 0.0)?.toFloat()?.coerceIn(-0.06f, 0.12f) ?: 0.0f,
+                    offsetXDp = pctObj?.optInt("offsetXDp", 0)?.coerceIn(-16, 16) ?: 0,
+                    offsetYDp = pctObj?.optInt("offsetYDp", 0)?.coerceIn(-6, 6) ?: 0,
+                    showPercentSign = pctObj?.optBoolean("showPercentSign", true) ?: true,
+                    showChargingBolt = pctObj?.optBoolean("showChargingBolt", true) ?: true,
+                    colorMode = parsedMode,
+                    customColor = pctObj?.optString("customColor", legacyColor)?.ifBlank { legacyColor } ?: legacyColor,
+                    gradientEndColor = pctObj?.optString("gradientEndColor", "#A855F7")?.ifBlank { "#A855F7" } ?: "#A855F7"
+                )
+            },
             batteryColorRules = run {
                 val parsedHigh = (rulesObj?.optInt("highThreshold", 60) ?: 60).coerceIn(10, 95)
                 val parsedLow = (rulesObj?.optInt("lowThreshold", 15) ?: 15).coerceIn(5, parsedHigh)

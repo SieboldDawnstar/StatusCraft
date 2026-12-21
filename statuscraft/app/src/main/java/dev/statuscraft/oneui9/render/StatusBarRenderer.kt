@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.LruCache
 import androidx.core.graphics.PathParser
+import dev.statuscraft.oneui9.model.BatteryPercentStyleConfig
 import dev.statuscraft.oneui9.model.ClockChipConfig
 import dev.statuscraft.oneui9.model.IconStyleOverride
 import dev.statuscraft.oneui9.model.ImportedSvgIcon
@@ -519,17 +520,20 @@ object StatusBarRenderer {
         val batWScale = config.iconGeometry.battery.widthScale.coerceIn(0.6f, 1.5f)
         val sigWScale = config.iconGeometry.signal.widthScale.coerceIn(0.6f, 1.5f)
         val showBattery = !config.hideBatteryIcon
+        val bps = config.batteryPercentStyle
+        val pctSizeScale = bps.sizeScale.coerceIn(0.70f, 1.50f)
+        val pctLeftShiftDp = (-bps.offsetXDp.coerceIn(-16, 16)).coerceAtLeast(0).toFloat()
         val batBaseW = if (showBattery) when (config.batteryStyle) {
             "dotted_ring" -> 18f * max(batWScale, config.iconGeometry.battery.heightScale.coerceIn(0.6f, 1.5f))
             "circular_ring", "dash_gauge" -> 17f * batWScale
             "vertical_classic" -> 11f * batWScale
             "velo_capsule", "plush_capsule", "halo_capsule" -> 13.5f * batWScale
             "slate_pill", "pulse_pill", "prism_pill", "glyph_pill", "chip_badge", "apex_bar", "air_capsule", "pixel8_bar" -> 22.5f * batWScale
-            "text_only" -> 32f * batWScale
+            "text_only" -> 32f * batWScale * pctSizeScale + pctLeftShiftDp
             else -> 30f * batWScale
         } else 0f
         val pctW = if (showBattery && (config.batteryPercentMode == "outside_left" || config.batteryPercentMode == "outside_right")) {
-            39f
+            39f * pctSizeScale + pctLeftShiftDp
         } else 0f
         val bt = config.batteryTelemetry
         val showTemp = showBattery && shouldShowBatteryTemperature(config, sim)
@@ -670,7 +674,7 @@ object StatusBarRenderer {
             val (baseRow1W, baseRow2W) = when (layout) {
                 "ancient_logo_pct_top" -> {
                     // Modeled after AncientOS screenshot: Row 1 [Weather?] [Logo] [57%], Row 2 [Speed+System] [Wi-Fi] [Signal] [Battery Icon?] — Credit: AncientOS
-                    val pctTopW = if (sim.isCharging) 40f else 33f
+                    val pctTopW = (if (sim.isCharging && bps.showChargingBolt) 40f else 33f) * pctSizeScale + pctLeftShiftDp
                     val r2Items = listOfNotNull(
                         if (showBattery) max(14f, batTotalW - pctW) else null,
                         if (showSignal) sigTotalW else null,
@@ -1345,25 +1349,43 @@ object StatusBarRenderer {
 
         if (includeBatteryPercentOnly) {
             val pct = sim.batteryLevel.coerceIn(0, 100)
-            val pctColor = if (config.batteryPercentColorMode == "custom") {
-                safeColor(config.batteryPercentColor, adaptiveFg)
+            val bps = config.batteryPercentStyle
+            val pctScale = bps.sizeScale.coerceIn(0.70f, 1.50f)
+            val levelColor = resolveBatteryFillColor(
+                config = config,
+                batteryPct = pct,
+                isCharging = sim.isCharging,
+                adaptiveFg = adaptiveFg,
+                showBatteryTemperature = shouldUseThermalBatteryTint(config, sim),
+                batteryTemperatureC = sim.batteryTemperatureC
+            )
+            val pctColor = resolveEffectiveBatteryPercentColor(config, adaptiveFg, levelColor)
+            val pctWeight = if (bps.fontWeight in 300..900) {
+                bps.fontWeight
             } else {
-                adaptiveFg
+                (config.systemIcons.fontWeight + 150).coerceIn(600, 800)
             }
             val batFontScale = resolveFontScale(config, StatusBarFontSlot.BATTERY)
             val pctPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = pctColor
-                textSize = dp(density, 14.2f * batFontScale)
-                typeface = resolveStatusTypeface(config, (config.systemIcons.fontWeight + 150).coerceIn(600, 800), StatusBarFontSlot.BATTERY)
-                letterSpacing = resolveFontSpacing(config, -0.02f, StatusBarFontSlot.BATTERY)
+                textSize = dp(density, 14.2f * pctScale * batFontScale)
+                typeface = resolveStatusTypeface(config, pctWeight, StatusBarFontSlot.BATTERY)
+                letterSpacing = resolveFontSpacing(
+                    config,
+                    (-0.02f + bps.letterSpacingEm.coerceIn(-0.06f, 0.12f)).coerceIn(-0.08f, 0.18f),
+                    StatusBarFontSlot.BATTERY
+                )
                 textAlign = Paint.Align.RIGHT
             }
-            val label = if (sim.isCharging) "⚡$pct%" else "$pct%"
+            val label = formatBatteryPercentLabel(pct, sim.isCharging, bps, allowChargingBolt = true)
             val tw = pctPaint.measureText(label)
-            canvas.drawText(label, cursorX, centeredBaselineY(height / 2f, pctPaint), pctPaint)
+            val drawRight = cursorX + dp(density, bps.offsetXDp.coerceIn(-16, 16).toFloat())
+            val drawY = centeredBaselineY(height / 2f + dp(density, bps.offsetYDp.coerceIn(-6, 6).toFloat()), pctPaint)
+            applyBatteryPercentGradient(pctPaint, config, drawRight - tw, drawRight)
+            canvas.drawText(label, drawRight, drawY, pctPaint)
             if (debugBoxes) {
                 val th = pctPaint.textSize
-                drawDebugBoundingBox(canvas, cursorX - tw, height / 2f - th / 2f, cursorX, height / 2f + th / 2f, density)
+                drawDebugBoundingBox(canvas, drawRight - tw, height / 2f - th / 2f, drawRight, height / 2f + th / 2f, density)
             }
             cursorX -= tw + max(dp(density, 3.5f), spacing * 0.65f)
         }
@@ -2079,6 +2101,64 @@ object StatusBarRenderer {
         }
     }
 
+    private fun resolveEffectiveBatteryPercentColorMode(config: StatusBarConfig): String {
+        val m = config.batteryPercentStyle.colorMode
+        if (m == "adaptive" && config.batteryPercentColorMode == "custom") return "custom"
+        return m
+    }
+
+    private fun resolveEffectiveBatteryPercentColor(
+        config: StatusBarConfig,
+        adaptiveFg: Int,
+        batteryLevelColor: Int
+    ): Int {
+        val bps = config.batteryPercentStyle
+        return when (resolveEffectiveBatteryPercentColorMode(config)) {
+            "custom" -> safeColor(bps.customColor.ifBlank { config.batteryPercentColor }, adaptiveFg)
+            "gradient" -> safeColor(bps.customColor.ifBlank { config.batteryPercentColor }, adaptiveFg)
+            "battery_level" -> batteryLevelColor
+            else -> adaptiveFg
+        }
+    }
+
+    private fun applyBatteryPercentGradient(
+        paint: Paint,
+        config: StatusBarConfig,
+        left: Float,
+        right: Float
+    ) {
+        val bps = config.batteryPercentStyle
+        if (bps.colorMode == "gradient") {
+            val startC = safeColor(bps.customColor, Color.parseColor("#38BDF8"))
+            val endC = safeColor(bps.gradientEndColor, Color.parseColor("#A855F7"))
+            paint.shader = LinearGradient(
+                left,
+                0f,
+                right.coerceAtLeast(left + 1f),
+                0f,
+                startC,
+                endC,
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            paint.shader = null
+        }
+    }
+
+    private fun formatBatteryPercentLabel(
+        pct: Int,
+        isCharging: Boolean,
+        bps: BatteryPercentStyleConfig,
+        allowChargingBolt: Boolean
+    ): String {
+        val suffix = if (bps.showPercentSign) "%" else ""
+        return if (allowChargingBolt && isCharging && bps.showChargingBolt) {
+            "⚡$pct$suffix"
+        } else {
+            "$pct$suffix"
+        }
+    }
+
     private fun drawBatteryCluster(
         canvas: Canvas,
         rightEdge: Float,
@@ -2103,32 +2183,47 @@ object StatusBarRenderer {
             batteryTemperatureC = sim.batteryTemperatureC
         )
 
-        val pctTextColor = if (config.batteryPercentColorMode == "custom") {
-            safeColor(config.batteryPercentColor, adaptiveFg)
-        } else {
-            adaptiveFg
-        }
+        val bps = config.batteryPercentStyle
+        val pctScale = bps.sizeScale.coerceIn(0.70f, 1.50f)
+        val pctOffsetXPx = dp(density, bps.offsetXDp.coerceIn(-16, 16).toFloat())
+        val pctOffsetYPx = dp(density, bps.offsetYDp.coerceIn(-6, 6).toFloat())
+        val pctColorMode = resolveEffectiveBatteryPercentColorMode(config)
+        val pctHasCustomColor = pctColorMode != "adaptive"
+        val pctTextColor = resolveEffectiveBatteryPercentColor(config, adaptiveFg, baseColor)
 
         val batFontScale = resolveFontScale(config, StatusBarFontSlot.BATTERY)
-        val statusTf = resolveStatusTypeface(config, config.systemIcons.fontWeight, StatusBarFontSlot.BATTERY)
+        val resolvedPctWeight = if (bps.fontWeight in 300..900) {
+            bps.fontWeight
+        } else {
+            config.systemIcons.fontWeight
+        }
+        val statusTf = resolveStatusTypeface(config, resolvedPctWeight, StatusBarFontSlot.BATTERY)
         val outsideTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pctTextColor
-            textSize = dp(density, 12.5f * batFontScale)
+            textSize = dp(density, 12.5f * pctScale * batFontScale)
             typeface = statusTf
-            letterSpacing = resolveFontSpacing(config, -0.02f, StatusBarFontSlot.BATTERY)
+            letterSpacing = resolveFontSpacing(
+                config,
+                (-0.02f + bps.letterSpacingEm.coerceIn(-0.06f, 0.12f)).coerceIn(-0.08f, 0.18f),
+                StatusBarFontSlot.BATTERY
+            )
             textAlign = Paint.Align.RIGHT
         }
 
-        val insideTextColor = if (config.batteryPercentColorMode == "custom") {
-            safeColor(config.batteryPercentColor, Color.BLACK)
+        val insideTextColor = if (pctHasCustomColor) {
+            pctTextColor
         } else {
             if (sim.darkBackdrop) Color.parseColor("#090D16") else Color.WHITE
         }
         val insideTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = insideTextColor
-            textSize = dp(density, 9.2f * batFontScale.coerceIn(0.85f, 1.12f))
+            textSize = dp(density, 9.2f * pctScale.coerceIn(0.75f, 1.30f) * batFontScale.coerceIn(0.85f, 1.12f))
             typeface = statusTf
-            letterSpacing = resolveFontSpacing(config, 0f, StatusBarFontSlot.BATTERY)
+            letterSpacing = resolveFontSpacing(
+                config,
+                bps.letterSpacingEm.coerceIn(-0.06f, 0.12f),
+                StatusBarFontSlot.BATTERY
+            )
             textAlign = Paint.Align.CENTER
         }
 
@@ -2181,9 +2276,13 @@ object StatusBarRenderer {
         }
 
         if (!suppressPercentText && config.batteryPercentMode == "outside_right" && config.batteryStyle != "text_only") {
-            val label = "$pct%"
+            val label = formatBatteryPercentLabel(pct, sim.isCharging, bps, allowChargingBolt = false)
             val tw = outsideTextPaint.measureText(label)
-            canvas.drawText(label, cursorX, centeredBaselineY(height / 2f, outsideTextPaint), outsideTextPaint)
+            val drawRight = cursorX + pctOffsetXPx
+            val drawY = centeredBaselineY(height / 2f + pctOffsetYPx, outsideTextPaint)
+            applyBatteryPercentGradient(outsideTextPaint, config, drawRight - tw, drawRight)
+            canvas.drawText(label, drawRight, drawY, outsideTextPaint)
+            outsideTextPaint.shader = null
             cursorX -= (tw + dp(density, 4.5f))
         }
 
@@ -2242,22 +2341,32 @@ object StatusBarRenderer {
         } else {
             when (config.batteryStyle) {
                 "text_only" -> {
-                    val label = if (sim.isCharging) "⚡$pct%" else "$pct%"
+                    val label = formatBatteryPercentLabel(pct, sim.isCharging, bps, allowChargingBolt = true)
+                    val textOnlyColor = if (pctColorMode == "adaptive" && !bps.isDefault()) {
+                        adaptiveFg
+                    } else if (pctHasCustomColor) {
+                        pctTextColor
+                    } else {
+                        baseColor
+                    }
                     val p = Paint(outsideTextPaint).apply {
-                        color = baseColor
-                        textSize = dp(density, 12.8f) * batHScale
+                        color = textOnlyColor
+                        textSize = dp(density, 12.8f * pctScale * batFontScale) * batHScale
                         textScaleX = batWScale
-                        isFakeBoldText = batStrokeScale >= 1.2f
+                        isFakeBoldText = bps.fontWeight == 0 && batStrokeScale >= 1.2f
                         if (config.batteryNeonGlow.enabled) {
                             val glowColor = if (config.batteryNeonGlow.colorMode == "custom") {
-                                safeColor(config.batteryNeonGlow.customColor, baseColor)
-                            } else baseColor
+                                safeColor(config.batteryNeonGlow.customColor, textOnlyColor)
+                            } else textOnlyColor
                             setShadowLayer(dp(density, config.batteryNeonGlow.intensity.toFloat()), 0f, 0f, glowColor)
                         }
                     }
                     val tw = p.measureText(label)
                     batLeft = cursorX - tw
-                    canvas.drawText(label, cursorX, centeredBaselineY(height / 2f, p), p)
+                    val drawRight = cursorX + pctOffsetXPx
+                    val drawY = centeredBaselineY(height / 2f + pctOffsetYPx, p)
+                    applyBatteryPercentGradient(p, config, drawRight - tw, drawRight)
+                    canvas.drawText(label, drawRight, drawY, p)
                 }
 
                 "dotted_ring" -> {
@@ -2317,10 +2426,14 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside") {
                         val centerTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else adaptiveFg
-                            textSize = dp(density, 6.8f)
+                            color = if (pctHasCustomColor) pctTextColor else adaptiveFg
+                            textSize = dp(density, 6.8f * pctScale.coerceIn(0.75f, 1.30f))
                         }
-                        canvas.drawText("$pct", cx, cy + dp(density, 2.3f), centerTxt)
+                        val label = "$pct"
+                        val tw = centerTxt.measureText(label)
+                        val drawCx = cx + pctOffsetXPx
+                        applyBatteryPercentGradient(centerTxt, config, drawCx - tw / 2f, drawCx + tw / 2f)
+                        canvas.drawText(label, drawCx, cy + dp(density, 2.3f) + pctOffsetYPx, centerTxt)
                     }
                 }
 
@@ -2442,7 +2555,7 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 6.4f)
                         }
                         canvas.drawText("$pct", batLeft + iconW / 2f, centeredBaselineY(height / 2f + dp(density, 0.8f), miniTxt), miniTxt)
@@ -2514,7 +2627,7 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 6.2f)
                         }
                         canvas.drawText("$pct", batLeft + iconW / 2f, centeredBaselineY(height / 2f + dp(density, 0.7f), miniTxt), miniTxt)
@@ -2589,7 +2702,7 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 6.2f)
                         }
                         canvas.drawText("$pct", batLeft + iconW / 2f, centeredBaselineY(height / 2f + dp(density, 0.8f), miniTxt), miniTxt)
@@ -2680,7 +2793,7 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 7.2f)
                         }
                         canvas.drawText("$pct", batLeft + iconW * 0.43f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
@@ -2760,7 +2873,7 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 7.0f)
                         }
                         canvas.drawText("$pct", batLeft + iconW * 0.43f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
@@ -2828,7 +2941,7 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 7.2f)
                         }
                         canvas.drawText("$pct", batLeft + iconW * 0.43f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
@@ -2911,7 +3024,7 @@ object StatusBarRenderer {
                     )
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 7.2f)
                         }
                         canvas.drawText("$pct", batLeft + bodyW / 2f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
@@ -2979,7 +3092,7 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 7.0f)
                         }
                         canvas.drawText("$pct", batLeft + iconW * 0.44f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
@@ -3028,7 +3141,7 @@ object StatusBarRenderer {
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
                         val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (config.batteryPercentColorMode == "custom") pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
                             textSize = dp(density, 7.0f)
                         }
                         canvas.drawText("$pct", batLeft + iconW * 0.44f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
@@ -3182,7 +3295,12 @@ object StatusBarRenderer {
                     }
 
                     if (!suppressPercentText && config.batteryPercentMode == "inside") {
-                        canvas.drawText("$pct", rect.centerX(), rect.centerY() + dp(density, 3.1f), insideTextPaint)
+                        val label = "$pct"
+                        val tw = insideTextPaint.measureText(label)
+                        val drawCx = rect.centerX() + pctOffsetXPx
+                        applyBatteryPercentGradient(insideTextPaint, config, drawCx - tw / 2f, drawCx + tw / 2f)
+                        canvas.drawText(label, drawCx, rect.centerY() + dp(density, 3.1f) + pctOffsetYPx, insideTextPaint)
+                        insideTextPaint.shader = null
                     }
                 }
             }
@@ -3244,9 +3362,13 @@ object StatusBarRenderer {
 
         cursorX = batLeft
         if (!suppressPercentText && config.batteryPercentMode == "outside_left" && config.batteryStyle != "text_only") {
-            val label = "$pct%"
+            val label = formatBatteryPercentLabel(pct, sim.isCharging, bps, allowChargingBolt = false)
             val tw = outsideTextPaint.measureText(label)
-            canvas.drawText(label, cursorX - dp(density, 4.5f), centeredBaselineY(height / 2f, outsideTextPaint), outsideTextPaint)
+            val drawRight = cursorX - dp(density, 4.5f) + pctOffsetXPx
+            val drawY = centeredBaselineY(height / 2f + pctOffsetYPx, outsideTextPaint)
+            applyBatteryPercentGradient(outsideTextPaint, config, drawRight - tw, drawRight)
+            canvas.drawText(label, drawRight, drawY, outsideTextPaint)
+            outsideTextPaint.shader = null
             cursorX -= (tw + dp(density, 4.5f))
         }
 

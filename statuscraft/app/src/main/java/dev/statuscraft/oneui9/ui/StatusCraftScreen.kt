@@ -425,6 +425,11 @@ private enum class OneUiSubMenu(
         OneUiSettingsPage.BATTERY,
         listOf("battery color", "threshold", "low battery", "charging color", "gradient", "rules")
     ),
+    BATTERY_PERCENT_TUNING(
+        "Battery Percentage Fine-Tune",
+        OneUiSettingsPage.BATTERY,
+        listOf("battery percent", "percentage size", "font weight", "thickness", "bold", "standalone", "ancient", "text only", "percent color", "offset", "bolt")
+    ),
     BATTERY_GLOW_SHADOW(
         "Neon Glow & 3D Shadow",
         OneUiSettingsPage.BATTERY,
@@ -473,12 +478,17 @@ private enum class OneUiSubMenu(
     BACKDROP_TUNING(
         "Backdrop Size, Opacity & Color",
         OneUiSettingsPage.STATUS_BAR_BACKDROP,
-        listOf("backdrop", "opacity", "corner", "border", "black bar", "height")
+        listOf("backdrop", "opacity", "corner", "border", "black bar", "height", "system match", "custom color")
     ),
     DUAL_BAR_TUNING(
         "Row Spacing, Scale & Colors",
         OneUiSettingsPage.DUAL_BAR,
         listOf("row spacing", "row scale", "dual", "stack", "height")
+    ),
+    DUAL_BAR_BATTERY_PERCENT(
+        "Battery Percentage Fine-Tune",
+        OneUiSettingsPage.DUAL_BAR,
+        listOf("ancient", "dual percent", "battery percent", "percentage size", "font weight", "thickness")
     ),
     CLOCK_TUNING(
         "Clock Size & Position",
@@ -5451,6 +5461,14 @@ private fun CustomizerTab(
             } else {
                 Spacer(Modifier.height(4.dp))
             }
+            val bps = config.batteryPercentStyle
+            OneUiSubMenuButton(
+                title = "Fine-Tune Battery Percentage",
+                summary = formatBatteryPercentTuningSummary(bps),
+                badge = if (!bps.isDefault()) "Tuned" else null,
+                onClick = { onOpenSubMenu(OneUiSubMenu.BATTERY_PERCENT_TUNING) }
+            )
+            Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -5458,19 +5476,16 @@ private fun CustomizerTab(
             ) {
                 Text("Separate Percentage Text Color", fontSize = 13.sp)
                 Switch(
-                    checked = config.batteryPercentColorMode == "custom",
-                    onCheckedChange = {
+                    checked = bps.colorMode == "custom" || bps.colorMode == "gradient" || config.batteryPercentColorMode == "custom",
+                    onCheckedChange = { enabled ->
+                        val nextMode = if (enabled) "custom" else "adaptive"
                         onUpdateConfig(
-                            config.copy(batteryPercentColorMode = if (it) "custom" else "adaptive")
+                            config.copy(
+                                batteryPercentColorMode = nextMode,
+                                batteryPercentStyle = bps.copy(colorMode = nextMode)
+                            )
                         )
                     }
-                )
-            }
-            if (config.batteryPercentColorMode == "custom") {
-                OneUiSubMenuButton(
-                    title = "Customize Percentage & Charge Colors",
-                    summary = "Percent tint ${config.batteryPercentColor.uppercase()} · 4-band color thresholds",
-                    onClick = { onOpenSubMenu(OneUiSubMenu.BATTERY_COLORS_RULES) }
                 )
             }
         }
@@ -5923,15 +5938,32 @@ private fun CustomizerTab(
     }
     } // end activeSubMenu == null for BATTERY
 
+    if (activeSubMenu == OneUiSubMenu.BATTERY_PERCENT_TUNING) {
+        BatteryPercentFineTuneSection(
+            config = config,
+            onUpdateConfig = onUpdateConfig
+        )
+    }
+
     if (activeSubMenu == OneUiSubMenu.BATTERY_COLORS_RULES) {
-        if (config.batteryPercentColorMode == "custom") {
+        if (config.batteryPercentColorMode == "custom" || config.batteryPercentStyle.colorMode == "custom") {
             SectionCard(
                 title = "Percentage Text Color",
                 subtitle = "Independent tint for the battery percentage readout"
             ) {
                 ColorSwatchRow(
-                    selectedHex = config.batteryPercentColor,
-                    onSelect = { onUpdateConfig(config.copy(batteryPercentColor = it)) }
+                    selectedHex = config.batteryPercentStyle.customColor.ifBlank { config.batteryPercentColor },
+                    onSelect = { hex ->
+                        onUpdateConfig(
+                            config.copy(
+                                batteryPercentColor = hex,
+                                batteryPercentStyle = config.batteryPercentStyle.copy(
+                                    colorMode = "custom",
+                                    customColor = hex
+                                )
+                            )
+                        )
+                    }
                 )
             }
         }
@@ -8568,6 +8600,14 @@ private fun CustomizerTab(
                 }
             }
             OneUiSettingDivider()
+            val dualBps = config.batteryPercentStyle
+            OneUiSubMenuButton(
+                title = "Fine-Tune Battery Percentage",
+                summary = formatBatteryPercentTuningSummary(dualBps),
+                badge = if (!dualBps.isDefault()) "Tuned" else null,
+                onClick = { onOpenSubMenu(OneUiSubMenu.DUAL_BAR_BATTERY_PERCENT) }
+            )
+            Spacer(Modifier.height(6.dp))
             OneUiSubMenuButton(
                 title = "Fine-Tune Row Scale, Spacing & Colors",
                 summary = "Scale ${(dual.rowScale * 100).roundToInt()}% · Gap ${dual.rowGap}dp · Height +${dual.extraHeight}dp",
@@ -8576,6 +8616,13 @@ private fun CustomizerTab(
         }
     }
     } // end activeSubMenu == null for DUAL_BAR
+
+    if (activeSubMenu == OneUiSubMenu.DUAL_BAR_BATTERY_PERCENT) {
+        BatteryPercentFineTuneSection(
+            config = config,
+            onUpdateConfig = onUpdateConfig
+        )
+    }
 
     if (activeSubMenu == OneUiSubMenu.DUAL_BAR_TUNING) {
         if (dual.dualClockSide && dual.clockLayout == "ancient_big_day_clock") {
@@ -20059,6 +20106,194 @@ private fun IconStyleOverrideControls(
         label = resetLabel,
         onClick = { onChange(IconStyleOverride()) }
     )
+}
+
+private fun formatBatteryPercentTuningSummary(bps: BatteryPercentStyleConfig): String {
+    val sizeTxt = "${(bps.sizeScale.coerceIn(0.70f, 1.50f) * 100f).roundToInt()}%"
+    val weightTxt = when (bps.fontWeight) {
+        0 -> "Auto wt"
+        300 -> "Light"
+        400 -> "Regular"
+        500 -> "Medium"
+        600 -> "SemiBold"
+        700 -> "Bold"
+        800 -> "ExtraBold"
+        900 -> "Black"
+        else -> "W${bps.fontWeight}"
+    }
+    val colorTxt = when (bps.colorMode) {
+        "battery_level" -> "Match Battery"
+        "custom" -> bps.customColor.uppercase()
+        "gradient" -> "Gradient"
+        else -> "Adaptive"
+    }
+    val offsetParts = buildList {
+        if (bps.offsetXDp != 0) add("X ${if (bps.offsetXDp > 0) "+" else ""}${bps.offsetXDp}dp")
+        if (bps.offsetYDp != 0) add("Y ${if (bps.offsetYDp > 0) "+" else ""}${bps.offsetYDp}dp")
+    }
+    return buildString {
+        append("$sizeTxt · $weightTxt · $colorTxt")
+        if (offsetParts.isNotEmpty()) {
+            append(" · ")
+            append(offsetParts.joinToString(" "))
+        }
+    }
+}
+
+@Composable
+private fun BatteryPercentFineTuneSection(
+    config: StatusBarConfig,
+    onUpdateConfig: (StatusBarConfig) -> Unit
+) {
+    val bps = config.batteryPercentStyle
+    fun updateBps(next: BatteryPercentStyleConfig) {
+        val syncedLegacyMode = if (next.colorMode == "custom" || next.colorMode == "gradient") "custom" else "adaptive"
+        onUpdateConfig(
+            config.copy(
+                batteryPercentColorMode = syncedLegacyMode,
+                batteryPercentColor = next.customColor,
+                batteryPercentStyle = next
+            )
+        )
+    }
+
+    SectionCard(
+        title = "Battery Percentage Size, Weight & Position",
+        subtitle = "Applies to AncientOS Dual top %, Text Only standalone %, and beside/inside battery readouts"
+    ) {
+        LabeledSlider(
+            label = "Text Size Scale",
+            valueText = "${(bps.sizeScale.coerceIn(0.70f, 1.50f) * 100f).roundToInt()}%",
+            value = bps.sizeScale.coerceIn(0.70f, 1.50f),
+            range = 0.70f..1.50f,
+            onValueChange = {
+                val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.70f, 1.50f)
+                updateBps(bps.copy(sizeScale = snapped))
+            }
+        )
+
+        val weightLabel = when (bps.fontWeight) {
+            0 -> "Auto"
+            300 -> "Light (300)"
+            400 -> "Regular (400)"
+            500 -> "Medium (500)"
+            600 -> "SemiBold (600)"
+            700 -> "Bold (700)"
+            800 -> "ExtraBold (800)"
+            900 -> "Black (900)"
+            else -> "${bps.fontWeight}"
+        }
+        val weightSliderVal = if (bps.fontWeight in 300..900) bps.fontWeight.toFloat() else 200f
+        LabeledSlider(
+            label = "Font Thickness (Weight)",
+            valueText = weightLabel,
+            value = weightSliderVal,
+            range = 200f..900f,
+            onValueChange = { raw ->
+                val snapped = (raw / 100f).roundToInt() * 100
+                val nextW = if (snapped <= 200) 0 else snapped.coerceIn(300, 900)
+                updateBps(bps.copy(fontWeight = nextW))
+            }
+        )
+
+        LabeledSlider(
+            label = "Letter Spacing",
+            valueText = String.format(java.util.Locale.US, "%+.2fem", bps.letterSpacingEm.coerceIn(-0.06f, 0.12f)),
+            value = bps.letterSpacingEm.coerceIn(-0.06f, 0.12f),
+            range = -0.06f..0.12f,
+            onValueChange = {
+                val snapped = ((it * 100f).roundToInt() / 100f).coerceIn(-0.06f, 0.12f)
+                updateBps(bps.copy(letterSpacingEm = snapped))
+            }
+        )
+
+        LabeledSlider(
+            label = "Horizontal Offset",
+            valueText = if (bps.offsetXDp > 0) "+${bps.offsetXDp}dp" else "${bps.offsetXDp}dp",
+            value = bps.offsetXDp.toFloat().coerceIn(-16f, 16f),
+            range = -16f..16f,
+            onValueChange = {
+                updateBps(bps.copy(offsetXDp = it.roundToInt().coerceIn(-16, 16)))
+            }
+        )
+
+        LabeledSlider(
+            label = "Vertical Offset",
+            valueText = if (bps.offsetYDp > 0) "+${bps.offsetYDp}dp" else "${bps.offsetYDp}dp",
+            value = bps.offsetYDp.toFloat().coerceIn(-6f, 6f),
+            range = -6f..6f,
+            onValueChange = {
+                updateBps(bps.copy(offsetYDp = it.roundToInt().coerceIn(-6, 6)))
+            }
+        )
+
+        OneUiSettingDivider()
+        OneUiToggleRow(
+            title = "Show Percent Sign (%)",
+            subtitle = "Turn off for a compact number-only readout (e.g. 84 instead of 84%)",
+            checked = bps.showPercentSign,
+            onCheckedChange = { updateBps(bps.copy(showPercentSign = it)) }
+        )
+        OneUiToggleRow(
+            title = "Show Charging Bolt (⚡)",
+            subtitle = "Shows ⚡ prefix while charging on standalone Text Only & AncientOS Dual top %",
+            checked = bps.showChargingBolt,
+            onCheckedChange = { updateBps(bps.copy(showChargingBolt = it)) }
+        )
+    }
+
+    SectionCard(
+        title = "Battery Percentage Color",
+        subtitle = "Keep adaptive contrast, follow battery charge rules, or pick a solid color / 2-color gradient"
+    ) {
+        Text("Color Mode", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        OneUiSegmentedRow(
+            options = listOf(
+                "adaptive" to "Adaptive",
+                "battery_level" to "Battery",
+                "custom" to "Solid",
+                "gradient" to "Gradient"
+            ),
+            selected = bps.colorMode,
+            onSelect = { mode -> updateBps(bps.copy(colorMode = mode)) }
+        )
+        if (bps.colorMode == "custom" || bps.colorMode == "gradient") {
+            Text(
+                if (bps.colorMode == "gradient") "Gradient Start Color" else "Percentage Color",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+            ColorSwatchRow(
+                selectedHex = bps.customColor,
+                onSelect = { hex -> updateBps(bps.copy(customColor = hex)) }
+            )
+            OutlinedTextField(
+                value = bps.customColor,
+                onValueChange = { hex -> updateBps(bps.copy(customColor = hex)) },
+                label = { Text(if (bps.colorMode == "gradient") "Start Hex Color (#RRGGBB)" else "Custom Hex Color (#RRGGBB)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (bps.colorMode == "gradient") {
+            Text("Gradient End Color", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            ColorSwatchRow(
+                selectedHex = bps.gradientEndColor,
+                onSelect = { hex -> updateBps(bps.copy(gradientEndColor = hex)) }
+            )
+            OutlinedTextField(
+                value = bps.gradientEndColor,
+                onValueChange = { hex -> updateBps(bps.copy(gradientEndColor = hex)) },
+                label = { Text("End Hex Color (#RRGGBB)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        ResetDefaultsButton(
+            label = "Reset Battery Percentage Fine-Tune to Default",
+            onClick = { updateBps(BatteryPercentStyleConfig()) }
+        )
+    }
 }
 
 private data class InstalledAppEntry(
