@@ -872,6 +872,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     private val missingAppIconPackages = ConcurrentHashMap.newKeySet<String>()
     private val appAccentCache = LruCache<String, Int>(128)
     private val appLabelCache = LruCache<String, String>(128)
+    private val pkgContextCache = LruCache<String, Context>(32)
+    private val sportsDiagCache = ConcurrentHashMap<String, String>()
     private val smallIconWorkLock = Any()
     private val smallIconPixelBuf = IntArray(RAW_ICON_PX * RAW_ICON_PX)
     private val smallIconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -1133,6 +1135,32 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         missingAppIconPackages.clear()
         synchronized(appAccentCache) { appAccentCache.evictAll() }
         synchronized(appLabelCache) { appLabelCache.evictAll() }
+        synchronized(pkgContextCache) { pkgContextCache.evictAll() }
+        sportsDiagCache.clear()
+    }
+
+    private fun getCachedPackageContext(pkg: String?): Context {
+        val cleanPkg = pkg?.trim().orEmpty()
+        if (cleanPkg.isEmpty() || cleanPkg == packageName) return this
+        synchronized(pkgContextCache) {
+            pkgContextCache.get(cleanPkg)?.let { return it }
+        }
+        val created = try {
+            createPackageContext(cleanPkg, Context.CONTEXT_IGNORE_SECURITY)
+        } catch (_: Throwable) {
+            try {
+                createPackageContext(cleanPkg, 0)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (created != null) {
+            synchronized(pkgContextCache) {
+                pkgContextCache.put(cleanPkg, created)
+            }
+            return created
+        }
+        return this
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -1147,6 +1175,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val removedKey = sbn?.key
         if (!removedKey.isNullOrBlank()) {
             recentIslandAlertFingerprints.remove(removedKey)
+            sportsDiagCache.remove(removedKey)
             notifyIslandDismiss(removedKey)
         }
     }
@@ -1887,11 +1916,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val notif = sbn?.notification ?: return null
         return try {
             val largeIcon = notif.getLargeIcon() ?: return null
-            val targetCtx = try {
-                createPackageContext(sbn.packageName, 0)
-            } catch (_: Throwable) {
-                this
-            }
+            val targetCtx = getCachedPackageContext(sbn.packageName)
             val drawable = largeIcon.loadDrawable(targetCtx) ?: return null
             drawDrawableToSoftwareBitmap(drawable, 192, 192)
         } catch (_: Throwable) {
@@ -2706,15 +2731,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     ): RemoteViewsLiveInfo {
         if (rv == null) return RemoteViewsLiveInfo(null, emptyList())
         return try {
-            val pkgCtx = try {
-                createPackageContext(pkg, Context.CONTEXT_IGNORE_SECURITY)
-            } catch (_: Throwable) {
-                try {
-                    createPackageContext(pkg, 0)
-                } catch (_: Throwable) {
-                    this
-                }
-            }
+            val pkgCtx = getCachedPackageContext(pkg)
             val pkgThemeRes = try {
                 pkgCtx.applicationInfo?.theme ?: 0
             } catch (_: Throwable) {
@@ -2948,11 +2965,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         if (allowRecoveredBuilder && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
-                val pkgCtx = try {
-                    createPackageContext(pkg, Context.CONTEXT_IGNORE_SECURITY)
-                } catch (_: Throwable) {
-                    this
-                }
+                val pkgCtx = getCachedPackageContext(pkg)
                 val builder = Notification.Builder.recoverBuilder(pkgCtx, notif)
                 addRv(builder.createBigContentView())
                 addRv(builder.createContentView())
@@ -3927,6 +3940,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         // Fallback for standard notifications (contentView == null, e.g. Google App Chime sports alerts):
         // recover team logos from Notification.getLargeIcon(), BigPictureStyle EXTRA_PICTURE / EXTRA_PICTURE_ICON,
         // and any Icon/Bitmap extras (including splitting composite dual-crest matchup thumbnails).
+        val extraImgDiag = mutableListOf<String>()
         if (logo1 == null || logo2 == null) {
             val recovered = recoverSportsLogosFromNotificationExtras(
                 sbn = sbn,
@@ -3940,26 +3954,77 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 appLabel = appLabelStr,
                 smallIconFingerprint = smallIconFingerprint,
                 existingLogo1 = logo1,
-                existingLogo2 = logo2
+                existingLogo2 = logo2,
+                diagNotes = extraImgDiag
             )
             logo1 = recovered.first
             logo2 = recovered.second
         }
 
-        if (logo1 == null || logo2 == null || isPlaceholderTeamCode(team1Abbrev) || isPlaceholderTeamCode(team2Abbrev)) {
-            val ch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) sbn.notification?.channelId.orEmpty() else ""
-            val rvLogoCount = rvInfo?.perViewLogos?.sumOf { it.size } ?: 0
-            val li = try { sbn.notification?.getLargeIcon() } catch (_: Throwable) { null }
-            val hasBigPic = try {
-                @Suppress("DEPRECATION")
-                extras?.get(Notification.EXTRA_PICTURE) != null || extras?.get("android.pictureIcon") != null
-            } catch (_: Throwable) {
-                false
+        // Throttled Info-level diagnostic (logged once per game state change) because Samsung logcat
+        // tools strip Log.d; helps verify exact notification payload on devices with missing logos.
+        val diagSig = "$team1Abbrev|$team2Abbrev|$score1-$score2|${logo1 != null}|${logo2 != null}|${statusText.take(20)}"
+        val sbnKeyStr = sbn.key.orEmpty()
+        if (sbnKeyStr.isNotEmpty() && sportsDiagCache[sbnKeyStr] != diagSig) {
+            if (sportsDiagCache.size > 64) sportsDiagCache.clear()
+            sportsDiagCache[sbnKeyStr] = diagSig
+            fun clipDiag(cs: CharSequence?): String = cs?.toString()
+                ?.replace('\n', ' ')
+                ?.replace('\r', ' ')
+                ?.replace(Regex("\\s+"), " ")
+                ?.trim()
+                ?.take(48)
+                .orEmpty()
+            val notifObj = sbn.notification
+            val ch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) notifObj?.channelId.orEmpty() else ""
+            val rvLogosFlat = rvInfo?.perViewLogos?.flatten().orEmpty()
+            val rvSummary = rvLogosFlat.take(4).joinToString(",") {
+                "${it.viewIdName.ifBlank { "?" }}:${it.sourceWidth}x${it.sourceHeight}:${if (it.isMonochrome) "m" else "c"}"
             }
-            Log.d(
+            val skipDiagKeys = setOf(
+                Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT,
+                "android.appInfo", "android.reduced.images", "android.showWhen", "android.showChronometer"
+            )
+            val extKeySummary = try {
+                extras?.keySet()?.filter { it !in skipDiagKeys }?.take(14)?.joinToString(",") { k ->
+                    val shortK = k.removePrefix("android.")
+                    val v = try {
+                        @Suppress("DEPRECATION")
+                        extras.get(k)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    val t = when (v) {
+                        null -> "null"
+                        is CharSequence -> "Str"
+                        is Number, is Boolean -> "Num"
+                        is Bitmap -> "Bmp(${v.width}x${v.height})"
+                        is Icon -> "Icon"
+                        is Bundle -> "Bundle(${v.size()})"
+                        is Array<*> -> "Arr(${v.size})"
+                        is List<*> -> "List(${v.size})"
+                        else -> v.javaClass.simpleName
+                    }
+                    "$shortK:$t"
+                }.orEmpty()
+            } catch (_: Throwable) {
+                ""
+            }
+            @Suppress("DEPRECATION")
+            val hasCv = (notifObj?.contentView != null)
+            @Suppress("DEPRECATION")
+            val hasBigCv = (notifObj?.bigContentView != null)
+            Log.i(
                 "StatusCraftSports",
-                "pkg=${sbn.packageName} ch=$ch teams=$team1Abbrev/$team2Abbrev score=$score1-$score2 " +
-                    "logos=${logo1 != null}/${logo2 != null} rvLogos=$rvLogoCount hasLargeIcon=${li != null} hasBigPic=$hasBigPic"
+                "pkg=${sbn.packageName} ch=$ch flags=0x${Integer.toHexString(notifObj?.flags ?: 0)} " +
+                    "cv=$hasCv/$hasBigCv teams=$team1Abbrev/$team2Abbrev score=$score1-$score2 " +
+                    "logos=${logo1 != null}/${logo2 != null} " +
+                    "title=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_TITLE))}\" " +
+                    "text=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_TEXT))}\" " +
+                    "big=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_BIG_TEXT))}\" " +
+                    "rvL=${rvLogosFlat.size}[$rvSummary] " +
+                    "extImgs=[${extraImgDiag.take(6).joinToString(",")}] " +
+                    "extKeys=[$extKeySummary]"
             )
         }
 
@@ -4078,20 +4143,31 @@ class StatusCraftNotificationListener : NotificationListenerService() {
      * into two cleanly cropped team crests:
      * - Layout A: side-by-side horizontal pair ([Team1]  [Team2]) with an empty or low-density center valley.
      * - Layout B: diagonal square matchup pair ([Team1] top-left, [Team2] bottom-right) with an empty anti-diagonal seam.
+     * - Layout C: vertical split-color card (left half Team 1 color, right half Team 2 color) with a crest on each half.
+     * - Layout D: adjacent / slightly overlapping dual team circles with a clear central hourglass valley.
      * Never splits centered single emblems (Google G, sport ball, single team crest) whose foreground peaks at center.
      */
-    private fun trySplitCompositeMatchupBitmap(src: Bitmap?): Pair<Bitmap, Bitmap>? {
+    private fun trySplitCompositeMatchupBitmap(
+        src: Bitmap?,
+        diagOut: MutableList<String>? = null
+    ): Pair<Bitmap, Bitmap>? {
         val soft = ensureSoftwareBitmap(src) ?: return null
-        if (soft.width < 32 || soft.height < 20) return null
+        if (soft.width < 32 || soft.height < 20) {
+            diagOut?.add("skip:small")
+            return null
+        }
         val aspect = maxOf(soft.width.toFloat() / soft.height.toFloat(), soft.height.toFloat() / soft.width.toFloat())
-        if (aspect > 4.5f) return null
+        if (aspect > 4.5f) {
+            diagOut?.add("skip:aspect")
+            return null
+        }
 
         val work = scaleBitmapCapped(soft, 160) ?: return null
         val w = work.width
         val h = work.height
         if (w < 28 || h < 18) return null
 
-        // Detect transparent vs uniform solid card background from the 4 corners
+        // Detect transparent vs uniform solid vs split-color card background from the 4 corners
         val corners = intArrayOf(
             work.getPixel(0, 0),
             work.getPixel(w - 1, 0),
@@ -4108,6 +4184,97 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             corners[0]
         } else {
             null
+        }
+
+        // Layout C: Vertical split-color background (left half Team 1 color, right half Team 2 color)
+        if (solidBgColor == null &&
+            corners.all { Color.alpha(it) >= 200 } &&
+            isSimilarColor(corners[0], corners[2], 24) &&
+            isSimilarColor(corners[1], corners[3], 24) &&
+            !isSimilarColor(corners[0], corners[1], 32)
+        ) {
+            val leftBg = corners[0]
+            val rightBg = corners[1]
+            val colLeftMatch = IntArray(w)
+            val colRightMatch = IntArray(w)
+            for (x in 0 until w) {
+                var lm = 0
+                var rm = 0
+                for (y in 0 until h) {
+                    val px = work.getPixel(x, y)
+                    if (isSimilarColor(px, leftBg, 28)) lm++
+                    if (isSimilarColor(px, rightBg, 28)) rm++
+                }
+                colLeftMatch[x] = lm
+                colRightMatch[x] = rm
+            }
+            val prefLeft = IntArray(w + 1)
+            val prefRight = IntArray(w + 1)
+            for (x in 0 until w) {
+                prefLeft[x + 1] = prefLeft[x] + colLeftMatch[x]
+                prefRight[x + 1] = prefRight[x] + colRightMatch[x]
+            }
+            val sStart = (w * 0.38f).toInt().coerceIn(4, w - 5)
+            val sEnd = (w * 0.62f).toInt().coerceIn(sStart + 1, w - 4)
+            var seamX = w / 2
+            var bestScore = -1
+            for (x in sStart..sEnd) {
+                val score = prefLeft[x] + (prefRight[w] - prefRight[x])
+                if (score > bestScore || (score == bestScore && kotlin.math.abs(x - w / 2) < kotlin.math.abs(seamX - w / 2))) {
+                    bestScore = score
+                    seamX = x
+                }
+            }
+            val leftArea = (seamX * h).coerceAtLeast(1)
+            val rightArea = ((w - seamX) * h).coerceAtLeast(1)
+            val leftBgRatio = prefLeft[seamX].toFloat() / leftArea.toFloat()
+            val rightBgRatio = (prefRight[w] - prefRight[seamX]).toFloat() / rightArea.toFloat()
+            if (leftBgRatio >= 0.22f && rightBgRatio >= 0.22f) {
+                var lMinX = seamX; var lMaxX = -1; var lMinY = h; var lMaxY = -1; var lCnt = 0
+                var rMinX = w; var rMaxX = -1; var rMinY = h; var rMaxY = -1; var rCnt = 0
+                for (y in 0 until h) {
+                    for (x in 0 until seamX) {
+                        val px = work.getPixel(x, y)
+                        if (Color.alpha(px) >= 40 && !isSimilarColor(px, leftBg, 28)) {
+                            lCnt++
+                            if (x < lMinX) lMinX = x; if (x > lMaxX) lMaxX = x
+                            if (y < lMinY) lMinY = y; if (y > lMaxY) lMaxY = y
+                        }
+                    }
+                    for (x in seamX until w) {
+                        val px = work.getPixel(x, y)
+                        if (Color.alpha(px) >= 40 && !isSimilarColor(px, rightBg, 28)) {
+                            rCnt++
+                            if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x
+                            if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y
+                        }
+                    }
+                }
+                val minCrestPx = ((w * h) / 60).coerceAtLeast(20)
+                if (lCnt >= minCrestPx && rCnt >= minCrestPx && lMaxX > lMinX && rMaxX > rMinX) {
+                    val b1 = cropSubRegionToSquareLogo(work, lMinX, lMinY, lMaxX, lMaxY, leftBg)
+                    val b2 = cropSubRegionToSquareLogo(work, rMinX, rMinY, rMaxX, rMaxY, rightBg)
+                    val a1 = analyzeLogoBitmap(b1)
+                    val a2 = analyzeLogoBitmap(b2)
+                    if (a1 != null && a2 != null && a1.fingerprint != a2.fingerprint) {
+                        if (!a1.isMonochrome || !a2.isMonochrome) {
+                            diagOut?.add("split:C")
+                            return a1.bitmap to a2.bitmap
+                        }
+                        // White/monochrome crests on distinct team-colored halves: preserve colored team badge tiles
+                        val padY = ((h - seamX).coerceAtLeast(0)) / 2
+                        val tile1 = cropSubRegionToSquareLogo(work, 0, padY, seamX - 1, (h - 1 - padY).coerceAtLeast(padY + 10), null)
+                        val padY2 = ((h - (w - seamX)).coerceAtLeast(0)) / 2
+                        val tile2 = cropSubRegionToSquareLogo(work, seamX, padY2, w - 1, (h - 1 - padY2).coerceAtLeast(padY2 + 10), null)
+                        val ta1 = analyzeLogoBitmap(tile1)
+                        val ta2 = analyzeLogoBitmap(tile2)
+                        if (ta1 != null && ta2 != null && ta1.fingerprint != ta2.fingerprint) {
+                            diagOut?.add("split:C-tile")
+                            return ta1.bitmap to ta2.bitmap
+                        }
+                    }
+                }
+            }
         }
 
         val fg = BooleanArray(w * h)
@@ -4132,7 +4299,10 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 }
             }
         }
-        if (totalFg < (w * h) / 25) return null
+        if (totalFg < (w * h) / 25) {
+            diagOut?.add("skip:empty")
+            return null
+        }
 
         // Layout A: Side-by-side horizontal matchup split
         val midStart = (w * 0.34f).toInt().coerceIn(2, w - 3)
@@ -4147,29 +4317,35 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             }
         }
         var leftPeak = 0
-        for (x in 0 until bestSplitX) if (colCount[x] > leftPeak) leftPeak = colCount[x]
+        var leftPeakX = 0
+        for (x in 0 until bestSplitX) {
+            if (colCount[x] > leftPeak) {
+                leftPeak = colCount[x]
+                leftPeakX = x
+            }
+        }
         var rightPeak = 0
-        for (x in (bestSplitX + 1) until w) if (colCount[x] > rightPeak) rightPeak = colCount[x]
+        var rightPeakX = w - 1
+        for (x in (bestSplitX + 1) until w) {
+            if (colCount[x] > rightPeak) {
+                rightPeak = colCount[x]
+                rightPeakX = x
+            }
+        }
 
-        val valleyThreshold = if (w.toFloat() / h.toFloat() >= 1.55f) (h * 0.12f).toInt() else (h * 0.04f).toInt()
-        if (bestSplitX > 0 &&
-            minCol <= valleyThreshold &&
-            leftPeak >= (h * 0.22f).toInt().coerceAtLeast(6) &&
-            rightPeak >= (h * 0.22f).toInt().coerceAtLeast(6) &&
-            minCol * 3 < leftPeak && minCol * 3 < rightPeak
-        ) {
+        fun tryCropVerticalSplit(splitX: Int, tag: String): Pair<Bitmap, Bitmap>? {
             var lMinX = w; var lMaxX = -1; var lMinY = h; var lMaxY = -1; var lCnt = 0
             var rMinX = w; var rMaxX = -1; var rMinY = h; var rMaxY = -1; var rCnt = 0
             for (y in 0 until h) {
                 val rowOff = y * w
-                for (x in 0 until bestSplitX) {
+                for (x in 0 until splitX) {
                     if (fg[rowOff + x]) {
                         lCnt++
                         if (x < lMinX) lMinX = x; if (x > lMaxX) lMaxX = x
                         if (y < lMinY) lMinY = y; if (y > lMaxY) lMaxY = y
                     }
                 }
-                for (x in (bestSplitX + 1) until w) {
+                for (x in (splitX + 1) until w) {
                     if (fg[rowOff + x]) {
                         rCnt++
                         if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x
@@ -4184,9 +4360,33 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 val a1 = analyzeLogoBitmap(b1)
                 val a2 = analyzeLogoBitmap(b2)
                 if (a1 != null && a2 != null && a1.fingerprint != a2.fingerprint && (!a1.isMonochrome || !a2.isMonochrome)) {
+                    diagOut?.add(tag)
                     return a1.bitmap to a2.bitmap
                 }
             }
+            return null
+        }
+
+        val valleyThreshold = if (w.toFloat() / h.toFloat() >= 1.55f) (h * 0.12f).toInt() else (h * 0.04f).toInt()
+        if (bestSplitX > 0 &&
+            minCol <= valleyThreshold &&
+            leftPeak >= (h * 0.22f).toInt().coerceAtLeast(6) &&
+            rightPeak >= (h * 0.22f).toInt().coerceAtLeast(6) &&
+            minCol * 3 < leftPeak && minCol * 3 < rightPeak
+        ) {
+            tryCropVerticalSplit(bestSplitX, "split:A")?.let { return it }
+        }
+
+        // Layout D: Adjacent or slightly overlapping dual team circles/badges (clear hourglass valley at center)
+        val minPeak = minOf(leftPeak, rightPeak)
+        if (bestSplitX in (w * 0.40f).toInt()..(w * 0.60f).toInt() &&
+            minPeak >= (h * 0.32f).toInt().coerceAtLeast(8) &&
+            minCol <= (minPeak * 0.58f).toInt() &&
+            leftPeakX <= (w * 0.38f).toInt() &&
+            rightPeakX >= (w * 0.62f).toInt() &&
+            (w.toFloat() / h.toFloat() >= 1.28f || transparentCorners >= 3 || solidBgColor != null)
+        ) {
+            tryCropVerticalSplit(bestSplitX, "split:D")?.let { return it }
         }
 
         // Layout B: Diagonal square matchup split (top-left Team 1 + bottom-right Team 2)
@@ -4251,11 +4451,13 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     val a1 = analyzeLogoBitmap(b1)
                     val a2 = analyzeLogoBitmap(b2)
                     if (a1 != null && a2 != null && a1.fingerprint != a2.fingerprint && (!a1.isMonochrome || !a2.isMonochrome)) {
+                        diagOut?.add("split:B")
                         return a1.bitmap to a2.bitmap
                     }
                 }
             }
         }
+        diagOut?.add("noSplit(v=$minCol/${leftPeak}/${rightPeak},bg=${solidBgColor != null},tr=$transparentCorners)")
         return null
     }
 
@@ -4272,19 +4474,12 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         appLabel: String,
         smallIconFingerprint: Long,
         existingLogo1: Bitmap?,
-        existingLogo2: Bitmap?
+        existingLogo2: Bitmap?,
+        diagNotes: MutableList<String>? = null
     ): Pair<Bitmap?, Bitmap?> {
         if (notif == null) return existingLogo1 to existingLogo2
         val pkg = sbn.packageName.orEmpty()
-        val pkgCtx = if (pkg.isNotBlank()) {
-            try {
-                createPackageContext(pkg, Context.CONTEXT_IGNORE_SECURITY)
-            } catch (_: Throwable) {
-                this
-            }
-        } else {
-            this
-        }
+        val pkgCtx = getCachedPackageContext(pkg)
         val appIconFp = resolveAppLauncherBitmap(pkg)?.let { analyzeLogoBitmap(it)?.fingerprint } ?: 0L
         val picDesc = extras?.getCharSequence("android.pictureContentDescription")?.toString()?.trim().orEmpty()
 
@@ -4299,9 +4494,16 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             // Skip exact match with app launcher icon or small status icon
             val singleAnalysis = analyzeLogoBitmap(scaled)
             if (singleAnalysis != null) {
-                if (appIconFp != 0L && singleAnalysis.fingerprint == appIconFp) return
-                if (smallIconFingerprint != 0L && singleAnalysis.isMonochrome && singleAnalysis.fingerprint == smallIconFingerprint) return
+                if (appIconFp != 0L && singleAnalysis.fingerprint == appIconFp) {
+                    diagNotes?.add("$key:${scaled.width}x${scaled.height}(appIcon)")
+                    return
+                }
+                if (smallIconFingerprint != 0L && singleAnalysis.isMonochrome && singleAnalysis.fingerprint == smallIconFingerprint) {
+                    diagNotes?.add("$key:${scaled.width}x${scaled.height}(smallIcon)")
+                    return
+                }
             }
+            diagNotes?.add("$key:${scaled.width}x${scaled.height}:${if (singleAnalysis?.isMonochrome == true) "m" else "c"}")
             rawImages.add(RawSportsExtraImage(scaled, key, desc, isRes))
         }
 
@@ -4328,7 +4530,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             )
             for (k in priorityKeys) {
                 try {
-                    addFromAny(extras.get(k), k, picDesc)
+                    addFromAny(extras.get(k), k.removePrefix("android."), picDesc)
                 } catch (_: Throwable) {
                 }
             }
@@ -4342,11 +4544,21 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     null
                 }
                 when (v) {
-                    is Bitmap, is Icon -> addFromAny(v, k, "")
+                    is Bitmap, is Icon -> addFromAny(v, k.removePrefix("android."), "")
                     is Bundle -> {
                         for (sk in v.keySet()) {
                             val sv = try { v.get(sk) } catch (_: Throwable) { null }
-                            if (sv is Bitmap || sv is Icon) addFromAny(sv, "$k.$sk", "")
+                            if (sv is Bitmap || sv is Icon) addFromAny(sv, "${k.removePrefix("android.")}.$sk", "")
+                        }
+                    }
+                    is Array<*> -> {
+                        v.forEachIndexed { idx, elem ->
+                            if (elem is Bitmap || elem is Icon) addFromAny(elem, "${k.removePrefix("android.")}[$idx]", "")
+                        }
+                    }
+                    is List<*> -> {
+                        v.forEachIndexed { idx, elem ->
+                            if (elem is Bitmap || elem is Icon) addFromAny(elem, "${k.removePrefix("android.")}[$idx]", "")
                         }
                     }
                 }
@@ -4356,13 +4568,13 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val pub = notif.publicVersion
         if (pub != null) {
             try {
-                addFromAny(pub.getLargeIcon(), "public.largeIcon", "")
+                addFromAny(pub.getLargeIcon(), "pub.largeIcon", "")
             } catch (_: Throwable) {
             }
             pub.extras?.let { pe ->
                 try {
-                    addFromAny(pe.get("android.pictureIcon"), "public.pictureIcon", "")
-                    addFromAny(pe.get(Notification.EXTRA_PICTURE), "public.picture", "")
+                    addFromAny(pe.get("android.pictureIcon"), "pub.pictureIcon", "")
+                    addFromAny(pe.get(Notification.EXTRA_PICTURE), "pub.picture", "")
                 } catch (_: Throwable) {
                 }
             }
@@ -4378,10 +4590,10 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         if (rawImages.isEmpty()) return existingLogo1 to existingLogo2
 
-        // Path A: Try splitting a composite dual-crest matchup image (side-by-side or diagonal square)
+        // Path A: Try splitting a composite dual-crest matchup image (side-by-side, diagonal, split-color, or dual-circle)
         if (existingLogo1 == null && existingLogo2 == null) {
             for (img in rawImages) {
-                val split = trySplitCompositeMatchupBitmap(img.bitmap)
+                val split = trySplitCompositeMatchupBitmap(img.bitmap, diagNotes)
                 if (split != null) {
                     return split.first to split.second
                 }
@@ -4455,16 +4667,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     private fun extractNotificationSmallIconMonochromeFingerprint(sbn: StatusBarNotification): Long {
         return try {
             val icon = sbn.notification?.smallIcon ?: return 0L
-            val pkg = sbn.packageName
-            val pkgCtx = if (!pkg.isNullOrBlank()) {
-                try {
-                    createPackageContext(pkg, Context.CONTEXT_IGNORE_SECURITY)
-                } catch (_: Throwable) {
-                    this
-                }
-            } else {
-                this
-            }
+            val pkgCtx = getCachedPackageContext(sbn.packageName)
             val drawable = icon.loadDrawable(pkgCtx) ?: return 0L
             val (analysis, _) = renderCandidateLogoAnalysis(drawable) ?: return 0L
             if (analysis.isMonochrome) analysis.fingerprint else 0L
@@ -6036,11 +6239,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     smallIconResCache.get(resCacheKey)?.takeUnless { it.isRecycled }?.let { return it }
                 }
             }
-            val targetCtx = try {
-                createPackageContext(sbn.packageName, 0)
-            } catch (_: Throwable) {
-                this
-            }
+            val targetCtx = getCachedPackageContext(sbn.packageName)
             val drawable = icon.loadDrawable(targetCtx) ?: return null
             val raw = Bitmap.createBitmap(RAW_ICON_PX, RAW_ICON_PX, Bitmap.Config.ARGB_8888)
             val out = try {
