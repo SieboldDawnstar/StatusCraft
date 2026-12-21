@@ -2893,16 +2893,6 @@ class StatusBarOverlayService : Service() {
         }
     }
 
-    private fun isBackdropColorDark(hex: String): Boolean {
-        return try {
-            val c = Color.parseColor(hex)
-            val lum = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
-            lum < 0.55
-        } catch (_: Throwable) {
-            true
-        }
-    }
-
     private fun resolveDefaultLauncherPackage(): String? {
         return try {
             val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -3086,7 +3076,7 @@ class StatusBarOverlayService : Service() {
         if (bd.enabled && bd.forceLightIcons && bd.opacity >= 50 &&
             config.overlayBehavior.adaptiveContrastMode != "force_dark_icons"
         ) {
-            return isBackdropColorDark(bd.color)
+            return bd.isResolvedColorDark(this)
         }
         val nightMode = (resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -5277,11 +5267,7 @@ class StatusBarOverlayService : Service() {
             if (w <= 0f || h <= 0f) return
 
             if (hasBackdrop) {
-                val baseColor = try {
-                    Color.parseColor(bd.color)
-                } catch (_: Throwable) {
-                    Color.BLACK
-                }
+                val baseColor = bd.resolveColorInt(context)
                 val alpha = ((bd.opacity.coerceIn(0, 100) / 100f) * 255f).toInt().coerceIn(0, 255)
                 fillPaint.color = Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
 
@@ -5307,7 +5293,8 @@ class StatusBarOverlayService : Service() {
                 if (bd.bottomBorderEnabled) {
                     val strokePx = (1f * resources.displayMetrics.density).coerceAtLeast(1f)
                     borderPaint.strokeWidth = strokePx
-                    val isDark = isBackdropColorDark(bd.color)
+                    val lum = (0.299f * Color.red(baseColor) + 0.587f * Color.green(baseColor) + 0.114f * Color.blue(baseColor)) / 255f
+                    val isDark = lum < 0.55f
                     val borderAlpha = ((alpha / 255f) * (if (isDark) 48f else 36f)).toInt().coerceIn(0, 255)
                     borderPaint.color = if (isDark) {
                         Color.argb(borderAlpha, 255, 255, 255)

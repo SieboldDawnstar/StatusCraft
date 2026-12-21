@@ -6168,11 +6168,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             if (w <= 0f || h <= 0f) return
 
             if (hasBackdrop) {
-                val baseColor = try {
-                    Color.parseColor(bd.color)
-                } catch (_: Throwable) {
-                    Color.BLACK
-                }
+                val baseColor = bd.resolveColorInt(context)
                 val barAlpha = ((bd.opacity.coerceIn(0, 100) / 100f) * 255f).toInt().coerceIn(0, 255)
                 fillPaint.color = Color.argb(barAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
 

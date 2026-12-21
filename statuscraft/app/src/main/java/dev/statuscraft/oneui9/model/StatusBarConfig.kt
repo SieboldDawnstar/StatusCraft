@@ -439,6 +439,7 @@ data class WeatherBadgeConfig(
 
 data class StatusBarBackdropConfig(
     val enabled: Boolean = false,
+    val colorMode: String = "custom", // "system_match" | "custom"
     val color: String = "#000000",
     val opacity: Int = 100, // 0..100
     val heightDp: Int = 0, // 0 = Auto (matches status bar height), else 20..72
@@ -447,7 +448,44 @@ data class StatusBarBackdropConfig(
     val horizontalMarginDp: Int = 0, // 0..24
     val bottomBorderEnabled: Boolean = false,
     val forceLightIcons: Boolean = true
-)
+) {
+    fun resolveColorInt(context: Context): Int {
+        if (colorMode == "system_match") {
+            val isDark = (context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                try {
+                    val resId = if (isDark) {
+                        android.R.color.system_neutral1_900
+                    } else {
+                        android.R.color.system_neutral1_50
+                    }
+                    context.getColor(resId)
+                } catch (_: Throwable) {
+                    if (isDark) android.graphics.Color.parseColor("#12141A")
+                    else android.graphics.Color.parseColor("#F4F5F8")
+                }
+            } else {
+                if (isDark) android.graphics.Color.parseColor("#12141A")
+                else android.graphics.Color.parseColor("#F4F5F8")
+            }
+        }
+        return try {
+            android.graphics.Color.parseColor(color.ifBlank { "#000000" })
+        } catch (_: Throwable) {
+            android.graphics.Color.BLACK
+        }
+    }
+
+    fun isResolvedColorDark(context: Context): Boolean {
+        val c = resolveColorInt(context)
+        val lum = (0.299 * android.graphics.Color.red(c) +
+            0.587 * android.graphics.Color.green(c) +
+            0.114 * android.graphics.Color.blue(c)) / 255.0
+        return lum < 0.55
+    }
+}
 
 data class SvgVectorPath(
     val d: String,
@@ -2351,6 +2389,7 @@ YWxzZX19
 
         root.put("statusBarBackdrop", JSONObject().apply {
             put("enabled", c.statusBarBackdrop.enabled)
+            put("colorMode", c.statusBarBackdrop.colorMode)
             put("color", c.statusBarBackdrop.color)
             put("opacity", c.statusBarBackdrop.opacity)
             put("heightDp", c.statusBarBackdrop.heightDp)
@@ -3230,8 +3269,13 @@ YWxzZX19
             },
             statusBarBackdrop = run {
                 val bdObj = o.optJSONObject("statusBarBackdrop")
+                val parsedColorMode = when (bdObj?.optString("colorMode", "custom")) {
+                    "system_match" -> "system_match"
+                    else -> "custom"
+                }
                 StatusBarBackdropConfig(
                     enabled = bdObj?.optBoolean("enabled", false) ?: false,
+                    colorMode = parsedColorMode,
                     color = bdObj?.optString("color", "#000000")?.ifBlank { "#000000" } ?: "#000000",
                     opacity = bdObj?.optInt("opacity", 100)?.coerceIn(0, 100) ?: 100,
                     heightDp = bdObj?.optInt("heightDp", 0)?.let { if (it <= 0) 0 else it.coerceIn(20, 72) } ?: 0,

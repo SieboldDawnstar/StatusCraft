@@ -1494,7 +1494,11 @@ private fun OneUiSettingsHome(
                     "Off · Full-width solid black bar"
                 } else {
                     val hLabel = if (bd.heightDp in 20..72) "${bd.heightDp}dp" else "Auto height"
-                    val colorLabel = if (bd.color.equals("#000000", ignoreCase = true)) "Solid Black" else bd.color.uppercase()
+                    val colorLabel = when {
+                        bd.colorMode == "system_match" -> "System Match"
+                        bd.color.equals("#000000", ignoreCase = true) -> "Solid Black"
+                        else -> bd.color.uppercase()
+                    }
                     "$colorLabel · ${bd.opacity}% · $hLabel"
                 }
             }
@@ -2466,12 +2470,10 @@ private fun LiveGalaxyPreviewCard(
         else -> "Dark OLED"
     }
     val bd = config.statusBarBackdrop
-    val bdParsedInt = remember(bd.color) {
-        try {
-            android.graphics.Color.parseColor(bd.color)
-        } catch (_: Throwable) {
-            android.graphics.Color.BLACK
-        }
+    val previewCtx = LocalContext.current
+    val previewSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val bdParsedInt = remember(bd.colorMode, bd.color, previewSystemDark) {
+        bd.resolveColorInt(previewCtx)
     }
     val bdIsDark = remember(bdParsedInt) {
         val lum = (0.299 * android.graphics.Color.red(bdParsedInt) +
@@ -7865,7 +7867,8 @@ private fun CustomizerTab(
                     items = backdropPresets,
                     columns = 2
                 ) { (presetLabel, presetCfg), itemModifier ->
-                    val active = bd.color.equals(presetCfg.color, ignoreCase = true) &&
+                    val active = bd.colorMode == presetCfg.colorMode &&
+                        bd.color.equals(presetCfg.color, ignoreCase = true) &&
                         bd.opacity == presetCfg.opacity &&
                         bd.heightDp == presetCfg.heightDp &&
                         bd.bottomCornerRadiusDp == presetCfg.bottomCornerRadiusDp &&
@@ -7966,7 +7969,7 @@ private fun CustomizerTab(
                     Column(Modifier.weight(1f)) {
                         Text("Auto Contrast Icons on Bar", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "Keeps icons crisp white on dark bars even inside bright light apps",
+                            "Automatically keeps icons white on dark bars and dark slate on light bars",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -7981,9 +7984,10 @@ private fun CustomizerTab(
 
                 OneUiSettingDivider()
                 val bdHeightTxt = if (bd.heightDp in 20..72) "${bd.heightDp}dp" else "Auto"
+                val bdColorTxt = if (bd.colorMode == "system_match") "System Match" else bd.color.uppercase()
                 OneUiSubMenuButton(
                     title = "Fine-Tune Size, Opacity & Color",
-                    summary = "Height $bdHeightTxt · ${bd.opacity}% · Radius ${bd.bottomCornerRadiusDp}dp · ${bd.color.uppercase()}",
+                    summary = "Height $bdHeightTxt · ${bd.opacity}% · Radius ${bd.bottomCornerRadiusDp}dp · $bdColorTxt",
                     onClick = { onOpenSubMenu(OneUiSubMenu.BACKDROP_TUNING) }
                 )
             }
@@ -8049,28 +8053,94 @@ private fun CustomizerTab(
                 )
 
                 OneUiSettingDivider()
-                Text("Bar Color", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "#000000" to "OLED Black",
-                        "#0B0F19" to "Obsidian",
-                        "#111827" to "Charcoal",
-                        "#0A1020" to "Deep Navy",
-                        "#160C24" to "Dark Plum",
-                        "#FFFFFF" to "Pure White"
-                    ).forEach { (hex, label) ->
-                        val selected = bd.color.equals(hex, ignoreCase = true)
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                onUpdateConfig(config.copy(statusBarBackdrop = bd.copy(color = hex)))
-                            },
-                            label = { Text(label, fontSize = 11.sp) }
-                        )
+                Text("Bar Color Mode", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                OneUiSegmentedRow(
+                    options = listOf(
+                        "system_match" to "System Match",
+                        "custom" to "Custom Color"
+                    ),
+                    selected = bd.colorMode,
+                    onSelect = { mode ->
+                        onUpdateConfig(config.copy(statusBarBackdrop = bd.copy(colorMode = mode)))
                     }
+                )
+                if (bd.colorMode == "system_match") {
+                    val bdCtx = LocalContext.current
+                    val isSystemDarkBd = androidx.compose.foundation.isSystemInDarkTheme()
+                    val resolvedSysInt = remember(isSystemDarkBd) {
+                        bd.resolveColorInt(bdCtx)
+                    }
+                    val resolvedSysHex = remember(resolvedSysInt) {
+                        String.format(java.util.Locale.US, "#%06X", resolvedSysInt and 0xFFFFFF)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(resolvedSysInt))
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), CircleShape)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Active System Surface · $resolvedSysHex",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                "Automatically matches Android Light/Dark mode and Material You system surface colors",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    Text("Quick Bar Tones", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "#000000" to "OLED Black",
+                            "#0B0F19" to "Obsidian",
+                            "#111827" to "Charcoal",
+                            "#0A1020" to "Deep Navy",
+                            "#160C24" to "Dark Plum",
+                            "#FFFFFF" to "Pure White"
+                        ).forEach { (hex, label) ->
+                            val selected = bd.color.equals(hex, ignoreCase = true)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onUpdateConfig(config.copy(statusBarBackdrop = bd.copy(colorMode = "custom", color = hex)))
+                                },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    ColorSwatchRow(
+                        selectedHex = bd.color,
+                        onSelect = { hex ->
+                            onUpdateConfig(config.copy(statusBarBackdrop = bd.copy(colorMode = "custom", color = hex)))
+                        }
+                    )
+                    OutlinedTextField(
+                        value = bd.color,
+                        onValueChange = { hex ->
+                            onUpdateConfig(config.copy(statusBarBackdrop = bd.copy(colorMode = "custom", color = hex)))
+                        },
+                        label = { Text("Custom Hex Color (#RRGGBB)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 ResetDefaultsButton(
                     label = "Reset Backdrop Size, Opacity & Color to Default",
@@ -8083,6 +8153,7 @@ private fun CustomizerTab(
                                     offsetYDp = 0,
                                     bottomCornerRadiusDp = 0,
                                     horizontalMarginDp = 0,
+                                    colorMode = "custom",
                                     color = "#000000"
                                 )
                             )
