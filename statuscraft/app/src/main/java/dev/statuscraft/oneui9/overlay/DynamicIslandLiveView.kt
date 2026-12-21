@@ -728,8 +728,16 @@ internal class DynamicIslandLiveView(
         if (useSportsSplit && sports != null) {
             leftMediaEqualizerView.visibility = View.GONE
             leftSportsScoreText.visibility = View.VISIBLE
-            val t1Tint = stableSportsTeamColor(sports.team1Abbrev, Color.parseColor("#3B82F6"))
-            val t2Tint = stableSportsTeamColor(sports.team2Abbrev, Color.parseColor("#EF4444"))
+            val t1Tint = SportsTeamLogoResolver.resolveTeamBrandColor(
+                sports.team1Name,
+                sports.team1Abbrev,
+                sports.leagueText
+            ) ?: stableSportsTeamColor(sports.team1Abbrev, Color.parseColor("#3B82F6"))
+            val t2Tint = SportsTeamLogoResolver.resolveTeamBrandColor(
+                sports.team2Name,
+                sports.team2Abbrev,
+                sports.leagueText
+            ) ?: stableSportsTeamColor(sports.team2Abbrev, Color.parseColor("#EF4444"))
             val t1Logo = sports.team1Logo?.takeUnless { it.isRecycled }
             val t2Logo = sports.team2Logo?.takeUnless { it.isRecycled }
             leftIconView.setBadge(

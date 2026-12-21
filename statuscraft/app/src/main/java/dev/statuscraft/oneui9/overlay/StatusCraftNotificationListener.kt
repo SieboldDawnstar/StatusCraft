@@ -1151,6 +1151,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         synchronized(appLabelCache) { appLabelCache.evictAll() }
         synchronized(pkgContextCache) { pkgContextCache.evictAll() }
         sportsDiagCache.clear()
+        SportsTeamLogoResolver.clearMemoryCache()
     }
 
     private fun getCachedPackageContext(pkg: String?): Context {
@@ -2262,6 +2263,11 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         if (Regex("^\\d{1,2}:\\d{2}(\\s*(am|pm))?$").matches(low)) return false
         if (Regex("\\b[a-z]{2,14}\\s+\\d{1,3}\\s*[-–—,]\\s*[a-z]{2,14}\\s+\\d{1,3}\\b").containsMatchIn(low)) return true
         if (Regex("\\b[a-z0-9]{2,14}\\s+\\d{1,3}\\s*[-–—]\\s*\\d{1,3}\\s+[a-z0-9]{2,14}\\b").containsMatchIn(low)) return true
+        if (Regex("\\b(beat|beats|defeat|defeats|def\\.|lead|leads|leading|trail|trails|trailing|top|tops|edge|edges|rout|routs|tie|ties|tied|win|wins|won|over)\\b").containsMatchIn(low) &&
+            Regex("\\b\\d{1,3}\\s*[-–—]\\s*\\d{1,3}\\b").containsMatchIn(low)
+        ) {
+            return true
+        }
         if (Regex("\\b(q[1-4]|1st|2nd|3rd|4th|top\\s+\\d|bot\\s+\\d|halftime|inning|quarter|overtime|live\\s+score|final\\s*/?\\s*ot?)\\b").containsMatchIn(low)) {
             if (Regex("\\d{1,3}\\s*[-–—]\\s*\\d{1,3}").containsMatchIn(low) ||
                 Regex("\\b(vs\\.?|@)\\b").containsMatchIn(low)
@@ -3220,6 +3226,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     private fun compactTeamAbbrev(raw: String, leagueHint: String = ""): String {
         val clean = cleanTeamDisplayName(raw)
         if (clean.isBlank()) return ""
+        SportsTeamLogoResolver.resolveTeamAbbrev(clean, leagueHint)?.let { return it }
         val low = clean.lowercase(Locale.US)
         val leagueUp = leagueHint.uppercase(Locale.US)
         // League-aware overrides for nicknames shared across leagues
@@ -3537,21 +3544,48 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         return true
     }
 
+    private fun stripSportsHeadlinePrefix(raw: String): String {
+        return raw.replace(
+            Regex(
+                "^(?:final(?:/ot|/so)?|live(?:\\s+score|\\s+update)?|halftime|half|upcoming|update|score|nfl|nba|mlb|nhl|wnba|mls|nwsl|ncaaf|ncaab|cfb|cbb|epl|premier\\s+league|la\\s+liga|serie\\s+a|bundesliga|ligue\\s+1|ucl|q[1-4]|[1-4]q|ot|\\d+(?:st|nd|rd|th))\\s*[:\\-–—·•|]\\s*",
+                RegexOption.IGNORE_CASE
+            ),
+            ""
+        ).trim()
+    }
+
     private fun cleanTeamDisplayName(raw: String): String {
         var s = normalizeSportsTextFragment(raw)
+        var prev: String
+        do {
+            prev = s
+            s = stripSportsHeadlinePrefix(s)
+        } while (s != prev)
+        s = s
             .replace(Regex("^(?:logo|icon|badge|crest|emblem)\\s+(?:of|for)\\s+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^#\\d+\\s+"), "")
             .replace(Regex("^No\\.\\s*\\d+\\s+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^\\(\\d+\\)\\s+"), "")
             .replace(Regex("\\s+\\(\\d{1,3}[-–]\\d{1,3}(?:[-–]\\d{1,3})?\\)$"), "")
             .replace(Regex("\\s+\\d{1,3}[-–]\\d{1,3}(?:[-–]\\d{1,3})?$"), "")
-            .replace(Regex("\\s+\\((?:poss|possession|live|final|ot|home|away)\\)$", RegexOption.IGNORE_CASE), "")
+            .replace(
+                Regex(
+                    "\\s+\\((?:poss|possession|live|final(?:/ot|/so)?|ot|2ot|3ot|so|ht|half|halftime|home|away|nfl|nba|mlb|nhl|wnba|mls|nwsl|ncaaf|ncaab|q[1-4]|[1-4]q|\\d+(?:st|nd|rd|th))\\)$",
+                    RegexOption.IGNORE_CASE
+                ),
+                ""
+            )
+            .replace(Regex("\\s+\\([^)]*$"), "")
             .replace(Regex("\\s+(?:team\\s+)?(?:logo|icon|badge|crest|emblem|flag)$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[!,;]+$"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
-        // Allow short team abbreviations with trailing period like "Wash.", "Minn.", "Phil."
-        if (s.endsWith(".") && s.length <= 16 && !s.contains(' ')) {
-            s = s.dropLast(1).trim()
+        // Strip trailing sentence periods on single- or multi-word team names (e.g. "Indianapolis Colts.", "Wash.").
+        if (s.endsWith(".") && !s.endsWith("St.") && !s.endsWith("FC.")) {
+            val trimmedDot = s.dropLast(1).trim()
+            if (trimmedDot.length >= 2) {
+                s = trimmedDot
+            }
         }
         return s
     }
@@ -3608,8 +3642,16 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             )
             for (k in orderedKeys) {
                 addFrag(extras.getCharSequence(k))
+                if (k == Notification.EXTRA_BIG_TEXT) {
+                    addFrag(sbn.notification?.tickerText)
+                }
             }
             extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { addFrag(it) }
+            sbn.notification?.publicVersion?.extras?.let { pubExtras ->
+                addFrag(pubExtras.getCharSequence(Notification.EXTRA_TITLE))
+                addFrag(pubExtras.getCharSequence(Notification.EXTRA_TEXT))
+                addFrag(pubExtras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            }
             for (k in extras.keySet()) {
                 val lk = k.lowercase(Locale.US)
                 val v = try {
@@ -3667,15 +3709,24 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             RegexOption.IGNORE_CASE
         )
         val teamWrappedScoreRegex = Regex(
-            "(?:^|[\\s(])([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)\\s+(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})\\s+([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26})(?:$|[\\n),|·•\\u2027\\u2219!])"
+            "(?:^|[\\s(])([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)\\s+(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})\\s+([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)(?=$|[\\n)(.,|·•\\u2027\\u2219!]|\\s+[-–—]\\s+|\\s+(?:in|at)\\s+)"
+        )
+        val headlineVerbRegexA = Regex(
+            "^([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)\\s+(?:beat|beats|defeat|defeats|def\\.|lead|leads|leading|trail|trails|trailing|top|tops|edge|edges|down|downs|rout|routs|crush|crushes|tie|ties|tied|shut\\s+out|hold\\s+off|rally\\s+past|cruise\\s+past|prevail\\s+over|outlast|stun|upset|blank|sweep|overcome|roll\\s+past|take\\s+down|knock\\s+off)\\s+([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)(?:[,:;\\s]+(?:in\\s+[\\w/]+[,\\s]+)?|\\s+)(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})(?=$|[\\s),.|!])",
+            RegexOption.IGNORE_CASE
+        )
+        val headlineVerbRegexB = Regex(
+            "^([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)\\s+(?:win|wins|won|lose|loses|lost|fall|falls|fell|tie|tied)\\s+(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})\\s+(?:over|against|vs\\.?|to)\\s+([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)(?=$|[\\n)(.,|·•\\u2027\\u2219!]|\\s+[-–—]\\s+|\\s+(?:in|at)\\s+)",
+            RegexOption.IGNORE_CASE
         )
         val anchoredScoreRegex = Regex("(?:^|[\\s(])(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})(?=$|[\\s),|·•\\u2027\\u2219!])")
         val bareScoreRegex = Regex("\\b(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})\\b")
         val timeLikeRegex = Regex("^\\d{1,2}:\\d{2}(\\s*(AM|PM|am|pm))?$")
 
         for (frag in orderedFragments) {
-            val cleaned = normalizeSportsTextFragment(frag)
-            if (cleaned.isBlank() || timeLikeRegex.matches(cleaned)) continue
+            val rawCleaned = normalizeSportsTextFragment(frag)
+            if (rawCleaned.isBlank() || timeLikeRegex.matches(rawCleaned)) continue
+            val cleaned = stripSportsHeadlinePrefix(rawCleaned).ifBlank { rawCleaned }
             val pairMatch = teamScorePairRegex.find(cleaned)
             if (pairMatch != null) {
                 val t1 = cleanTeamDisplayName(pairMatch.groupValues[1])
@@ -3701,6 +3752,35 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     score1 = s1
                     team2Raw = t2
                     score2 = s2
+                    break
+                }
+            }
+            // Tier 1c: Headline verb patterns used by Google App intupdate.f league-follow alerts
+            val verbA = headlineVerbRegexA.find(cleaned)
+            if (verbA != null) {
+                val t1 = cleanTeamDisplayName(verbA.groupValues[1])
+                val t2 = cleanTeamDisplayName(verbA.groupValues[2])
+                val s1 = verbA.groupValues[3].trim()
+                val s2 = verbA.groupValues[4].trim()
+                if (isLikelyTeamToken(t1) && isLikelyTeamToken(t2) && isPureScoreNumber(s1) && isPureScoreNumber(s2)) {
+                    team1Raw = t1
+                    team2Raw = t2
+                    score1 = s1
+                    score2 = s2
+                    break
+                }
+            }
+            val verbB = headlineVerbRegexB.find(cleaned)
+            if (verbB != null) {
+                val t1 = cleanTeamDisplayName(verbB.groupValues[1])
+                val s1 = verbB.groupValues[2].trim()
+                val s2 = verbB.groupValues[3].trim()
+                val t2 = cleanTeamDisplayName(verbB.groupValues[4])
+                if (isLikelyTeamToken(t1) && isLikelyTeamToken(t2) && isPureScoreNumber(s1) && isPureScoreNumber(s2)) {
+                    team1Raw = t1
+                    score1 = s1
+                    score2 = s2
+                    team2Raw = t2
                     break
                 }
             }
@@ -3828,11 +3908,24 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         // Tier 3: Bare score ("104 - 98") + separate team names anywhere in fragments
         if (score1.isBlank() || score2.isBlank()) {
+            val threePartRecordAfter = Regex("^\\s*[-–—\\u2212]\\s*\\d{1,3}\\b")
+            val threePartRecordBefore = Regex("\\b\\d{1,3}\\s*[-–—\\u2212]\\s*$")
             for (frag in orderedFragments) {
                 val cleaned = normalizeSportsTextFragment(frag)
                 if (timeLikeRegex.matches(cleaned)) continue
-                val m = bareScoreRegex.find(cleaned)
-                if (m != null) {
+                for (m in bareScoreRegex.findAll(cleaned)) {
+                    val startIdx = m.range.first
+                    val endIdx = m.range.last + 1
+                    // Skip parenthesized win-loss records like "(10-4)"
+                    if (startIdx > 0 && cleaned[startIdx - 1] == '(' && endIdx < cleaned.length && cleaned[endIdx] == ')') {
+                        continue
+                    }
+                    // Skip 3-part W-L-T / W-L-OTL records like "10-4-1"
+                    val before = cleaned.substring(0, startIdx)
+                    val after = cleaned.substring(endIdx)
+                    if (threePartRecordBefore.containsMatchIn(before) || threePartRecordAfter.containsMatchIn(after)) {
+                        continue
+                    }
                     val s1 = m.groupValues[1]
                     val s2 = m.groupValues[2]
                     if (isPureScoreNumber(s1) && isPureScoreNumber(s2)) {
@@ -3841,21 +3934,46 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                         break
                     }
                 }
+                if (score1.isNotBlank() && score2.isNotBlank()) break
             }
         }
 
         // Tier 4: Matchup without scores ("Lakers vs Celtics", "Chiefs @ Bills") or team fill-in
         if (team1Raw.isBlank() || team2Raw.isBlank()) {
             val vsRegex = Regex(
-                "(?:^|[\\s(])([\\p{L}0-9#][\\p{L}0-9 .'&()#-]{1,28}?)\\s+(?:vs\\.?|v\\.?|@|\\bat\\b)\\s+([\\p{L}0-9#][\\p{L}0-9 .'&()#-]{1,28})(?:$|[\\n),|·•\\u2027\\u2219:])",
+                "(?:^|[\\s(])([\\p{L}0-9#][\\p{L}0-9 .'&()-]{1,28}?)\\s+(?:vs\\.?|v\\.?|@|\\bat\\b)\\s+([\\p{L}0-9#][\\p{L}0-9 .'&()-]{1,28}?)(?=$|[\\n)(.,|·•\\u2027\\u2219:]|\\s+[-–—]\\s+)",
                 RegexOption.IGNORE_CASE
             )
             for (frag in orderedFragments) {
-                val m = vsRegex.find(normalizeSportsTextFragment(frag))
+                val cleaned = stripSportsHeadlinePrefix(normalizeSportsTextFragment(frag))
+                val m = vsRegex.find(cleaned)
                 if (m != null) {
                     val t1 = cleanTeamDisplayName(m.groupValues[1])
                     val t2 = cleanTeamDisplayName(m.groupValues[2])
                     if (isLikelyTeamToken(t1) && isLikelyTeamToken(t2)) {
+                        if (team1Raw.isBlank()) team1Raw = t1
+                        if (team2Raw.isBlank()) team2Raw = t2
+                        break
+                    }
+                }
+            }
+        }
+        // Tier 4b: Dash-separated matchup headers ("Cowboys - Eagles", "DAL – PHI")
+        if (team1Raw.isBlank() || team2Raw.isBlank()) {
+            val dashMatchupRegex = Regex(
+                "^([\\p{L}0-9#][\\p{L}0-9 .'&-]{1,26}?)\\s+[-–—]\\s+([\\p{L}0-9#][\\p{L}0-9 .'&-]{1,26}?)(?=$|[\\n)(.,|·•\\u2027\\u2219:]|\\s+[-–—]\\s+)"
+            )
+            for (frag in orderedFragments) {
+                val cleaned = stripSportsHeadlinePrefix(normalizeSportsTextFragment(frag))
+                val m = dashMatchupRegex.find(cleaned)
+                if (m != null) {
+                    val t1 = cleanTeamDisplayName(m.groupValues[1])
+                    val t2 = cleanTeamDisplayName(m.groupValues[2])
+                    if (isLikelyTeamToken(t1) && isLikelyTeamToken(t2) &&
+                        !isPureScoreNumber(t1) && !isPureScoreNumber(t2) &&
+                        extractLeagueToken(t1) == null && extractLeagueToken(t2) == null &&
+                        !t1.equals(t2, ignoreCase = true)
+                    ) {
                         if (team1Raw.isBlank()) team1Raw = t1
                         if (team2Raw.isBlank()) team2Raw = t2
                         break
@@ -3925,8 +4043,13 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             statusUpper.contains("SCHEDULED") ||
             statusUpper.contains("PREGAME")
 
-        val team1Abbrev = if (team1Raw.isNotBlank()) compactTeamAbbrev(team1Raw, league) else "AWAY"
-        val team2Abbrev = if (team2Raw.isNotBlank()) compactTeamAbbrev(team2Raw, league) else "HOME"
+        val initialAbbr1 = if (team1Raw.isNotBlank()) compactTeamAbbrev(team1Raw, league) else ""
+        val initialAbbr2 = if (team2Raw.isNotBlank()) compactTeamAbbrev(team2Raw, league) else ""
+        val resolvedLeague = league.ifBlank {
+            SportsTeamLogoResolver.inferLeagueFromPair(team1Raw, initialAbbr1, team2Raw, initialAbbr2)
+        }
+        val team1Abbrev = if (team1Raw.isNotBlank()) compactTeamAbbrev(team1Raw, resolvedLeague) else "AWAY"
+        val team2Abbrev = if (team2Raw.isNotBlank()) compactTeamAbbrev(team2Raw, resolvedLeague) else "HOME"
 
         // Preserve intact One UI / Google Sports situation + play-by-play lines (e.g. "2 outs | Bases empty" + "Bryce Eldridge strikes out swinging.")
         val appLabelStr = resolveAppLabel(sbn.packageName.orEmpty())
@@ -3992,6 +4115,34 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             )
             logo1 = recovered.first
             logo2 = recovered.second
+        }
+        if ((logo1 == null && !isPlaceholderTeamCode(team1Abbrev)) ||
+            (logo2 == null && !isPlaceholderTeamCode(team2Abbrev))
+        ) {
+            val listenerRef = WeakReference(this)
+            val onLogoReady = {
+                listenerRef.get()?.scheduleRefresh(REFRESH_DEBOUNCE_MS)
+                Unit
+            }
+            val appCtx = applicationContext
+            if (logo1 == null && !isPlaceholderTeamCode(team1Abbrev)) {
+                logo1 = SportsTeamLogoResolver.resolveLogoOrFetchAsync(
+                    context = appCtx,
+                    teamName = team1Raw,
+                    teamAbbrev = team1Abbrev,
+                    leagueHint = resolvedLeague,
+                    onLogoReady = onLogoReady
+                )
+            }
+            if (logo2 == null && !isPlaceholderTeamCode(team2Abbrev)) {
+                logo2 = SportsTeamLogoResolver.resolveLogoOrFetchAsync(
+                    context = appCtx,
+                    teamName = team2Raw,
+                    teamAbbrev = team2Abbrev,
+                    leagueHint = resolvedLeague,
+                    onLogoReady = onLogoReady
+                )
+            }
         }
 
         // Throttled Info-level diagnostic (debug builds only) because Samsung logcat
@@ -4072,7 +4223,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             team2Abbrev = team2Abbrev,
             team2Score = score2,
             statusText = statusText,
-            leagueText = league,
+            leagueText = resolvedLeague,
             detailText = detailText,
             team1Logo = logo1,
             team2Logo = logo2,
@@ -5214,11 +5365,23 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         // 2.5) Live Sports Scorecards (Google Sports pinned cards, ESPN, Yahoo Sports, CBS, TheScore, SofaScore, FotMob, etc.)
         if (isSportsNotification(sbn, extras) && !isLikelySportsNewsAlert(sbn, extras)) {
             val hasCustomView = notif.contentView != null || notif.bigContentView != null || notif.headsUpContentView != null
+            // Non-ongoing, contentView == null Google App Chime (intupdate.f) league push alerts are
+            // standard text notifications (shown as normal notification icons & heads-up alerts) rather
+            // than persistent live scorecards; Samsung Now Bar (aodservice), Android 16/17 Promoted Live
+            // Updates, Google pinned/custom-view scorecards, and third-party live score apps remain promoted.
+            val isGoogleChimeTextAlert = pkg.equals("com.google.android.googlequicksearchbox", ignoreCase = true) &&
+                !isOngoing &&
+                !isPinnedNoClear &&
+                !hasCustomView
             val probeCombined = buildString {
                 extras?.getCharSequence(Notification.EXTRA_TITLE)?.let { append(it).append(' ') }
-                extras?.getCharSequence(Notification.EXTRA_TEXT)?.let { append(it) }
+                extras?.getCharSequence(Notification.EXTRA_TEXT)?.let { append(it).append(' ') }
+                extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.let { append(it).append(' ') }
+                notif.tickerText?.let { append(it) }
             }
-            if (isOngoing || isPinnedNoClear || hasCustomView || looksLikeSportsTextCue(probeCombined)) {
+            if (!isGoogleChimeTextAlert &&
+                (isOngoing || isPinnedNoClear || hasCustomView || looksLikeSportsTextCue(probeCombined))
+            ) {
                 return 3
             }
         }
@@ -5493,7 +5656,11 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val hasSamsungBg = samsungBg != 0 && (samsungBg and 0x00FFFFFF) != 0
         val sportsTeamAccent = if (category == LivePillCategory.SPORTS) {
             try {
-                parsedSportsScore?.team1Logo?.let { extractDominantAccent(it) } ?: 0
+                parsedSportsScore?.team1Logo?.let { extractDominantAccent(it) }?.takeIf { it != 0 }
+                    ?: parsedSportsScore?.let {
+                        SportsTeamLogoResolver.resolveTeamBrandColor(it.team1Name, it.team1Abbrev, it.leagueText)
+                    }
+                    ?: 0
             } catch (_: Throwable) {
                 0
             }

@@ -1112,8 +1112,16 @@ internal class FloatingLivePillCardView(
         } else {
             Color.argb(38, 255, 255, 255)
         }
-        val team1Tint = stableTeamColor(sports.team1Abbrev, fallback = Color.parseColor("#3B82F6"))
-        val team2Tint = stableTeamColor(sports.team2Abbrev, fallback = Color.parseColor("#EF4444"))
+        val team1Tint = SportsTeamLogoResolver.resolveTeamBrandColor(
+            sports.team1Name,
+            sports.team1Abbrev,
+            sports.leagueText
+        ) ?: stableTeamColor(sports.team1Abbrev, fallback = Color.parseColor("#3B82F6"))
+        val team2Tint = SportsTeamLogoResolver.resolveTeamBrandColor(
+            sports.team2Name,
+            sports.team2Abbrev,
+            sports.leagueText
+        ) ?: stableTeamColor(sports.team2Abbrev, fallback = Color.parseColor("#EF4444"))
 
         team1LogoView.setTeam(
             logo = sports.team1Logo,
