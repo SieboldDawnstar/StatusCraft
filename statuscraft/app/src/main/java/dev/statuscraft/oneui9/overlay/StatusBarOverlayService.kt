@@ -266,11 +266,11 @@ object OverlayRenderBus {
         listeners.forEach { it(true) }
     }
 
-    fun setLockScreenActive(active: Boolean) {
+    fun setLockScreenActive(active: Boolean, recordUnlockTimestamp: Boolean = true) {
         if (lockScreenActive == active) return
         val wasLocked = lockScreenActive
         lockScreenActive = active
-        if (wasLocked && !active) {
+        if (wasLocked && !active && recordUnlockTimestamp) {
             lastUnlockElapsedMs = android.os.SystemClock.elapsedRealtime()
         }
         protectedListeners.forEach { it() }
@@ -956,6 +956,9 @@ class StatusBarOverlayService : Service() {
         screenOn = !offOrDoze
         OverlayRenderBus.setScreenOffOrDoze(offOrDoze)
         updateLockScreenState()
+        if (!offOrDoze && !lockScreenActive) {
+            OverlayRenderBus.setAodWindowActive(false)
+        }
         if (screenOn != prevScreenOn || lockScreenActive != prevLock) {
             syncBackdropOverlay()
             syncOverlayHostVisibility()
@@ -971,10 +974,13 @@ class StatusBarOverlayService : Service() {
         override fun onDisplayChanged(displayId: Int) {
             if (serviceDestroyed || displayId != Display.DEFAULT_DISPLAY) return
             val offOrDoze = isDisplayOffOrDozeNow()
-            val changed = (screenOn == offOrDoze) || (OverlayRenderBus.screenOffOrDoze != offOrDoze)
-            if (!changed && !(pendingScreenOnRefresh && !offOrDoze)) return
+            val prevLocked = lockScreenActive
+            val screenChanged = (screenOn == offOrDoze) || (OverlayRenderBus.screenOffOrDoze != offOrDoze)
+            if (!screenChanged && !prevLocked && !(pendingScreenOnRefresh && !offOrDoze)) return
             screenOn = !offOrDoze
             OverlayRenderBus.setScreenOffOrDoze(offOrDoze)
+            updateLockScreenState()
+            val lockChanged = lockScreenActive != prevLocked
             if (offOrDoze) {
                 OverlayRenderBus.setProbeFullscreenActive(false)
             } else {
@@ -991,10 +997,11 @@ class StatusBarOverlayService : Service() {
                     rebuildCachedSimState()
                     applyWindowLayout()
                 }
-                fullscreenProbeView?.requestApplyInsets()
+                if (screenChanged || lockChanged) {
+                    fullscreenProbeView?.requestApplyInsets()
+                }
             }
-            updateLockScreenState()
-            if (changed) {
+            if (screenChanged || lockChanged) {
                 syncBackdropOverlay()
                 syncOverlayHostVisibility()
                 syncLeftLogoOverlay()
@@ -1272,6 +1279,9 @@ class StatusBarOverlayService : Service() {
 
     private val protectedWindowListener: () -> Unit = {
         mainHandler.post {
+            if (serviceDestroyed) return@post
+            lockScreenActive = OverlayRenderBus.lockScreenActive
+            screenOn = !OverlayRenderBus.screenOffOrDoze
             val wasFullscreen = lastObservedFullscreenActive
             val nowFullscreen = OverlayRenderBus.fullscreenActive
             lastObservedFullscreenActive = nowFullscreen
@@ -1854,6 +1864,10 @@ class StatusBarOverlayService : Service() {
                     OverlayRenderBus.setDreamingActive(false)
                     mainHandler.removeCallbacks(lockStateRecheckRunnable)
                     updateLockScreenState()
+                    if (lockScreenActive) {
+                        mainHandler.postDelayed(lockStateRecheckRunnable, 150L)
+                        mainHandler.postDelayed(lockStateRecheckRunnable, 450L)
+                    }
                     maybeApplyAutoSwitchPreset("unlock")
                     maybeRotateQsHeaderBanner("unlock")
                     refreshSecondarySystemStates()

@@ -1465,7 +1465,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleOverlay = {
                         if (StatusBarOverlayService.isRunning) {
-                            vm.runIo { ConfigStore.setOverlayDesired(appCtx, false) }
+                            ConfigStore.setOverlayDesired(this@MainActivity, false)
                             stopService(Intent(this@MainActivity, StatusBarOverlayService::class.java))
                             if (config.autoHideStockIcons && shizukuBridge.hasShizukuPermission()) {
                                 shizukuBridge.restoreStockStatusBar { res ->
@@ -1496,7 +1496,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onRestoreStock = {
-                        vm.runIo { ConfigStore.setOverlayDesired(appCtx, false) }
+                        ConfigStore.setOverlayDesired(this@MainActivity, false)
                         stopService(Intent(this@MainActivity, StatusBarOverlayService::class.java))
                         if (shizukuBridge.hasShizukuPermission()) {
                             shizukuBridge.restoreStockStatusBar { res ->

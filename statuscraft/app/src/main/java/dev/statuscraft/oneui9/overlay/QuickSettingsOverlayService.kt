@@ -698,17 +698,37 @@ class QuickSettingsOverlayService : AccessibilityService() {
         val cls = event.className?.toString()
 
         // Skip background window churn while the display is off/dozing (including null-pkg TYPE_WINDOWS_CHANGED), while still allowing AOD packages through.
-        if (OverlayRenderBus.screenOffOrDoze && (pkg == null || !AOD_PACKAGES.contains(pkg))) {
-            return
+        val displayOffNow = isDisplayOffOrDozeNow()
+        if (OverlayRenderBus.screenOffOrDoze) {
+            if (!displayOffNow) {
+                OverlayRenderBus.setScreenOffOrDoze(false)
+            } else if (pkg == null || !AOD_PACKAGES.contains(pkg)) {
+                return
+            }
+        }
+        val sysKeyguardLocked = isSystemKeyguardLocked()
+        if (OverlayRenderBus.lockScreenActive && !sysKeyguardLocked) {
+            OverlayRenderBus.setLockScreenActive(false, recordUnlockTimestamp = false)
+            if (!displayOffNow) {
+                OverlayRenderBus.setAodWindowActive(false)
+            }
         }
 
         if (pkg == packageName) {
+            OverlayRenderBus.setProtectedWindowActive(false)
+            if (!displayOffNow) {
+                OverlayRenderBus.setAodWindowActive(false)
+            }
             OverlayRenderBus.setLightStatusBarApp(null)
         } else if (pkg != null) {
             if (AOD_PACKAGES.contains(pkg)) {
-                OverlayRenderBus.setAodWindowActive(true)
+                if (displayOffNow || sysKeyguardLocked) {
+                    OverlayRenderBus.setAodWindowActive(true)
+                } else {
+                    OverlayRenderBus.setAodWindowActive(false)
+                }
             } else if (pkg != "com.android.systemui") {
-                if (!isDisplayOffOrDozeNow()) {
+                if (!displayOffNow) {
                     OverlayRenderBus.setAodWindowActive(false)
                 }
                 val isProtected = isProtectedAuthOrPermissionWindow(pkg, cls)
@@ -1076,9 +1096,19 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
     private fun syncOverlay(layoutChanged: Boolean) {
         val snap = OverlayRenderBus.snapshot
+        val sysLocked = isSystemKeyguardLocked()
+        val displayOffNow = isDisplayOffOrDozeNow()
+        if (OverlayRenderBus.lockScreenActive && !sysLocked) {
+            OverlayRenderBus.setLockScreenActive(false, recordUnlockTimestamp = false)
+            if (!displayOffNow) {
+                OverlayRenderBus.setAodWindowActive(false)
+            }
+        } else if (OverlayRenderBus.aodWindowActive && !sysLocked && !displayOffNow) {
+            OverlayRenderBus.setAodWindowActive(false)
+        }
         val contextHidden = shouldHideOverlayByContext(snap.config)
         val isLocked = OverlayRenderBus.lockScreenActive
-        val isKeyguardNow = isLocked || isSystemKeyguardLocked()
+        val isKeyguardNow = isLocked || sysLocked
         refreshUnlockTransitionTracker(isKeyguardNow)
         val settlingAfterUnlock = !isKeyguardNow && isWithinPostUnlockSettleWindow()
         if ((isKeyguardNow || settlingAfterUnlock) && _shadeExpandedFlow.value) {
@@ -6380,7 +6410,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
                         null
                     }
                     mainHandler.post {
-                        if (loadingKey != nextKey || !isAttachedToWindow) {
+                        if (loadingKey != nextKey) {
+                            return@post
+                        }
+                        if (qsHeaderBannerView !== this@QsHeaderBannerView) {
+                            loadingKey = null
                             return@post
                         }
                         val old = cachedBitmap

@@ -39,11 +39,12 @@ class StatusCraftTileService : TileService() {
             launchMainActivityAndCollapse(launchIntent)
             return
         }
+        ConfigStore.setOverlayDesired(this, true)
         try {
             startForegroundService(Intent(this, StatusBarOverlayService::class.java))
-            ConfigStore.setOverlayDesired(this, true)
             syncTileState(overrideRunning = true)
         } catch (_: Throwable) {
+            ConfigStore.setOverlayDesired(this, false)
             syncTileState()
         }
     }
