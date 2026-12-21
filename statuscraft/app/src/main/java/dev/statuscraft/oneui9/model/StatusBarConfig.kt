@@ -367,12 +367,14 @@ data class NetworkSpeedConfig(
 
 data class IconStyleOverride(
     val scale: Float = 1.0f, // 0.65..1.50
+    val offsetXDp: Int = 0, // -16..16
     val offsetYDp: Int = 0, // -6..6
     val colorMode: String = "adaptive", // "adaptive" | "custom"
     val customColor: String = "#FFFFFF"
 ) {
     fun isDefault(): Boolean =
         kotlin.math.abs(scale - 1.0f) < 0.005f &&
+            offsetXDp == 0 &&
             offsetYDp == 0 &&
             colorMode == "adaptive"
 }
@@ -2540,6 +2542,7 @@ YWxzZX19
 
     private fun iconStyleOverrideToJson(ov: IconStyleOverride): JSONObject = JSONObject().apply {
         put("scale", ov.scale.toDouble())
+        put("offsetXDp", ov.offsetXDp)
         put("offsetYDp", ov.offsetYDp)
         put("colorMode", ov.colorMode)
         put("customColor", ov.customColor)
@@ -2553,6 +2556,7 @@ YWxzZX19
         }
         return IconStyleOverride(
             scale = obj.optDouble("scale", 1.0).toFloat().coerceIn(0.65f, 1.50f),
+            offsetXDp = obj.optInt("offsetXDp", 0).coerceIn(-16, 16),
             offsetYDp = obj.optInt("offsetYDp", 0).coerceIn(-6, 6),
             colorMode = cMode,
             customColor = obj.optString("customColor", "#FFFFFF").ifBlank { "#FFFFFF" }

@@ -556,13 +556,19 @@ object StatusBarRenderer {
         val batTotalW = if (showBattery) batBaseW + pctW + inlineTempW + inlineWattW + stackedW + overBatExtraW else 0f
         val showSignal = !sim.airplaneMode
         val sigOvScale = config.signalStyleOverride.scale.coerceIn(0.65f, 1.50f)
+        val sigLeftShiftDp = (-config.signalStyleOverride.offsetXDp.coerceIn(-16, 16)).coerceAtLeast(0).toFloat()
         val badgeOvScale = config.networkBadgeStyle.scale.coerceIn(0.65f, 1.50f)
-        val badgeW = if (shouldShowNetworkBadge(config, sim)) {
+        val showNetBadge = shouldShowNetworkBadge(config, sim)
+        val badgeLeftShiftDp = if (showNetBadge) {
+            (-config.networkBadgeStyle.offsetXDp.coerceIn(-16, 16)).coerceAtLeast(0).toFloat()
+        } else 0f
+        val badgeW = if (showNetBadge) {
             (sim.networkType.length * 7.4f + 5f) * badgeOvScale
         } else 0f
         val sigBaseDp = if (config.signalStyle == "compact_quad") 11.5f else 20f
-        val sigTotalW = if (showSignal) (sigBaseDp * sigWScale * sigOvScale) + badgeW else 0f
+        val sigTotalW = if (showSignal) (sigBaseDp * sigWScale * sigOvScale) + badgeW + max(sigLeftShiftDp, badgeLeftShiftDp) else 0f
         val wifiOvScale = config.wifiStyleOverride.scale.coerceIn(0.65f, 1.50f)
+        val wifiOffsetXDp = config.wifiStyleOverride.offsetXDp.coerceIn(-16, 16)
         val wifiBadgeOvScale = config.wifiBadgeStyle.scale.coerceIn(0.65f, 1.50f)
         val wifiStd = resolveVisibleWifiStandard(config, sim)
         val wifiStdExtraW = when {
@@ -570,16 +576,22 @@ object StatusBarRenderer {
             wifiStd.length >= 2 -> 6.5f * wifiBadgeOvScale
             else -> 4.0f * wifiBadgeOvScale
         }
+        val wifiBadgeLeftShiftDp = if (wifiStd.isNotEmpty()) {
+            (-(wifiOffsetXDp + config.wifiBadgeStyle.offsetXDp.coerceIn(-16, 16))).coerceAtLeast(0).toFloat()
+        } else 0f
+        val wifiLeftShiftDp = max((-wifiOffsetXDp).coerceAtLeast(0).toFloat(), wifiBadgeLeftShiftDp)
         val wifiBaseDp = if (config.wifiStyle == "compact_quad") 11.5f else 18f
-        val wifiW = if (sim.wifiEnabled) (wifiBaseDp * wifiOvScale) + wifiStdExtraW else 0f
+        val wifiW = if (sim.wifiEnabled) (wifiBaseDp * wifiOvScale) + wifiStdExtraW + wifiLeftShiftDp else 0f
         var sysW = 0f
         var sysCount = 0
         val sys = config.systemIcons
         val sysBaseScale = sys.baseSizeScale.coerceIn(0.70f, 1.40f)
         val sysBaseDp = if (BuiltInIconPacks.findPack(sys.iconStyle) != null) PACK_ICON_BASELINE_DP else SYSTEM_ICON_BASELINE_DP
         fun sysIconMeasuredW(iconId: String, extraDp: Float = 0f): Float {
-            val perScale = (sys.perIconStyles[iconId]?.scale ?: 1.0f).coerceIn(0.65f, 1.50f)
-            return (sysBaseDp + 1.5f + extraDp) * sysBaseScale * perScale
+            val perOv = sys.perIconStyles[iconId]
+            val perScale = (perOv?.scale ?: 1.0f).coerceIn(0.65f, 1.50f)
+            val perLeftShiftDp = (-(perOv?.offsetXDp ?: 0).coerceIn(-16, 16)).coerceAtLeast(0).toFloat()
+            return (sysBaseDp + 1.5f + extraDp) * sysBaseScale * perScale + perLeftShiftDp * 0.5f
         }
         // Reserve stable window width while online & speed is enabled so idle auto-hide
         // never resizes the right-anchored WindowManager surface (eliminates horizontal bounce).
@@ -3367,6 +3379,7 @@ object StatusBarRenderer {
     ): Float {
         val sigOv = config.signalStyleOverride
         val sigScale = sigOv.scale.coerceIn(0.65f, 1.50f)
+        val sigOffsetXPx = dp(density, sigOv.offsetXDp.coerceIn(-16, 16).toFloat())
         val sigOffsetYPx = dp(density, sigOv.offsetYDp.coerceIn(-6, 6).toFloat())
         val sigFgPaint = if (sigOv.colorMode == "custom") {
             Paint(fgPaint).apply { color = safeColor(sigOv.customColor, fgPaint.color) }
@@ -3378,9 +3391,9 @@ object StatusBarRenderer {
             }
         } else mutedPaint
 
-        val rawSigLeft = if (kotlin.math.abs(sigScale - 1f) > 0.005f || sigOffsetYPx != 0f) {
+        val rawSigLeft = if (kotlin.math.abs(sigScale - 1f) > 0.005f || sigOffsetXPx != 0f || sigOffsetYPx != 0f) {
             canvas.save()
-            canvas.translate(0f, sigOffsetYPx)
+            canvas.translate(sigOffsetXPx, sigOffsetYPx)
             canvas.scale(sigScale, sigScale, rightEdge, height / 2f)
             val l = drawSignalGlyph(
                 canvas = canvas,
@@ -3411,6 +3424,7 @@ object StatusBarRenderer {
         if (shouldShowNetworkBadge(config, sim)) {
             val badgeOv = config.networkBadgeStyle
             val badgeScale = badgeOv.scale.coerceIn(0.65f, 1.50f)
+            val badgeOffsetXPx = dp(density, badgeOv.offsetXDp.coerceIn(-16, 16).toFloat())
             val badgeOffsetYPx = dp(density, badgeOv.offsetYDp.coerceIn(-6, 6).toFloat())
             leftEdge -= dp(density, 3.5f)
             val badgePaint = Paint(fgPaint).apply {
@@ -3426,7 +3440,7 @@ object StatusBarRenderer {
             val bw = badgePaint.measureText(sim.networkType)
             canvas.drawText(
                 sim.networkType,
-                leftEdge,
+                leftEdge + badgeOffsetXPx,
                 centeredBaselineY(height / 2f + badgeOffsetYPx, badgePaint),
                 badgePaint
             )
@@ -3878,6 +3892,7 @@ object StatusBarRenderer {
     ): Float {
         val wifiOv = config.wifiStyleOverride
         val wifiScale = wifiOv.scale.coerceIn(0.65f, 1.50f)
+        val wifiOffsetXPx = dp(density, wifiOv.offsetXDp.coerceIn(-16, 16).toFloat())
         val wifiOffsetYPx = dp(density, wifiOv.offsetYDp.coerceIn(-6, 6).toFloat())
         val wifiFgPaint = if (wifiOv.colorMode == "custom") {
             Paint(fgPaint).apply { color = safeColor(wifiOv.customColor, fgPaint.color) }
@@ -3892,10 +3907,10 @@ object StatusBarRenderer {
         val w = dp(density, if (config.wifiStyle == "compact_quad") 10.2f else 16f)
         val cx = rightEdge - w / 2f
         val cy = height / 2f + dp(density, 5f)
-        val needsTransform = kotlin.math.abs(wifiScale - 1f) > 0.005f || wifiOffsetYPx != 0f
+        val needsTransform = kotlin.math.abs(wifiScale - 1f) > 0.005f || wifiOffsetXPx != 0f || wifiOffsetYPx != 0f
         if (needsTransform) {
             canvas.save()
-            canvas.translate(0f, wifiOffsetYPx)
+            canvas.translate(wifiOffsetXPx, wifiOffsetYPx)
             canvas.scale(wifiScale, wifiScale, rightEdge, height / 2f)
         }
 
@@ -4193,6 +4208,7 @@ object StatusBarRenderer {
         if (wifiStd.isNotEmpty()) {
             val wbOv = config.wifiBadgeStyle
             val wbScale = wbOv.scale.coerceIn(0.65f, 1.50f)
+            val wbOffsetXPx = dp(density, wbOv.offsetXDp.coerceIn(-16, 16).toFloat())
             val wbOffsetYPx = dp(density, wbOv.offsetYDp.coerceIn(-6, 6).toFloat())
             val badgePaint = Paint(wifiFgPaint).apply {
                 if (wbOv.colorMode == "custom") {
@@ -4204,7 +4220,7 @@ object StatusBarRenderer {
                 letterSpacing = resolveFontSpacing(config, -0.04f, StatusBarFontSlot.GENERAL)
                 textAlign = Paint.Align.RIGHT
             }
-            val badgeRight = rightEdge - scaledW + dp(density, 2.2f * wifiScale)
+            val badgeRight = rightEdge - scaledW + dp(density, 2.2f * wifiScale) + wifiOffsetXPx + wbOffsetXPx
             val badgeY = height / 2f - dp(density, 1.4f * wifiScale) + wifiOffsetYPx + wbOffsetYPx
             canvas.drawText(wifiStd, badgeRight, badgeY, badgePaint)
             val extraW = (if (wifiStd.length >= 2) dp(density, 6.2f) else dp(density, 3.6f)) * wbScale
@@ -4287,6 +4303,7 @@ object StatusBarRenderer {
         ) {
             val perOv = sys.perIconStyles[iconId] ?: IconStyleOverride()
             val effScale = (sysBaseScale * perOv.scale.coerceIn(0.65f, 1.50f)).coerceIn(0.45f, 2.10f)
+            val effOffsetXPx = dp(density, perOv.offsetXDp.coerceIn(-16, 16).toFloat())
             val effOffsetYPx = dp(density, (sysBaseOffsetYDp + perOv.offsetYDp.coerceIn(-6, 6)).toFloat())
             val iconColor = if (perOv.colorMode == "custom") {
                 safeColor(perOv.customColor, baseSysColor)
@@ -4324,10 +4341,10 @@ object StatusBarRenderer {
                 }
             }
 
-            val needsTransform = abs(effScale - 1f) > 0.005f || abs(effOffsetYPx) > 0.25f
+            val needsTransform = abs(effScale - 1f) > 0.005f || abs(effOffsetXPx) > 0.25f || abs(effOffsetYPx) > 0.25f
             if (needsTransform) {
                 canvas.save()
-                canvas.translate(rightAnchor, cy + effOffsetYPx)
+                canvas.translate(rightAnchor + effOffsetXPx, cy + effOffsetYPx)
                 canvas.scale(effScale, effScale)
                 canvas.translate(-rightAnchor, -cy)
             }

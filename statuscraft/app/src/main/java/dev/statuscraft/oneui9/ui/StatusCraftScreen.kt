@@ -5149,7 +5149,7 @@ private fun CustomizerTab(
     if (activeSubMenu == OneUiSubMenu.SIGNAL_WIFI_TUNING) {
         SectionCard(
             title = "Cellular Signal Bars",
-            subtitle = "Independent size, vertical alignment, and color tint for cellular bars"
+            subtitle = "Independent size, horizontal/vertical position, and color tint for cellular bars"
         ) {
             IconStyleOverrideControls(
                 override = config.signalStyleOverride,
@@ -5171,7 +5171,7 @@ private fun CustomizerTab(
         }
         SectionCard(
             title = "Wi-Fi Signal Icon",
-            subtitle = "Independent size, vertical alignment, and color tint for Wi-Fi waves"
+            subtitle = "Independent size, horizontal/vertical position, and color tint for Wi-Fi waves"
         ) {
             IconStyleOverrideControls(
                 override = config.wifiStyleOverride,
@@ -5214,7 +5214,7 @@ private fun CustomizerTab(
     ).count { !it.isDefault() }
     SectionCard(
         title = "Signal, Badge & Wi-Fi Fine-Tuning",
-        subtitle = "Adjust individual size, vertical offset, and custom colors"
+        subtitle = "Adjust individual size, horizontal/vertical offset, and custom colors"
     ) {
         OneUiSubMenuButton(
             title = "Fine-Tune Signal, Badges & Wi-Fi",
@@ -19945,6 +19945,15 @@ private fun IconStyleOverrideControls(
         onValueChange = {
             val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.65f, 1.50f)
             onChange(override.copy(scale = snapped))
+        }
+    )
+    LabeledSlider(
+        label = "Horizontal Offset",
+        valueText = if (override.offsetXDp > 0) "+${override.offsetXDp}dp" else "${override.offsetXDp}dp",
+        value = override.offsetXDp.toFloat().coerceIn(-16f, 16f),
+        range = -16f..16f,
+        onValueChange = {
+            onChange(override.copy(offsetXDp = it.roundToInt().coerceIn(-16, 16)))
         }
     )
     LabeledSlider(
