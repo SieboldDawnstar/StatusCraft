@@ -37,6 +37,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import android.util.LruCache
 import android.view.ContextThemeWrapper
 import android.view.Display
@@ -2511,18 +2512,26 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 }
             }
 
-            // Unwrap Android 12+ sized RemoteViews and landscape/portrait wrappers
-            recurseNested(getFieldAny(rv, "mPortrait"))
-            recurseNested(getFieldAny(rv, "mLandscape"))
+            // Unwrap Android 12+ sized RemoteViews and legacy landscape/portrait wrappers.
+            // On Android 11+ (API 30+), ART strictly blocks reflection on mPortrait/mLandscape/mBitmaps/mNestedViews
+            // (max-target-r / max-target-o), so only probe those fields on API < 30.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                recurseNested(getFieldAny(rv, "mPortrait"))
+                recurseNested(getFieldAny(rv, "mLandscape"))
+            }
             recurseNested(getFieldAny(rv, "mSizedRemoteViewses"))
 
-            // Read Android RemoteViews.mBitmapCache.mBitmaps so BitmapReflectionAction (bitmapId)
-            // and nested custom views can resolve parceled team logo bitmaps reliably.
-            val cachedBitmaps: List<Bitmap> = try {
-                val cache = getFieldAny(rv, "mBitmapCache")
-                val list = cache?.let { getFieldAny(it, "mBitmaps") as? List<*> }
-                list?.mapNotNull { it as? Bitmap }.orEmpty()
-            } catch (_: Throwable) {
+            // Read Android RemoteViews.mBitmapCache.mBitmaps on API < 30 so BitmapReflectionAction (bitmapId)
+            // can resolve parceled team logo bitmaps reliably without triggering ART hiddenapi denials on API 30+.
+            val cachedBitmaps: List<Bitmap> = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                try {
+                    val cache = getFieldAny(rv, "mBitmapCache")
+                    val list = cache?.let { getFieldAny(it, "mBitmaps") as? List<*> }
+                    list?.mapNotNull { it as? Bitmap }.orEmpty()
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+            } else {
                 emptyList()
             }
 
@@ -2545,11 +2554,13 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
                 for (action in actions) {
                     if (action == null) continue
-                    // Unwrap ViewGroupActionAdd / nested RemoteViews (used by DecoratedCustomViewStyle & Google Sports)
-                    recurseNested(getFieldAny(action, "mNestedViews"))
-                    recurseNested(getFieldAny(action, "mNestedView"))
-                    recurseNested(getFieldAny(action, "nestedViews"))
-                    recurseNested(getFieldAny(action, "mRemoteViews"))
+                    // Unwrap ViewGroupActionAdd / nested RemoteViews on API < 30 (blocked by hiddenapi on API 30+)
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                        recurseNested(getFieldAny(action, "mNestedViews"))
+                        recurseNested(getFieldAny(action, "mNestedView"))
+                        recurseNested(getFieldAny(action, "nestedViews"))
+                        recurseNested(getFieldAny(action, "mRemoteViews"))
+                    }
 
                     val methodName = (getFieldAny(action, "methodName") as? String)?.lowercase().orEmpty()
                     val viewId = (getFieldAny(action, "viewId") as? Int) ?: 0
@@ -3160,58 +3171,106 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         return null
     }
 
-    private fun compactTeamAbbrev(raw: String): String {
-        val clean = raw.trim()
-            .replace(Regex("^#\\d+\\s+"), "")
-            .replace(Regex("^\\(\\d+\\)\\s+"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+    private fun compactTeamAbbrev(raw: String, leagueHint: String = ""): String {
+        val clean = cleanTeamDisplayName(raw)
         if (clean.isBlank()) return ""
-        val low = clean.lowercase()
+        val low = clean.lowercase(Locale.US)
+        val leagueUp = leagueHint.uppercase(Locale.US)
+        // League-aware overrides for nicknames shared across leagues
+        when (low) {
+            "cardinals" -> return if (leagueUp == "MLB") "STL" else "ARI"
+            "giants" -> return if (leagueUp == "MLB") "SF" else "NYG"
+            "jets" -> return if (leagueUp == "NHL") "WPG" else "NYJ"
+            "kings" -> return if (leagueUp == "NHL") "LAK" else "SAC"
+            "panthers" -> return if (leagueUp == "NHL") "FLA" else "CAR"
+            "rangers" -> return if (leagueUp == "MLB") "TEX" else "NYR"
+        }
         val knownOverrides = mapOf(
-            "76ers" to "PHI",
-            "philadelphia 76ers" to "PHI",
-            "49ers" to "SF",
-            "san francisco 49ers" to "SF",
-            "red sox" to "BOS",
-            "boston red sox" to "BOS",
-            "white sox" to "CWS",
-            "chicago white sox" to "CWS",
-            "blue jays" to "TOR",
-            "toronto blue jays" to "TOR",
-            "maple leafs" to "TOR",
-            "golden knights" to "VGK",
-            "blue jackets" to "CBJ",
-            "red wings" to "DET",
-            "trail blazers" to "POR",
-            "man city" to "MCI",
-            "manchester city" to "MCI",
-            "man utd" to "MUN",
-            "man united" to "MUN",
-            "manchester united" to "MUN",
-            "real madrid" to "RMA",
-            "atletico madrid" to "ATM",
-            "inter milan" to "INT",
-            "ac milan" to "ACM",
-            "bayern munich" to "BAY",
-            "paris saint-germain" to "PSG",
-            "la clippers" to "LAC",
-            "la lakers" to "LAL",
-            "la dodgers" to "LAD",
-            "la rams" to "LAR",
-            "la chargers" to "LAC",
-            "ny yankees" to "NYY",
-            "ny mets" to "NYM",
-            "ny knicks" to "NYK",
-            "ny nets" to "BKN",
-            "ny giants" to "NYG",
-            "ny jets" to "NYJ",
-            "ny rangers" to "NYR",
-            "ny islanders" to "NYI",
-            "okc thunder" to "OKC"
+            // NBA
+            "76ers" to "PHI", "philadelphia 76ers" to "PHI",
+            "bucks" to "MIL", "milwaukee bucks" to "MIL",
+            "bulls" to "CHI", "chicago bulls" to "CHI",
+            "cavaliers" to "CLE", "cleveland cavaliers" to "CLE", "cavs" to "CLE",
+            "celtics" to "BOS", "boston celtics" to "BOS",
+            "clippers" to "LAC", "la clippers" to "LAC", "los angeles clippers" to "LAC",
+            "grizzlies" to "MEM", "memphis grizzlies" to "MEM",
+            "hawks" to "ATL", "atlanta hawks" to "ATL",
+            "heat" to "MIA", "miami heat" to "MIA",
+            "hornets" to "CHA", "charlotte hornets" to "CHA",
+            "jazz" to "UTA", "utah jazz" to "UTA",
+            "sacramento kings" to "SAC",
+            "knicks" to "NYK", "ny knicks" to "NYK", "new york knicks" to "NYK",
+            "lakers" to "LAL", "la lakers" to "LAL", "los angeles lakers" to "LAL",
+            "magic" to "ORL", "orlando magic" to "ORL",
+            "mavericks" to "DAL", "dallas mavericks" to "DAL", "mavs" to "DAL",
+            "nets" to "BKN", "ny nets" to "BKN", "brooklyn nets" to "BKN",
+            "nuggets" to "DEN", "denver nuggets" to "DEN",
+            "pacers" to "IND", "indiana pacers" to "IND",
+            "pelicans" to "NOP", "new orleans pelicans" to "NOP",
+            "pistons" to "DET", "detroit pistons" to "DET",
+            "raptors" to "TOR", "toronto raptors" to "TOR",
+            "rockets" to "HOU", "houston rockets" to "HOU",
+            "spurs" to "SAS", "san antonio spurs" to "SAS",
+            "suns" to "PHX", "phoenix suns" to "PHX",
+            "thunder" to "OKC", "okc thunder" to "OKC", "oklahoma city thunder" to "OKC",
+            "timberwolves" to "MIN", "minnesota timberwolves" to "MIN", "wolves" to "MIN",
+            "trail blazers" to "POR", "portland trail blazers" to "POR", "blazers" to "POR",
+            "warriors" to "GSW", "golden state warriors" to "GSW",
+            "wizards" to "WAS", "washington wizards" to "WAS",
+            // NFL
+            "49ers" to "SF", "san francisco 49ers" to "SF",
+            "arizona cardinals" to "ARI",
+            "falcons" to "ATL", "atlanta falcons" to "ATL",
+            "ravens" to "BAL", "baltimore ravens" to "BAL",
+            "bills" to "BUF", "buffalo bills" to "BUF",
+            "carolina panthers" to "CAR",
+            "bears" to "CHI", "chicago bears" to "CHI",
+            "bengals" to "CIN", "cincinnati bengals" to "CIN",
+            "browns" to "CLE", "cleveland browns" to "CLE",
+            "cowboys" to "DAL", "dallas cowboys" to "DAL",
+            "broncos" to "DEN", "denver broncos" to "DEN",
+            "lions" to "DET", "detroit lions" to "DET",
+            "packers" to "GB", "green bay packers" to "GB",
+            "texans" to "HOU", "houston texans" to "HOU",
+            "colts" to "IND", "indianapolis colts" to "IND",
+            "jaguars" to "JAX", "jacksonville jaguars" to "JAX",
+            "chiefs" to "KC", "kansas city chiefs" to "KC",
+            "raiders" to "LV", "las vegas raiders" to "LV",
+            "chargers" to "LAC", "la chargers" to "LAC", "los angeles chargers" to "LAC",
+            "rams" to "LAR", "la rams" to "LAR", "los angeles rams" to "LAR",
+            "dolphins" to "MIA", "miami dolphins" to "MIA",
+            "vikings" to "MIN", "minnesota vikings" to "MIN",
+            "patriots" to "NE", "new england patriots" to "NE",
+            "saints" to "NO", "new orleans saints" to "NO",
+            "ny giants" to "NYG", "new york giants" to "NYG",
+            "ny jets" to "NYJ", "new york jets" to "NYJ",
+            "eagles" to "PHI", "philadelphia eagles" to "PHI",
+            "steelers" to "PIT", "pittsburgh steelers" to "PIT",
+            "seahawks" to "SEA", "seattle seahawks" to "SEA",
+            "buccaneers" to "TB", "tampa bay buccaneers" to "TB", "bucs" to "TB",
+            "titans" to "TEN", "tennessee titans" to "TEN",
+            "commanders" to "WAS", "washington commanders" to "WAS",
+            // MLB & NHL common overrides
+            "red sox" to "BOS", "boston red sox" to "BOS",
+            "white sox" to "CWS", "chicago white sox" to "CWS",
+            "blue jays" to "TOR", "toronto blue jays" to "TOR",
+            "la dodgers" to "LAD", "dodgers" to "LAD",
+            "ny yankees" to "NYY", "yankees" to "NYY",
+            "ny mets" to "NYM", "mets" to "NYM",
+            "st. louis cardinals" to "STL", "sf giants" to "SF",
+            "maple leafs" to "TOR", "golden knights" to "VGK",
+            "blue jackets" to "CBJ", "red wings" to "DET",
+            "ny rangers" to "NYR", "ny islanders" to "NYI",
+            "la kings" to "LAK", "florida panthers" to "FLA",
+            // Soccer
+            "man city" to "MCI", "manchester city" to "MCI",
+            "man utd" to "MUN", "man united" to "MUN", "manchester united" to "MUN",
+            "real madrid" to "RMA", "atletico madrid" to "ATM",
+            "inter milan" to "INT", "ac milan" to "ACM",
+            "bayern munich" to "BAY", "paris saint-germain" to "PSG"
         )
         knownOverrides[low]?.let { return it }
-        if (clean.length <= 4 && clean.none { it == ' ' }) return clean.uppercase()
+        if (clean.length <= 4 && clean.none { it == ' ' }) return clean.uppercase(Locale.US)
         val words = clean.split(' ').filter { it.isNotBlank() }
         if (words.size >= 3) {
             return words.take(3).joinToString("") { it.first().uppercase() }
@@ -3220,9 +3279,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             val first = words[0]
             val second = words[1]
             if (first.length <= 3 && first.all { it.isUpperCase() }) return first
-            return (first.take(2) + second.take(1)).uppercase()
+            return (first.take(2) + second.take(1)).uppercase(Locale.US)
         }
-        return clean.take(3).uppercase()
+        return clean.take(3).uppercase(Locale.US)
     }
 
     private fun extractLeagueToken(token: String): String? {
@@ -3372,6 +3431,47 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         return num in 0..250
     }
 
+    private fun normalizeSportsTextFragment(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val cp = Character.codePointAt(raw, i)
+            val charCount = Character.charCount(cp)
+            when {
+                // Zero-width and bidi control characters
+                cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp == 0x2060 || cp == 0xFEFF -> {
+                    // strip
+                }
+                // Non-ASCII spaces -> ASCII space so Kotlin \s matches reliably
+                cp == 0x00A0 || cp == 0x1680 || cp in 0x2000..0x200A || cp == 0x202F || cp == 0x205F || cp == 0x3000 -> {
+                    sb.append(' ')
+                }
+                // Smart single quotes -> ASCII apostrophe
+                cp == 0x2018 || cp == 0x2019 -> {
+                    sb.append('\'')
+                }
+                // Possession dots, triangles, arrows, sport emojis -> space separator
+                cp == 0x25CF || cp == 0x25C9 || cp == 0x25CB || cp == 0x25E6 ||
+                    cp == 0x25AA || cp == 0x25AB || cp == 0x25C0 || cp == 0x25B6 ||
+                    cp == 0x25C2 || cp == 0x25B8 || cp == 0x25C4 || cp == 0x25BA ||
+                    cp == 0x2605 || cp == 0x2666 || cp == 0x26BD || cp == 0x26BE ||
+                    cp == 0x1F3C8 || cp == 0x1F3C0 || cp == 0x1F3D2 || cp == 0x1F534 || cp == 0x1F7E2 -> {
+                    sb.append(' ')
+                }
+                else -> {
+                    if (charCount == 1) {
+                        sb.append(raw[i])
+                    } else {
+                        sb.append(raw[i])
+                        sb.append(raw[i + 1])
+                    }
+                }
+            }
+            i += charCount
+        }
+        return sb.toString().replace(Regex("\\s+"), " ").trim()
+    }
+
     private fun isLikelyTeamToken(token: String): Boolean {
         val t = cleanTeamDisplayName(token)
         if (t.length < 2 || t.length > 28) return false
@@ -3385,23 +3485,30 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         if (letters < 2) return false
         // Allow numeric franchise names like "76ers" / "49ers", reject record strings like "24-12"
         if (digits > 0) {
-            val low = t.lowercase()
+            val low = t.lowercase(Locale.US)
             if (!low.contains("76ers") && !low.contains("49ers")) return false
         }
         return true
     }
 
-    private fun cleanTeamDisplayName(raw: String): String =
-        raw.trim()
+    private fun cleanTeamDisplayName(raw: String): String {
+        var s = normalizeSportsTextFragment(raw)
             .replace(Regex("^(?:logo|icon|badge|crest|emblem)\\s+(?:of|for)\\s+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^#\\d+\\s+"), "")
             .replace(Regex("^No\\.\\s*\\d+\\s+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^\\(\\d+\\)\\s+"), "")
             .replace(Regex("\\s+\\(\\d{1,3}[-–]\\d{1,3}(?:[-–]\\d{1,3})?\\)$"), "")
             .replace(Regex("\\s+\\d{1,3}[-–]\\d{1,3}(?:[-–]\\d{1,3})?$"), "")
+            .replace(Regex("\\s+\\((?:poss|possession|live|final|ot|home|away)\\)$", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\s+(?:team\\s+)?(?:logo|icon|badge|crest|emblem|flag)$", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\s+"), " ")
             .trim()
+        // Allow short team abbreviations with trailing period like "Wash.", "Minn.", "Phil."
+        if (s.endsWith(".") && s.length <= 16 && !s.contains(' ')) {
+            s = s.dropLast(1).trim()
+        }
+        return s
+    }
 
     private fun extractStructuredSportsScore(
         sbn: StatusBarNotification,
@@ -3420,9 +3527,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         }
         fun addFrag(cs: CharSequence?) {
             captureKgMid(cs)
-            val clean = cs?.toString()?.trim().orEmpty()
-            if (clean.isNotBlank() && !isPlaceholderOngoingText(clean)) {
-                orderedFragments.add(clean)
+            val raw = cs?.toString()?.trim().orEmpty()
+            if (raw.isNotBlank() && !isPlaceholderOngoingText(raw)) {
+                orderedFragments.add(raw)
             }
         }
 
@@ -3445,6 +3552,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 Notification.EXTRA_TITLE,
                 Notification.EXTRA_TEXT,
                 Notification.EXTRA_BIG_TEXT,
+                Notification.EXTRA_TITLE_BIG,
                 "android.ongoingActivityNoti.nowbarSecondaryInfo",
                 "android.ongoingActivityNoti.secondaryInfo",
                 "android.ongoingActivityNoti.subText",
@@ -3457,7 +3565,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             }
             extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { addFrag(it) }
             for (k in extras.keySet()) {
-                val lk = k.lowercase()
+                val lk = k.lowercase(Locale.US)
                 val v = try {
                     @Suppress("DEPRECATION")
                     extras.get(k)
@@ -3485,12 +3593,12 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         // Preserve intact status lines like "Q2 ‧ 4:13, Live score" before fine-splitting for teams/league
         val lineLevelTokens = orderedFragments.flatMap { it.split('\n', '|') }
-            .map { it.trim() }
+            .map { normalizeSportsTextFragment(it) }
             .filter { it.isNotBlank() && !isPlaceholderOngoingText(it) }
         val allSplitTokens = orderedFragments.flatMap {
             it.split('\n', '·', '\u2027', '\u2219', '\u30FB', '|', '•', ',')
         }
-            .map { it.trim() }
+            .map { normalizeSportsTextFragment(it) }
             .filter { it.isNotBlank() && !isPlaceholderOngoingText(it) }
 
         val league = allSplitTokens.firstNotNullOfOrNull { extractLeagueToken(it) }.orEmpty()
@@ -3506,21 +3614,22 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         var score2 = ""
 
         // Tier 1: Inline paired scores in a single string
-        // e.g. "PHI 21 - DAL 17", "Lakers 104, Celtics 98", "76ers 112 - Bucks 108"
+        // e.g. "PHI 21 - DAL 17", "Lakers 104, Celtics 98", "76ers 112 - Bucks 108", "Bills (13) - Patriots (23)"
         // or "LAL 104 - 98 BOS", "Los Angeles Lakers 104 - 98 Boston Celtics"
         val teamScorePairRegex = Regex(
-            "(?:^|[\\s(])([A-Za-z0-9][A-Za-z0-9 .'&-]{1,26}?)(?:\\s*[,:]\\s*|\\s+)(\\d{1,3})\\s*(?:[-–—\\u2212,|·•\\u2027\\u2219]|\\bvs\\.?\\b)\\s*([A-Za-z0-9][A-Za-z0-9 .'&-]{1,26}?)(?:\\s*[,:]\\s*|\\s+)(\\d{1,3})(?:$|[\\s),])",
+            "(?:^|[\\s(])([\\p{L}0-9][\\p{L}0-9 .'&()-]{1,28}?)(?:\\s*[,:]\\s*|\\s+)\\(?(\\d{1,3})\\)?\\s*(?:[-–—\\u2212,|·•\\u2027\\u2219]|\\bvs\\.?\\b)\\s*([\\p{L}0-9][\\p{L}0-9 .'&()-]{1,28}?)(?:\\s*[,:]\\s*|\\s+)\\(?(\\d{1,3})\\)?(?:$|[\\s),!])",
             RegexOption.IGNORE_CASE
         )
         val teamWrappedScoreRegex = Regex(
-            "(?:^|[\\s(])([A-Za-z0-9][A-Za-z0-9 .'&-]{1,26}?)\\s+(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})\\s+([A-Za-z0-9][A-Za-z0-9 .'&-]{1,26})(?:$|[\\n),|·•\\u2027\\u2219])"
+            "(?:^|[\\s(])([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)\\s+(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})\\s+([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26})(?:$|[\\n),|·•\\u2027\\u2219!])"
         )
+        val anchoredScoreRegex = Regex("(?:^|[\\s(])(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})(?=$|[\\s),|·•\\u2027\\u2219!])")
         val bareScoreRegex = Regex("\\b(\\d{1,3})\\s*[-–—\\u2212]\\s*(\\d{1,3})\\b")
         val timeLikeRegex = Regex("^\\d{1,2}:\\d{2}(\\s*(AM|PM|am|pm))?$")
 
         for (frag in orderedFragments) {
-            val cleaned = frag.replace(Regex("\\s+"), " ").trim()
-            if (timeLikeRegex.matches(cleaned)) continue
+            val cleaned = normalizeSportsTextFragment(frag)
+            if (cleaned.isBlank() || timeLikeRegex.matches(cleaned)) continue
             val pairMatch = teamScorePairRegex.find(cleaned)
             if (pairMatch != null) {
                 val t1 = cleanTeamDisplayName(pairMatch.groupValues[1])
@@ -3549,6 +3658,39 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     break
                 }
             }
+            // Tier 1b: Score-anchored splitter handles NFL possession dots, NCAA #ranks, records "(10-4)",
+            // state qualifiers "Miami (FL)", and prefix labels like "NFL - Cowboys 13 - 23 Eagles (Q4)".
+            for (am in anchoredScoreRegex.findAll(cleaned)) {
+                val full = am.value
+                val startIdx = am.range.first + if (full.isNotEmpty() && (full[0] == '(' || full[0].isWhitespace())) 1 else 0
+                val endIdx = am.range.last + 1
+                // Skip win-loss records wrapped directly in parens like "(10-4)"
+                if (startIdx > 0 && cleaned[startIdx - 1] == '(' && endIdx < cleaned.length && cleaned[endIdx] == ')') {
+                    continue
+                }
+                val s1 = am.groupValues[1].trim()
+                val s2 = am.groupValues[2].trim()
+                if (!isPureScoreNumber(s1) || !isPureScoreNumber(s2)) continue
+                val before = cleaned.substring(0, startIdx).trim()
+                val after = cleaned.substring(endIdx).trim()
+                if (before.isBlank() || after.isBlank()) continue
+                val leftParts = before.split(Regex("(?:\\n|\\||·|•|\\u2027|\\u2219|:|\\s+[-–—]\\s+)"))
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                val rightParts = after.split(Regex("(?:\\n|\\||·|•|\\u2027|\\u2219|,|!|\\s+[-–—]\\s+|\\s+\\((?:live|final|q[1-4]|[1-4](?:st|nd|rd|th)|ot|ht|half))", RegexOption.IGNORE_CASE))
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                val t1 = leftParts.lastOrNull()?.let { cleanTeamDisplayName(it) }.orEmpty()
+                val t2 = rightParts.firstOrNull()?.let { cleanTeamDisplayName(it) }.orEmpty()
+                if (isLikelyTeamToken(t1) && isLikelyTeamToken(t2)) {
+                    team1Raw = t1
+                    score1 = s1
+                    team2Raw = t2
+                    score2 = s2
+                    break
+                }
+            }
+            if (score1.isNotBlank() && score2.isNotBlank() && team1Raw.isNotBlank() && team2Raw.isNotBlank()) break
         }
 
         // Tier 2: Structured per-RemoteViews token sequence (preserves tied scores like 0-0, 1-1, 98-98!)
@@ -3558,13 +3700,13 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 if (viewList.isNotEmpty()) {
                     candidateStreams.add(
                         viewList.flatMap { it.split('\n', '·', '\u2027', '\u2219', '\u30FB', '|', '•') }
-                            .map { it.trim() }
+                            .map { normalizeSportsTextFragment(it) }
                             .filter { it.isNotBlank() && !isPlaceholderOngoingText(it) }
                     )
                 }
             }
             val extraLines = extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-                ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotBlank() } }
+                ?.mapNotNull { it?.toString()?.let { raw -> normalizeSportsTextFragment(raw) }?.takeIf { s -> s.isNotBlank() } }
                 .orEmpty()
             if (extraLines.size >= 2) {
                 candidateStreams.add(extraLines)
@@ -3573,7 +3715,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 candidateStreams.add(allSplitTokens)
             }
 
-            val singleTeamScoreRegex = Regex("^([A-Za-z0-9][A-Za-z0-9 .'&-]{1,26}?)(?:\\s*[,:]\\s*|\\s+)(\\d{1,3})$")
+            val singleTeamScoreRegex = Regex("^([\\p{L}0-9][\\p{L}0-9 .'&-]{1,26}?)(?:\\s*[,:]\\s*|\\s+)(\\d{1,3})$")
             for (stream in candidateStreams) {
                 // 2a) Adjacent "Team Score" lines (e.g. ["Lakers 104", "Celtics 98"] or ["Browns, 0", "Giants, 3"])
                 val pairedLines = mutableListOf<Pair<String, String>>()
@@ -3606,8 +3748,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                         isPureScoreNumber(tok) -> streamScores.add(tok)
                         isLikelyTeamToken(tok) -> {
                             val cleanT = cleanTeamDisplayName(tok)
-                            val abbr = compactTeamAbbrev(cleanT)
-                            if (streamTeams.none { compactTeamAbbrev(it) == abbr }) {
+                            val abbr = compactTeamAbbrev(cleanT, league)
+                            if (streamTeams.none { compactTeamAbbrev(it, league) == abbr }) {
                                 streamTeams.add(cleanT)
                             }
                         }
@@ -3621,8 +3763,6 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     } else {
                         streamTeams[0] to streamTeams[1]
                     }
-                    // If there are only 2 score numbers (standard scoreboard), use them directly.
-                    // If a box-score table adds quarter/inning numbers (6+ numbers), pick the 2 highest/total-like numbers or first 2.
                     val pickedScores = if (streamScores.size == 2) {
                         streamScores[0] to streamScores[1]
                     } else if (streamScores.size <= 4) {
@@ -3643,7 +3783,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         // Tier 3: Bare score ("104 - 98") + separate team names anywhere in fragments
         if (score1.isBlank() || score2.isBlank()) {
             for (frag in orderedFragments) {
-                val cleaned = frag.replace(Regex("\\s+"), " ").trim()
+                val cleaned = normalizeSportsTextFragment(frag)
                 if (timeLikeRegex.matches(cleaned)) continue
                 val m = bareScoreRegex.find(cleaned)
                 if (m != null) {
@@ -3661,11 +3801,11 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         // Tier 4: Matchup without scores ("Lakers vs Celtics", "Chiefs @ Bills") or team fill-in
         if (team1Raw.isBlank() || team2Raw.isBlank()) {
             val vsRegex = Regex(
-                "(?:^|[\\s(])([A-Za-z0-9][A-Za-z0-9 .'&-]{1,26}?)\\s+(?:vs\\.?|v\\.?|@|\\bat\\b)\\s+([A-Za-z0-9][A-Za-z0-9 .'&-]{1,26})(?:$|[\\n),|·•\\u2027\\u2219])",
+                "(?:^|[\\s(])([\\p{L}0-9#][\\p{L}0-9 .'&()#-]{1,28}?)\\s+(?:vs\\.?|v\\.?|@|\\bat\\b)\\s+([\\p{L}0-9#][\\p{L}0-9 .'&()#-]{1,28})(?:$|[\\n),|·•\\u2027\\u2219:])",
                 RegexOption.IGNORE_CASE
             )
             for (frag in orderedFragments) {
-                val m = vsRegex.find(frag.replace(Regex("\\s+"), " ").trim())
+                val m = vsRegex.find(normalizeSportsTextFragment(frag))
                 if (m != null) {
                     val t1 = cleanTeamDisplayName(m.groupValues[1])
                     val t2 = cleanTeamDisplayName(m.groupValues[2])
@@ -3682,8 +3822,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             for (tok in allSplitTokens) {
                 if (isLikelyTeamToken(tok)) {
                     val cleanT = cleanTeamDisplayName(tok)
-                    val abbr = compactTeamAbbrev(cleanT)
-                    if (foundTeams.none { compactTeamAbbrev(it) == abbr }) {
+                    val abbr = compactTeamAbbrev(cleanT, league)
+                    if (foundTeams.none { compactTeamAbbrev(it, league) == abbr }) {
                         foundTeams.add(cleanT)
                         if (foundTeams.size >= 2) break
                     }
@@ -3703,8 +3843,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 .orEmpty()
             val distinctLogoTeams = mutableListOf<String>()
             for (t in logoHints) {
-                val abbr = compactTeamAbbrev(t)
-                if (distinctLogoTeams.none { compactTeamAbbrev(it) == abbr }) {
+                val abbr = compactTeamAbbrev(t, league)
+                if (distinctLogoTeams.none { compactTeamAbbrev(it, league) == abbr }) {
                     distinctLogoTeams.add(t)
                     if (distinctLogoTeams.size >= 2) break
                 }
@@ -3726,7 +3866,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             ?: statusCandidates.firstOrNull { it.equals("LIVE", ignoreCase = true) }
             ?: if (!hasScores) statusCandidates.firstOrNull().orEmpty() else ""
 
-        val statusUpper = statusText.uppercase()
+        val statusUpper = statusText.uppercase(Locale.US)
         val isFinal = statusUpper.contains("FINAL") ||
             statusUpper == "FT" ||
             statusUpper == "F/OT" ||
@@ -3739,14 +3879,13 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             statusUpper.contains("SCHEDULED") ||
             statusUpper.contains("PREGAME")
 
-        // Upgrade abbreviated team names if a fuller name appears elsewhere in extras/contentDescriptions
-        val team1Abbrev = if (team1Raw.isNotBlank()) compactTeamAbbrev(team1Raw) else "AWAY"
-        val team2Abbrev = if (team2Raw.isNotBlank()) compactTeamAbbrev(team2Raw) else "HOME"
+        val team1Abbrev = if (team1Raw.isNotBlank()) compactTeamAbbrev(team1Raw, league) else "AWAY"
+        val team2Abbrev = if (team2Raw.isNotBlank()) compactTeamAbbrev(team2Raw, league) else "HOME"
 
         // Preserve intact One UI / Google Sports situation + play-by-play lines (e.g. "2 outs | Bases empty" + "Bryce Eldridge strikes out swinging.")
         val appLabelStr = resolveAppLabel(sbn.packageName.orEmpty())
         val rawDetailLines = orderedFragments.flatMap { it.split('\n') }
-            .map { it.trim() }
+            .map { normalizeSportsTextFragment(it) }
             .filter { it.isNotBlank() && !isPlaceholderOngoingText(it) }
         val nonDetailExact = setOf(
             "GOOGLE", "GOOGLE SPORTS", "LIVE SCORE", "SPORTS", "INTERESTED", "NOT INTERESTED",
@@ -3757,7 +3896,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             if (line.length !in 5..110) continue
             if (isPlaceholderOngoingText(line)) continue
             if (Regex("\\d{7,}").containsMatchIn(line)) continue
-            val upLine = line.uppercase()
+            val upLine = line.uppercase(Locale.US)
             if (upLine in nonDetailExact) continue
             if (bareAmPmTimeRegex.matches(line)) continue
             if (line.equals(team1Raw, ignoreCase = true) || line.equals(team2Raw, ignoreCase = true)) continue
@@ -3775,15 +3914,54 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val detailText = pickedDetails.joinToString("\n")
 
         val smallIconFingerprint = extractNotificationSmallIconMonochromeFingerprint(sbn)
-        val (logo1, logo2) = selectSportsTeamLogos(
+        var (logo1, logo2) = selectSportsTeamLogos(
             perViewLogos = rvInfo?.perViewLogos.orEmpty(),
             team1Name = team1Raw,
             team1Abbrev = team1Abbrev,
             team2Name = team2Raw,
             team2Abbrev = team2Abbrev,
-            appLabel = resolveAppLabel(sbn.packageName.orEmpty()),
+            appLabel = appLabelStr,
             smallIconFingerprint = smallIconFingerprint
         )
+
+        // Fallback for standard notifications (contentView == null, e.g. Google App Chime sports alerts):
+        // recover team logos from Notification.getLargeIcon(), BigPictureStyle EXTRA_PICTURE / EXTRA_PICTURE_ICON,
+        // and any Icon/Bitmap extras (including splitting composite dual-crest matchup thumbnails).
+        if (logo1 == null || logo2 == null) {
+            val recovered = recoverSportsLogosFromNotificationExtras(
+                sbn = sbn,
+                notif = sbn.notification,
+                extras = extras,
+                rvInfo = rvInfo,
+                team1Name = team1Raw,
+                team1Abbrev = team1Abbrev,
+                team2Name = team2Raw,
+                team2Abbrev = team2Abbrev,
+                appLabel = appLabelStr,
+                smallIconFingerprint = smallIconFingerprint,
+                existingLogo1 = logo1,
+                existingLogo2 = logo2
+            )
+            logo1 = recovered.first
+            logo2 = recovered.second
+        }
+
+        if (logo1 == null || logo2 == null || isPlaceholderTeamCode(team1Abbrev) || isPlaceholderTeamCode(team2Abbrev)) {
+            val ch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) sbn.notification?.channelId.orEmpty() else ""
+            val rvLogoCount = rvInfo?.perViewLogos?.sumOf { it.size } ?: 0
+            val li = try { sbn.notification?.getLargeIcon() } catch (_: Throwable) { null }
+            val hasBigPic = try {
+                @Suppress("DEPRECATION")
+                extras?.get(Notification.EXTRA_PICTURE) != null || extras?.get("android.pictureIcon") != null
+            } catch (_: Throwable) {
+                false
+            }
+            Log.d(
+                "StatusCraftSports",
+                "pkg=${sbn.packageName} ch=$ch teams=$team1Abbrev/$team2Abbrev score=$score1-$score2 " +
+                    "logos=${logo1 != null}/${logo2 != null} rvLogos=$rvLogoCount hasLargeIcon=${li != null} hasBigPic=$hasBigPic"
+            )
+        }
 
         val isLive = !isFinal && (!isPreGameStatus || hasScores)
         return LiveSportsScore(
@@ -3802,6 +3980,461 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             isFinal = isFinal,
             kgMid = extractedKgMid
         )
+    }
+
+    private data class RawSportsExtraImage(
+        val bitmap: Bitmap,
+        val sourceKey: String,
+        val contentDescription: String,
+        val isResourceOrVector: Boolean
+    )
+
+    private fun loadIconPreservingAspect(icon: Icon?, pkgCtx: Context, maxDim: Int = 256): Pair<Bitmap, Boolean>? {
+        if (icon == null) return null
+        return try {
+            val isResource = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    icon.type == Icon.TYPE_RESOURCE
+                } catch (_: Throwable) {
+                    false
+                }
+            } else {
+                false
+            }
+            val drawable = icon.loadDrawable(pkgCtx) ?: return null
+            if (drawable is BitmapDrawable) {
+                val scaled = scaleBitmapCapped(drawable.bitmap, maxDim) ?: return null
+                return scaled to isResource
+            }
+            val iw = drawable.intrinsicWidth.takeIf { it > 0 } ?: 144
+            val ih = drawable.intrinsicHeight.takeIf { it > 0 } ?: 144
+            val scale = (maxDim.toFloat() / maxOf(iw, ih).toFloat()).coerceAtMost(1f)
+            val dstW = (iw * scale).toInt().coerceIn(24, maxDim)
+            val dstH = (ih * scale).toInt().coerceIn(24, maxDim)
+            val bmp = drawDrawableToSoftwareBitmap(drawable, dstW, dstH) ?: return null
+            bmp to true
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun isSimilarColor(c1: Int, c2: Int, tol: Int = 26): Boolean {
+        val dr = kotlin.math.abs(Color.red(c1) - Color.red(c2))
+        val dg = kotlin.math.abs(Color.green(c1) - Color.green(c2))
+        val db = kotlin.math.abs(Color.blue(c1) - Color.blue(c2))
+        return dr <= tol && dg <= tol && db <= tol
+    }
+
+    private fun cropSubRegionToSquareLogo(
+        src: Bitmap,
+        minX: Int,
+        minY: Int,
+        maxX: Int,
+        maxY: Int,
+        bgColor: Int?,
+        diagonalMaskMode: Int = 0, // 0 = none, -1 = keep top-left (x/w + y/h < splitD), +1 = keep bottom-right
+        splitD: Float = 1.0f
+    ): Bitmap? {
+        val w = src.width
+        val h = src.height
+        val cropW = (maxX - minX + 1).coerceAtLeast(1)
+        val cropH = (maxY - minY + 1).coerceAtLeast(1)
+        if (cropW < 10 || cropH < 10) return null
+        val aspect = maxOf(cropW.toFloat() / cropH.toFloat(), cropH.toFloat() / cropW.toFloat())
+        if (aspect > 2.2f) return null
+
+        val side = maxOf(cropW, cropH)
+        val pad = (side * 0.08f).toInt().coerceAtLeast(2)
+        val canvasSide = side + pad * 2
+        val rawSquare = Bitmap.createBitmap(canvasSide, canvasSide, Bitmap.Config.ARGB_8888)
+        val offX = pad + (side - cropW) / 2
+        val offY = pad + (side - cropH) / 2
+        val denomW = (w - 1).coerceAtLeast(1).toFloat()
+        val denomH = (h - 1).coerceAtLeast(1).toFloat()
+
+        for (y in minY..maxY) {
+            for (x in minX..maxX) {
+                if (diagonalMaskMode != 0) {
+                    val d = (x / denomW) + (y / denomH)
+                    if (diagonalMaskMode < 0 && d >= splitD) continue
+                    if (diagonalMaskMode > 0 && d <= splitD) continue
+                }
+                val px = src.getPixel(x, y)
+                val a = Color.alpha(px)
+                if (a < 28) continue
+                if (bgColor != null && a >= 200 && isSimilarColor(px, bgColor, 24)) continue
+                rawSquare.setPixel(offX + (x - minX), offY + (y - minY), px)
+            }
+        }
+        val finalBmp = scaleBitmapCapped(rawSquare, 96)
+        if (finalBmp !== rawSquare && !rawSquare.isRecycled) {
+            rawSquare.recycle()
+        }
+        return finalBmp
+    }
+
+    /**
+     * Splits a single composite 2-team matchup bitmap (used in standard Notification largeIcon / BigPictureStyle)
+     * into two cleanly cropped team crests:
+     * - Layout A: side-by-side horizontal pair ([Team1]  [Team2]) with an empty or low-density center valley.
+     * - Layout B: diagonal square matchup pair ([Team1] top-left, [Team2] bottom-right) with an empty anti-diagonal seam.
+     * Never splits centered single emblems (Google G, sport ball, single team crest) whose foreground peaks at center.
+     */
+    private fun trySplitCompositeMatchupBitmap(src: Bitmap?): Pair<Bitmap, Bitmap>? {
+        val soft = ensureSoftwareBitmap(src) ?: return null
+        if (soft.width < 32 || soft.height < 20) return null
+        val aspect = maxOf(soft.width.toFloat() / soft.height.toFloat(), soft.height.toFloat() / soft.width.toFloat())
+        if (aspect > 4.5f) return null
+
+        val work = scaleBitmapCapped(soft, 160) ?: return null
+        val w = work.width
+        val h = work.height
+        if (w < 28 || h < 18) return null
+
+        // Detect transparent vs uniform solid card background from the 4 corners
+        val corners = intArrayOf(
+            work.getPixel(0, 0),
+            work.getPixel(w - 1, 0),
+            work.getPixel(0, h - 1),
+            work.getPixel(w - 1, h - 1)
+        )
+        val transparentCorners = corners.count { Color.alpha(it) < 36 }
+        val solidBgColor: Int? = if (transparentCorners < 3 &&
+            corners.all { Color.alpha(it) >= 200 } &&
+            isSimilarColor(corners[0], corners[1], 22) &&
+            isSimilarColor(corners[0], corners[2], 22) &&
+            isSimilarColor(corners[0], corners[3], 22)
+        ) {
+            corners[0]
+        } else {
+            null
+        }
+
+        val fg = BooleanArray(w * h)
+        val colCount = IntArray(w)
+        var totalFg = 0
+        for (y in 0 until h) {
+            val rowOff = y * w
+            for (x in 0 until w) {
+                val px = work.getPixel(x, y)
+                val a = Color.alpha(px)
+                val isFg = if (a < 32) {
+                    false
+                } else if (solidBgColor != null && a >= 200 && isSimilarColor(px, solidBgColor, 26)) {
+                    false
+                } else {
+                    true
+                }
+                if (isFg) {
+                    fg[rowOff + x] = true
+                    colCount[x]++
+                    totalFg++
+                }
+            }
+        }
+        if (totalFg < (w * h) / 25) return null
+
+        // Layout A: Side-by-side horizontal matchup split
+        val midStart = (w * 0.34f).toInt().coerceIn(2, w - 3)
+        val midEnd = (w * 0.66f).toInt().coerceIn(midStart + 1, w - 2)
+        var bestSplitX = -1
+        var minCol = Int.MAX_VALUE
+        for (x in midStart..midEnd) {
+            val c = colCount[x]
+            if (c < minCol || (c == minCol && kotlin.math.abs(x - w / 2) < kotlin.math.abs(bestSplitX - w / 2))) {
+                minCol = c
+                bestSplitX = x
+            }
+        }
+        var leftPeak = 0
+        for (x in 0 until bestSplitX) if (colCount[x] > leftPeak) leftPeak = colCount[x]
+        var rightPeak = 0
+        for (x in (bestSplitX + 1) until w) if (colCount[x] > rightPeak) rightPeak = colCount[x]
+
+        val valleyThreshold = if (w.toFloat() / h.toFloat() >= 1.55f) (h * 0.12f).toInt() else (h * 0.04f).toInt()
+        if (bestSplitX > 0 &&
+            minCol <= valleyThreshold &&
+            leftPeak >= (h * 0.22f).toInt().coerceAtLeast(6) &&
+            rightPeak >= (h * 0.22f).toInt().coerceAtLeast(6) &&
+            minCol * 3 < leftPeak && minCol * 3 < rightPeak
+        ) {
+            var lMinX = w; var lMaxX = -1; var lMinY = h; var lMaxY = -1; var lCnt = 0
+            var rMinX = w; var rMaxX = -1; var rMinY = h; var rMaxY = -1; var rCnt = 0
+            for (y in 0 until h) {
+                val rowOff = y * w
+                for (x in 0 until bestSplitX) {
+                    if (fg[rowOff + x]) {
+                        lCnt++
+                        if (x < lMinX) lMinX = x; if (x > lMaxX) lMaxX = x
+                        if (y < lMinY) lMinY = y; if (y > lMaxY) lMaxY = y
+                    }
+                }
+                for (x in (bestSplitX + 1) until w) {
+                    if (fg[rowOff + x]) {
+                        rCnt++
+                        if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x
+                        if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y
+                    }
+                }
+            }
+            val minHalfPixels = ((w * h) / 48).coerceAtLeast(24)
+            if (lCnt >= minHalfPixels && rCnt >= minHalfPixels && lMaxX > lMinX && rMaxX > rMinX) {
+                val b1 = cropSubRegionToSquareLogo(work, lMinX, lMinY, lMaxX, lMaxY, solidBgColor)
+                val b2 = cropSubRegionToSquareLogo(work, rMinX, rMinY, rMaxX, rMaxY, solidBgColor)
+                val a1 = analyzeLogoBitmap(b1)
+                val a2 = analyzeLogoBitmap(b2)
+                if (a1 != null && a2 != null && a1.fingerprint != a2.fingerprint && (!a1.isMonochrome || !a2.isMonochrome)) {
+                    return a1.bitmap to a2.bitmap
+                }
+            }
+        }
+
+        // Layout B: Diagonal square matchup split (top-left Team 1 + bottom-right Team 2)
+        if (aspect <= 1.35f) {
+            val bins = IntArray(40)
+            val denomW = (w - 1).coerceAtLeast(1).toFloat()
+            val denomH = (h - 1).coerceAtLeast(1).toFloat()
+            for (y in 0 until h) {
+                val rowOff = y * w
+                val ny = y / denomH
+                for (x in 0 until w) {
+                    if (fg[rowOff + x]) {
+                        val d = (x / denomW) + ny
+                        val bin = (d * 20f).toInt().coerceIn(0, 39)
+                        bins[bin]++
+                    }
+                }
+            }
+            var bestBin = -1
+            var minBin = Int.MAX_VALUE
+            for (b in 16..24) {
+                if (bins[b] < minBin || (bins[b] == minBin && kotlin.math.abs(b - 20) < kotlin.math.abs(bestBin - 20))) {
+                    minBin = bins[b]
+                    bestBin = b
+                }
+            }
+            var tlPeak = 0
+            for (b in 2 until bestBin) if (bins[b] > tlPeak) tlPeak = bins[b]
+            var brPeak = 0
+            for (b in (bestBin + 1) until 38) if (bins[b] > brPeak) brPeak = bins[b]
+            val diagMaxMin = (minOf(w, h) * 0.05f).toInt().coerceAtLeast(2)
+            if (bestBin in 16..24 &&
+                minBin <= diagMaxMin &&
+                tlPeak >= (minOf(w, h) * 0.25f).toInt().coerceAtLeast(8) &&
+                brPeak >= (minOf(w, h) * 0.25f).toInt().coerceAtLeast(8) &&
+                minBin * 4 < tlPeak && minBin * 4 < brPeak
+            ) {
+                val splitD = (bestBin + 0.5f) / 20f
+                var lMinX = w; var lMaxX = -1; var lMinY = h; var lMaxY = -1; var lCnt = 0
+                var rMinX = w; var rMaxX = -1; var rMinY = h; var rMaxY = -1; var rCnt = 0
+                for (y in 0 until h) {
+                    val rowOff = y * w
+                    val ny = y / denomH
+                    for (x in 0 until w) {
+                        if (!fg[rowOff + x]) continue
+                        val d = (x / denomW) + ny
+                        if (d < splitD) {
+                            lCnt++
+                            if (x < lMinX) lMinX = x; if (x > lMaxX) lMaxX = x
+                            if (y < lMinY) lMinY = y; if (y > lMaxY) lMaxY = y
+                        } else if (d > splitD) {
+                            rCnt++
+                            if (x < rMinX) rMinX = x; if (x > rMaxX) rMaxX = x
+                            if (y < rMinY) rMinY = y; if (y > rMaxY) rMaxY = y
+                        }
+                    }
+                }
+                val minHalfPixels = ((w * h) / 48).coerceAtLeast(24)
+                if (lCnt >= minHalfPixels && rCnt >= minHalfPixels && lMaxX > lMinX && rMaxX > rMinX) {
+                    val b1 = cropSubRegionToSquareLogo(work, lMinX, lMinY, lMaxX, lMaxY, solidBgColor, -1, splitD)
+                    val b2 = cropSubRegionToSquareLogo(work, rMinX, rMinY, rMaxX, rMaxY, solidBgColor, +1, splitD)
+                    val a1 = analyzeLogoBitmap(b1)
+                    val a2 = analyzeLogoBitmap(b2)
+                    if (a1 != null && a2 != null && a1.fingerprint != a2.fingerprint && (!a1.isMonochrome || !a2.isMonochrome)) {
+                        return a1.bitmap to a2.bitmap
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun recoverSportsLogosFromNotificationExtras(
+        sbn: StatusBarNotification,
+        notif: Notification?,
+        extras: Bundle?,
+        rvInfo: RemoteViewsLiveInfo?,
+        team1Name: String,
+        team1Abbrev: String,
+        team2Name: String,
+        team2Abbrev: String,
+        appLabel: String,
+        smallIconFingerprint: Long,
+        existingLogo1: Bitmap?,
+        existingLogo2: Bitmap?
+    ): Pair<Bitmap?, Bitmap?> {
+        if (notif == null) return existingLogo1 to existingLogo2
+        val pkg = sbn.packageName.orEmpty()
+        val pkgCtx = if (pkg.isNotBlank()) {
+            try {
+                createPackageContext(pkg, Context.CONTEXT_IGNORE_SECURITY)
+            } catch (_: Throwable) {
+                this
+            }
+        } else {
+            this
+        }
+        val appIconFp = resolveAppLauncherBitmap(pkg)?.let { analyzeLogoBitmap(it)?.fingerprint } ?: 0L
+        val picDesc = extras?.getCharSequence("android.pictureContentDescription")?.toString()?.trim().orEmpty()
+
+        val rawImages = mutableListOf<RawSportsExtraImage>()
+        val seenSizes = HashSet<String>()
+
+        fun addRawBitmap(bmp: Bitmap?, key: String, desc: String, isRes: Boolean) {
+            val scaled = scaleBitmapCapped(bmp, 256) ?: return
+            if (scaled.width < 16 || scaled.height < 16) return
+            val sig = "${scaled.width}x${scaled.height}:${scaled.getPixel(scaled.width / 2, scaled.height / 2)}:${scaled.getPixel(scaled.width / 4, scaled.height / 2)}"
+            if (!seenSizes.add(sig)) return
+            // Skip exact match with app launcher icon or small status icon
+            val singleAnalysis = analyzeLogoBitmap(scaled)
+            if (singleAnalysis != null) {
+                if (appIconFp != 0L && singleAnalysis.fingerprint == appIconFp) return
+                if (smallIconFingerprint != 0L && singleAnalysis.isMonochrome && singleAnalysis.fingerprint == smallIconFingerprint) return
+            }
+            rawImages.add(RawSportsExtraImage(scaled, key, desc, isRes))
+        }
+
+        fun addFromAny(value: Any?, key: String, desc: String) {
+            when (value) {
+                is Bitmap -> addRawBitmap(value, key, desc, false)
+                is Icon -> loadIconPreservingAspect(value, pkgCtx, 256)?.let { (bmp, isRes) ->
+                    addRawBitmap(bmp, key, desc, isRes)
+                }
+            }
+        }
+
+        // 1. Standard Notification largeIcon & BigPictureStyle image slots
+        try {
+            addFromAny(notif.getLargeIcon(), "largeIcon", picDesc)
+        } catch (_: Throwable) {
+        }
+        if (extras != null) {
+            val priorityKeys = listOf(
+                "android.pictureIcon",
+                Notification.EXTRA_PICTURE,
+                Notification.EXTRA_LARGE_ICON_BIG,
+                Notification.EXTRA_LARGE_ICON
+            )
+            for (k in priorityKeys) {
+                try {
+                    addFromAny(extras.get(k), k, picDesc)
+                } catch (_: Throwable) {
+                }
+            }
+            for (k in extras.keySet()) {
+                if (k in priorityKeys) continue
+                val lk = k.lowercase(Locale.US)
+                if (lk.contains("smallicon") || lk.contains("appicon")) continue
+                val v = try {
+                    extras.get(k)
+                } catch (_: Throwable) {
+                    null
+                }
+                when (v) {
+                    is Bitmap, is Icon -> addFromAny(v, k, "")
+                    is Bundle -> {
+                        for (sk in v.keySet()) {
+                            val sv = try { v.get(sk) } catch (_: Throwable) { null }
+                            if (sv is Bitmap || sv is Icon) addFromAny(sv, "$k.$sk", "")
+                        }
+                    }
+                }
+            }
+        }
+        // Also inspect publicVersion when visibility == PRIVATE
+        val pub = notif.publicVersion
+        if (pub != null) {
+            try {
+                addFromAny(pub.getLargeIcon(), "public.largeIcon", "")
+            } catch (_: Throwable) {
+            }
+            pub.extras?.let { pe ->
+                try {
+                    addFromAny(pe.get("android.pictureIcon"), "public.pictureIcon", "")
+                    addFromAny(pe.get(Notification.EXTRA_PICTURE), "public.picture", "")
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        // Also consider any single right_icon / big_picture candidate already extracted from RemoteViews
+        rvInfo?.perViewLogos?.flatten()?.forEach { cand ->
+            val id = cand.viewIdName.lowercase(Locale.US)
+            if ((id == "right_icon" || id == "big_picture") && !cand.bitmap.isRecycled) {
+                addRawBitmap(cand.bitmap, "rv.$id", cand.contentDescription, cand.isResourceOrVector)
+            }
+        }
+
+        if (rawImages.isEmpty()) return existingLogo1 to existingLogo2
+
+        // Path A: Try splitting a composite dual-crest matchup image (side-by-side or diagonal square)
+        if (existingLogo1 == null && existingLogo2 == null) {
+            for (img in rawImages) {
+                val split = trySplitCompositeMatchupBitmap(img.bitmap)
+                if (split != null) {
+                    return split.first to split.second
+                }
+            }
+        }
+
+        // Path B: If extras yielded 2+ distinct logo-shaped images, run them through selectSportsTeamLogos
+        val extraCandidates = mutableListOf<ExtractedLogoCandidate>()
+        for (img in rawImages) {
+            val analysis = analyzeLogoBitmap(img.bitmap) ?: continue
+            extraCandidates.add(
+                ExtractedLogoCandidate(
+                    bitmap = analysis.bitmap,
+                    viewIdName = "",
+                    contentDescription = img.contentDescription,
+                    nearbyText = "",
+                    layoutSizePx = maxOf(analysis.sourceWidth, analysis.sourceHeight),
+                    sourceWidth = analysis.sourceWidth,
+                    sourceHeight = analysis.sourceHeight,
+                    isResourceOrVector = img.isResourceOrVector,
+                    isMonochrome = analysis.isMonochrome,
+                    colorBuckets = analysis.colorBuckets,
+                    fingerprint = analysis.fingerprint,
+                    orderIndex = extraCandidates.size
+                )
+            )
+        }
+        if (extraCandidates.size >= 2) {
+            val (p1, p2) = selectSportsTeamLogos(
+                perViewLogos = listOf(extraCandidates),
+                team1Name = team1Name,
+                team1Abbrev = team1Abbrev,
+                team2Name = team2Name,
+                team2Abbrev = team2Abbrev,
+                appLabel = appLabel,
+                smallIconFingerprint = smallIconFingerprint
+            )
+            val r1 = existingLogo1 ?: p1
+            val r2 = existingLogo2 ?: p2
+            if (r1 != null || r2 != null) return r1 to r2
+        }
+
+        // Path C: Single non-chrome colored bitmap explicitly matching team1 or team2 by description
+        var out1 = existingLogo1
+        var out2 = existingLogo2
+        for (cand in extraCandidates) {
+            if (cand.isMonochrome || cand.contentDescription.isBlank()) continue
+            val m1 = matchesTeamHint(cand.contentDescription, team1Name, team1Abbrev)
+            val m2 = matchesTeamHint(cand.contentDescription, team2Name, team2Abbrev)
+            if (m1 && !m2 && out1 == null) out1 = cand.bitmap
+            else if (m2 && !m1 && out2 == null) out2 = cand.bitmap
+        }
+        return out1 to out2
     }
 
     private fun isTeamLikeViewId(idName: String): Boolean {
@@ -5094,20 +5727,18 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             } ?: continue
 
             // Deduplicate matching sports games posted simultaneously by Google Sports and
-            // Samsung AlwaysOnDisplay Now Bar: prefer the non-proxy source while preserving
-            // whichever side has team logos, kgMid, scores, or richer details.
+            // Samsung AlwaysOnDisplay Now Bar: index by BOTH kgMid and canonical team pair so
+            // a Google Chime notification (without kgMid) still merges with Samsung Now Bar (with logos + kgMid).
             val sp = pill.sportsScore
             if (pill.category == LivePillCategory.SPORTS && sp != null) {
                 val hasRealTeams = !isPlaceholderTeamCode(sp.team1Abbrev) && !isPlaceholderTeamCode(sp.team2Abbrev)
-                val matchupKey = when {
-                    sp.kgMid.isNotBlank() -> "mid:${sp.kgMid}"
-                    hasRealTeams -> {
-                        val pair = listOf(sp.team1Abbrev.uppercase(), sp.team2Abbrev.uppercase()).sorted()
-                        "teams:${pair[0]}_${pair[1]}"
-                    }
-                    else -> ""
+                val lookupKeys = mutableListOf<String>()
+                if (sp.kgMid.isNotBlank()) lookupKeys.add("mid:${sp.kgMid}")
+                if (hasRealTeams) {
+                    val pair = listOf(sp.team1Abbrev.uppercase(Locale.US), sp.team2Abbrev.uppercase(Locale.US)).sorted()
+                    lookupKeys.add("teams:${pair[0]}_${pair[1]}")
                 }
-                val existingIdx = if (matchupKey.isNotBlank()) sportsMatchupIndexByKey[matchupKey] else null
+                val existingIdx = lookupKeys.firstNotNullOfOrNull { sportsMatchupIndexByKey[it] }
                 if (existingIdx != null && existingIdx in builtPills.indices) {
                     val existing = builtPills[existingIdx]
                     val existingIsProxy = isSamsungSportsProxyPackage(existing.packageName)
@@ -5160,7 +5791,18 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     } else {
                         primary.cardTitle
                     }
+                    val accentLogo = mergedScore?.team1Logo
+                    val mergedBg = if (pScore?.team1Logo == null && accentLogo != null) {
+                        try {
+                            extractDominantAccent(accentLogo).takeIf { it != 0 } ?: primary.bgColor
+                        } catch (_: Throwable) {
+                            primary.bgColor
+                        }
+                    } else {
+                        primary.bgColor
+                    }
                     builtPills[existingIdx] = primary.copy(
+                        bgColor = mergedBg,
                         text = mergedLabel,
                         cardTitle = mergedCardTitle,
                         sportsScore = mergedScore,
@@ -5168,9 +5810,17 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                         contentIntent = primary.contentIntent ?: secondary.contentIntent,
                         actions = if (primary.actions.isNotEmpty()) primary.actions else secondary.actions
                     )
+                    for (lk in lookupKeys) sportsMatchupIndexByKey[lk] = existingIdx
+                    if (mergedScore != null) {
+                        if (mergedScore.kgMid.isNotBlank()) sportsMatchupIndexByKey["mid:${mergedScore.kgMid}"] = existingIdx
+                        if (!isPlaceholderTeamCode(mergedScore.team1Abbrev) && !isPlaceholderTeamCode(mergedScore.team2Abbrev)) {
+                            val mPair = listOf(mergedScore.team1Abbrev.uppercase(Locale.US), mergedScore.team2Abbrev.uppercase(Locale.US)).sorted()
+                            sportsMatchupIndexByKey["teams:${mPair[0]}_${mPair[1]}"] = existingIdx
+                        }
+                    }
                     continue
-                } else if (matchupKey.isNotBlank()) {
-                    sportsMatchupIndexByKey[matchupKey] = builtPills.size
+                } else {
+                    for (lk in lookupKeys) sportsMatchupIndexByKey[lk] = builtPills.size
                 }
             }
             builtPills.add(pill)
