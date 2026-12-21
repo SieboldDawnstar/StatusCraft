@@ -226,28 +226,33 @@ object PresetAutoSwitchEngine {
     ): Pair<StatusBarConfig, String>? {
         val rule = ConfigStore.loadAutoSwitchConfig(context)
         if (!rule.enabled) return null
-        val userPresets = ConfigStore.loadUserPresets(context)
-        val eval = evaluate(context, rule, userPresets, overrideConfig)
+        val activeSlot = resolveActiveSlot(context, rule, overrideConfig)
         val lastSlot = ConfigStore.getLastAutoSwitchSlot(context)
-        if (!force && eval.activeSlot == lastSlot) {
+        if (!force && activeSlot == lastSlot) {
             return null
         }
-        if (eval.targetRef.isBlank()) {
-            ConfigStore.recordAutoSwitchApplied(context, eval.activeSlot, "Unchanged")
+        val targetRef = if (activeSlot == "dark") rule.darkPresetRef else rule.lightPresetRef
+        if (targetRef.isBlank()) {
+            ConfigStore.recordAutoSwitchApplied(context, activeSlot, "Unchanged")
             return null
+        }
+        val userPresets = if (targetRef.startsWith("user:")) {
+            ConfigStore.loadUserPresets(context)
+        } else {
+            emptyList()
         }
         val built = buildSwitchedConfig(
-            ref = eval.targetRef,
+            ref = targetRef,
             currentConfig = currentConfig,
             userPresets = userPresets,
             preserveCalibrationAndPersonal = rule.preserveCalibrationAndPersonal
         )
         if (built == null) {
             // Referenced preset no longer exists; record slot so we don't loop
-            ConfigStore.recordAutoSwitchApplied(context, eval.activeSlot, "Missing preset")
+            ConfigStore.recordAutoSwitchApplied(context, activeSlot, "Missing preset")
             return null
         }
-        ConfigStore.recordAutoSwitchApplied(context, eval.activeSlot, built.second)
+        ConfigStore.recordAutoSwitchApplied(context, activeSlot, built.second)
         return built
     }
 }

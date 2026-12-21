@@ -401,9 +401,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
         return elapsed in 0L..750L
     }
 
+    private var cachedPowerManager: PowerManager? = null
+    private var cachedDisplayManager: DisplayManager? = null
+    private var cachedKeyguardManager: KeyguardManager? = null
+    private var lastActiveAppWindowId: Int = -1
+    private val qsShadeVerifyStepDelaysMs = longArrayOf(45L, 65L, 100L, 140L, 200L)
+    private var qsShadeVerifyStep = 0
+
     private val qsShadeVerifyRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (!_shadeExpandedFlow.value) {
+            if (!_shadeExpandedFlow.value || OverlayRenderBus.screenOffOrDoze) {
                 mainHandler.removeCallbacks(this)
                 return
             }
@@ -422,6 +429,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 _shadeExpandedFlow.value = false
                 syncOverlay(layoutChanged = true)
                 OverlayRenderBus.notifyPixelWindowTransition()
+                return
+            }
+            val nextStep = qsShadeVerifyStep + 1
+            if (nextStep < qsShadeVerifyStepDelaysMs.size && _shadeExpandedFlow.value) {
+                qsShadeVerifyStep = nextStep
+                mainHandler.postDelayed(this, qsShadeVerifyStepDelaysMs[nextStep])
             }
         }
     }
@@ -564,8 +577,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 val isKeyguardNow = isLocked || isSystemKeyguardLocked()
                 val contextHidden = shouldHideOverlayByContext(snapNow.config)
                 if (snapNow.config.quickTapActions.enabled) {
-                    if (!isKeyguardNow && !contextHidden && !_shadeExpandedFlow.value) {
-                        refreshNativeNowBarPillBounds(force = true)
+                    if (snapNow.config.quickTapActions.avoidNativeNowBarPill &&
+                        !isKeyguardNow &&
+                        !contextHidden &&
+                        !_shadeExpandedFlow.value
+                    ) {
+                        refreshNativeNowBarPillBounds(force = false)
                     }
                     syncQuickTapStrip(snapNow, contextHidden, isKeyguardNow)
                 }
@@ -600,7 +617,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
     private val islandLiveTickerRunnable: Runnable = object : Runnable {
         override fun run() {
             val v = islandLiveView
-            if (v == null || !v.needsLiveTicker() || isDisplayOffOrDozeNow()) {
+            if (v == null || !v.needsLiveTicker() || OverlayRenderBus.screenOffOrDoze) {
                 islandLiveTickerActive = false
                 return
             }
@@ -608,7 +625,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 updateDynamicIslandLiveWindowPosition(v)
             }
             val p = StatusCraftNotificationListener.activeLivePill
-            val delay = if (p != null && p.isMedia && p.isPlayingMedia) 190L else 500L
+            val delay = when {
+                p != null && p.isMedia && p.isPlayingMedia -> 190L
+                p != null && p.chronometerBaseMs > 0L -> (1000L - (System.currentTimeMillis() % 1000L)).coerceIn(80L, 1000L)
+                else -> 500L
+            }
             mainHandler.postDelayed(this, delay)
         }
     }
@@ -639,6 +660,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
         super.onServiceConnected()
         instanceRef = java.lang.ref.WeakReference(this)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        cachedPowerManager = getSystemService(POWER_SERVICE) as? PowerManager
+        cachedDisplayManager = getSystemService(DISPLAY_SERVICE) as? DisplayManager
+        cachedKeyguardManager = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
         _activeFlow.value = true
         OverlayRenderBus.setProtectedWindowActive(false)
         OverlayRenderBus.setFullscreenActive(false)
@@ -659,11 +683,18 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (!OverlayRenderBus.snapshot.running) {
+            if (_shadeExpandedFlow.value) {
+                _shadeExpandedFlow.value = false
+                syncOverlay(layoutChanged = true)
+            }
+            return
+        }
         val pkg = event.packageName?.toString()
         val cls = event.className?.toString()
 
-        // Skip background window churn while the display is off/dozing, while still allowing AOD packages through.
-        if (OverlayRenderBus.screenOffOrDoze && pkg != null && !AOD_PACKAGES.contains(pkg)) {
+        // Skip background window churn while the display is off/dozing (including null-pkg TYPE_WINDOWS_CHANGED), while still allowing AOD packages through.
+        if (OverlayRenderBus.screenOffOrDoze && (pkg == null || !AOD_PACKAGES.contains(pkg))) {
             return
         }
 
@@ -725,17 +756,31 @@ class QuickSettingsOverlayService : AccessibilityService() {
         val hbOrPixelActive = OverlayRenderBus.snapshot.config.quickSettings.let {
             it.headerBanner.enabled || it.pixelCompat || it.maskBackdrop
         }
+        qsShadeVerifyStep = 0
         mainHandler.removeCallbacks(qsShadeVerifyRunnable)
-        if (hbOrPixelActive && _shadeExpandedFlow.value) {
-            mainHandler.postDelayed(qsShadeVerifyRunnable, 45L)
-            mainHandler.postDelayed(qsShadeVerifyRunnable, 110L)
-            mainHandler.postDelayed(qsShadeVerifyRunnable, 210L)
-            mainHandler.postDelayed(qsShadeVerifyRunnable, 350L)
-            mainHandler.postDelayed(qsShadeVerifyRunnable, 550L)
+        if (hbOrPixelActive && _shadeExpandedFlow.value && !OverlayRenderBus.screenOffOrDoze) {
+            mainHandler.postDelayed(qsShadeVerifyRunnable, qsShadeVerifyStepDelaysMs[0])
         }
-        val activeFgPkg = resolveActiveForegroundAppPackage(event, getEventWindows)
-        if (!activeFgPkg.isNullOrBlank()) {
-            OverlayRenderBus.setForegroundAppPackage(activeFgPkg)
+        val shouldResolveFg = if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            true
+        } else if (!nextExpanded) {
+            val winId = getEventWindows()?.firstOrNull {
+                it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isFocused || it.isActive)
+            }?.id ?: -1
+            if (winId != -1 && winId != lastActiveAppWindowId) {
+                lastActiveAppWindowId = winId
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+        if (shouldResolveFg) {
+            val activeFgPkg = resolveActiveForegroundAppPackage(event, getEventWindows)
+            if (!activeFgPkg.isNullOrBlank()) {
+                OverlayRenderBus.setForegroundAppPackage(activeFgPkg)
+            }
         }
         val fullscreen = if (nextExpanded) {
             false
@@ -968,10 +1013,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
     }
 
     private fun isDisplayOffOrDozeNow(): Boolean {
-        val pm = getSystemService(POWER_SERVICE) as? PowerManager
+        val pm = cachedPowerManager ?: (getSystemService(POWER_SERVICE) as? PowerManager)?.also {
+            cachedPowerManager = it
+        }
         if (pm != null && !pm.isInteractive) return true
         val state = try {
-            val dm = getSystemService(DISPLAY_SERVICE) as? DisplayManager
+            val dm = cachedDisplayManager ?: (getSystemService(DISPLAY_SERVICE) as? DisplayManager)?.also {
+                cachedDisplayManager = it
+            }
             dm?.getDisplay(Display.DEFAULT_DISPLAY)?.state
         } catch (_: Throwable) {
             null
@@ -1211,7 +1260,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
     private fun isSystemKeyguardLocked(): Boolean {
         return try {
-            val km = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
+            val km = cachedKeyguardManager ?: (getSystemService(KEYGUARD_SERVICE) as? KeyguardManager)?.also {
+                cachedKeyguardManager = it
+            }
             km?.isKeyguardLocked == true
         } catch (_: Throwable) {
             false
@@ -1962,7 +2013,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             stack.addLast(root)
             var visited = 0
             while (stack.isNotEmpty() && visited < 120) {
-                val node = stack.removeLast()
+                val node = stack.removeFirst()
                 visited++
                 try {
                     if (!node.isVisibleToUser) continue
@@ -2509,19 +2560,6 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 }
 
                 if (win.type != AccessibilityWindowInfo.TYPE_SYSTEM) continue
-                val rootPkg = try {
-                    win.root?.packageName?.toString()?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
-                } catch (_: Throwable) {
-                    null
-                }
-                val isSystemUiWindow = rootPkg == "com.android.systemui"
-                val isKnownNonSystemUiWindow = rootPkg != null && !isSystemUiWindow
-                if (isKnownNonSystemUiWindow) {
-                    if (win.isFocused || win.isActive) {
-                        hasFocusedOrActiveNonShadeSystemWindow = true
-                    }
-                    continue
-                }
                 val isKeepShadeTransientWindow = title.contains("volume") ||
                     title.contains("keyboard") ||
                     title.contains("ime") ||
@@ -2563,6 +2601,19 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 }
                 win.getBoundsInScreen(rect)
                 if ((title == "status bar" || title == "statusbar") && rect.height() <= statusBarMaxH) {
+                    continue
+                }
+                val rootPkg = try {
+                    win.root?.packageName?.toString()?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
+                } catch (_: Throwable) {
+                    null
+                }
+                val isSystemUiWindow = rootPkg == "com.android.systemui"
+                val isKnownNonSystemUiWindow = rootPkg != null && !isSystemUiWindow
+                if (isKnownNonSystemUiWindow) {
+                    if (win.isFocused || win.isActive) {
+                        hasFocusedOrActiveNonShadeSystemWindow = true
+                    }
                     continue
                 }
                 val isLargeTopSystemWindow = rect.top <= dp(80) &&
@@ -4882,6 +4933,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 }
                 durationView.text = formatMediaTime(snap.durationMs)
             } else {
+                seekBar.stopAnimation()
                 progressRow.visibility = View.GONE
             }
         }
@@ -5164,6 +5216,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         private var wavePhase: Float = 0f
         private var waveAnimator: ValueAnimator? = null
+        private var lastWaveFrameMs: Long = 0L
+        private var cachedFillColor: Int = Color.WHITE
+        private var cachedThumbColor: Int = Color.WHITE
         private val wavePath = Path()
 
         private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -5175,6 +5230,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
         private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val thumbShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        fun stopAnimation() {
+            isPlayingNow = false
+            syncWaveAnimator()
+        }
 
         fun updateProgress(
             posMs: Long,
@@ -5197,6 +5257,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
             colorMode = mp.progressColorMode
             customColorHex = mp.progressCustomColor
             barHeightDp = mp.progressBarHeightDp.coerceIn(2, 8)
+            cachedFillColor = resolveFillColor()
+            cachedThumbColor = resolveThumbColor(cachedFillColor)
             syncWaveAnimator()
             if (!isDragging) {
                 invalidate()
@@ -5205,6 +5267,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         private fun needsAnimation(): Boolean {
             return isAttachedToWindow &&
+                isShown &&
                 isPlayingNow &&
                 (barStyle == "oneui_wave" || barStyle == "segmented_bars")
         }
@@ -5212,11 +5275,15 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private fun syncWaveAnimator() {
             if (needsAnimation()) {
                 if (waveAnimator == null) {
+                    lastWaveFrameMs = 0L
                     waveAnimator = ValueAnimator.ofFloat(0f, (2.0 * Math.PI).toFloat()).apply {
                         duration = 1600L
                         repeatCount = ValueAnimator.INFINITE
                         interpolator = LinearInterpolator()
                         addUpdateListener { anim ->
+                            val now = SystemClock.uptimeMillis()
+                            if (now - lastWaveFrameMs < 16L) return@addUpdateListener
+                            lastWaveFrameMs = now
                             wavePhase = anim.animatedValue as Float
                             invalidate()
                         }
@@ -5229,6 +5296,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 waveAnimator?.cancel()
                 waveAnimator = null
             }
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            syncWaveAnimator()
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            syncWaveAnimator()
         }
 
         override fun onAttachedToWindow() {
@@ -5302,8 +5379,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
             val fillRight = (trackLeft + trackW * frac).coerceIn(trackLeft, trackRight)
 
             val trackColor = if (lightSurface) Color.argb(42, 15, 23, 42) else Color.argb(62, 255, 255, 255)
-            val fillColor = resolveFillColor()
-            val thumbColor = resolveThumbColor(fillColor)
+            val fillColor = cachedFillColor
+            val thumbColor = cachedThumbColor
 
             trackPaint.color = trackColor
             fillPaint.color = fillColor
@@ -5348,11 +5425,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
                             wavePath.moveTo(trackLeft, cy)
                             wavePath.lineTo(waveEnd, cy)
                         } else {
-                            val stepPx = (2.0f * d).coerceAtLeast(2f)
+                            val stepPx = (4.5f * d).coerceAtLeast(4f)
                             val taperZone = (10f * d).coerceAtMost(waveSpan * 0.4f)
+                            val twoPi = 2.0 * Math.PI
                             var x = trackLeft
+                            var prevX = x
+                            var prevY = cy
                             var first = true
-                            while (x <= waveEnd) {
+                            while (true) {
                                 val distStart = x - trackLeft
                                 val distEnd = waveEnd - x
                                 val edgeTaper = if (taperZone > 0.5f) {
@@ -5360,15 +5440,21 @@ class QuickSettingsOverlayService : AccessibilityService() {
                                 } else {
                                     1f
                                 }
-                                val angle = ((x - trackLeft) / waveLenPx) * (2.0 * Math.PI) - wavePhase
+                                val angle = ((x - trackLeft) / waveLenPx) * twoPi - wavePhase
                                 val y = cy + (kotlin.math.sin(angle).toFloat() * maxAmp * edgeTaper)
                                 if (first) {
                                     wavePath.moveTo(x, y)
                                     first = false
+                                } else if (x == waveEnd) {
+                                    wavePath.quadTo(prevX, prevY, x, y)
                                 } else {
-                                    wavePath.lineTo(x, y)
+                                    val midX = (prevX + x) * 0.5f
+                                    val midY = (prevY + y) * 0.5f
+                                    wavePath.quadTo(prevX, prevY, midX, midY)
                                 }
-                                if (x == waveEnd) break
+                                prevX = x
+                                prevY = y
+                                if (x >= waveEnd) break
                                 x = (x + stepPx).coerceAtMost(waveEnd)
                             }
                         }
@@ -5809,7 +5895,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     density = d,
                     config = activeCfg,
                     sim = effSim,
-                    chargePhase = if (hideCharge) 0f else snap.chargePhase,
+                    chargePhase = if (hideCharge) 0f else OverlayRenderBus.chargePhase,
                     drawBackdrop = false,
                     forceMaskBackdrop = false
                 )
@@ -5823,7 +5909,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 density = d,
                 config = activeCfg,
                 sim = effSim,
-                chargePhase = if (hideCharge) 0f else snap.chargePhase,
+                chargePhase = if (hideCharge) 0f else OverlayRenderBus.chargePhase,
                 drawBackdrop = true,
                 forceMaskBackdrop = qsMaskActive,
                 maskColorOverride = if (qsMaskActive) resolveQsMaskColor(snap, effSim) else null,
@@ -5982,7 +6068,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     density = resources.displayMetrics.density,
                     config = activeCfg,
                     sim = snap.sim,
-                    chargePhase = snap.chargePhase
+                    chargePhase = OverlayRenderBus.chargePhase
                 )
             }
         }

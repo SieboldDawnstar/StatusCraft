@@ -139,6 +139,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         private const val ICON_PX = 64
         private const val FLAG_PROMOTED_ONGOING = 0x40000
         private const val REFRESH_DEBOUNCE_MS = 140L
+        private const val REFRESH_MAX_WAIT_MS = 450L
 
         @Volatile
         private var instanceRef: WeakReference<StatusCraftNotificationListener>? = null
@@ -913,6 +914,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     private val recentIslandAlertFingerprints = ConcurrentHashMap<String, Pair<String, Long>>()
     @Volatile
     private var pendingRefreshWhenDisplayOn: Boolean = false
+    @Volatile
+    private var lastDisplayOffOrDoze: Boolean = false
+    private var firstDirtyRefreshElapsedMs: Long = 0L
 
     private fun isDisplayOffOrDozeNow(): Boolean {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -944,9 +948,12 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         override fun onDisplayChanged(displayId: Int) {
             if (displayId != Display.DEFAULT_DISPLAY) return
-            if (!isDisplayOffOrDozeNow()) {
-                val delay = if (pendingRefreshWhenDisplayOn) 40L else 120L
-                scheduleRefresh(delay)
+            val offOrDoze = isDisplayOffOrDozeNow()
+            val wokeUp = lastDisplayOffOrDoze && !offOrDoze
+            lastDisplayOffOrDoze = offOrDoze
+            // Ignore LTPO VRR refresh-rate changes while already awake unless a refresh is pending.
+            if (!offOrDoze && (wokeUp || pendingRefreshWhenDisplayOn)) {
+                scheduleRefresh(40L)
             }
         }
     }
@@ -959,8 +966,11 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     }
 
     private val refreshRunnable = Runnable {
+        firstDirtyRefreshElapsedMs = 0L
         if (!isConnected) return@Runnable
-        if (isDisplayOffOrDozeNow()) {
+        val offOrDoze = isDisplayOffOrDozeNow()
+        lastDisplayOffOrDoze = offOrDoze
+        if (offOrDoze) {
             pendingRefreshWhenDisplayOn = true
             return@Runnable
         }
@@ -991,7 +1001,11 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         }
 
         override fun onSessionDestroyed() {
-            syncActiveMediaSessionsIfNeeded()
+            if (lastDisplayOffOrDoze) {
+                pendingRefreshWhenDisplayOn = true
+                return
+            }
+            syncActiveMediaSessionsIfNeeded(force = true)
             scheduleRefresh(100L)
         }
     }
@@ -1043,6 +1057,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         attachMediaSessionObserver()
         attachAudioPlaybackObserver()
         attachDisplayObserver()
+        lastDisplayOffOrDoze = isDisplayOffOrDozeNow()
         scheduleRefresh(0L)
     }
 
@@ -1412,24 +1427,46 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     }
 
     private fun scheduleRefresh(delayMs: Long) {
+        if (lastDisplayOffOrDoze && delayMs > 0L) {
+            pendingRefreshWhenDisplayOn = true
+            firstDirtyRefreshElapsedMs = 0L
+            mainHandler.removeCallbacks(refreshRunnable)
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (firstDirtyRefreshElapsedMs == 0L) {
+            firstDirtyRefreshElapsedMs = now
+        }
+        val remainingMaxWait = (REFRESH_MAX_WAIT_MS - (now - firstDirtyRefreshElapsedMs)).coerceAtLeast(0L)
+        val effectiveDelay = minOf(delayMs.coerceAtLeast(0L), remainingMaxWait)
         mainHandler.removeCallbacks(refreshRunnable)
-        if (delayMs <= 0L) {
+        if (effectiveDelay <= 0L) {
             mainHandler.post(refreshRunnable)
         } else {
-            mainHandler.postDelayed(refreshRunnable, delayMs)
+            mainHandler.postDelayed(refreshRunnable, effectiveDelay)
         }
     }
 
     private fun attachMediaSessionObserver() {
         if (mediaListenerAttached) return
+        var mgr: MediaSessionManager? = null
+        var listenerAdded = false
         try {
-            val mgr = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
+            mgr = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
             val comp = ComponentName(this, StatusCraftNotificationListener::class.java)
             mgr.addOnActiveSessionsChangedListener(activeSessionsListener, comp, mainHandler)
+            listenerAdded = true
             mediaSessionManager = mgr
             mediaListenerAttached = true
             syncMediaControllers(mgr.getActiveSessions(comp))
         } catch (_: Throwable) {
+            if (listenerAdded && mgr != null) {
+                try {
+                    mgr.removeOnActiveSessionsChangedListener(activeSessionsListener)
+                } catch (_: Throwable) {
+                }
+            }
+            mediaSessionManager = null
             mediaListenerAttached = false
         }
     }
@@ -1442,6 +1479,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             }
             mediaListenerAttached = false
         }
+        mediaSessionManager = null
         clearMediaControllers()
     }
 
@@ -1519,11 +1557,12 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun syncActiveMediaSessionsIfNeeded() {
+    private fun syncActiveMediaSessionsIfNeeded(force: Boolean = false) {
         if (!mediaListenerAttached) {
             attachMediaSessionObserver()
             return
         }
+        if (!force) return
         val mgr = mediaSessionManager ?: return
         try {
             val comp = ComponentName(this, StatusCraftNotificationListener::class.java)

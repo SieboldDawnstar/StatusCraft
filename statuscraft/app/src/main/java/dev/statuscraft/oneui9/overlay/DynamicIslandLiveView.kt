@@ -39,6 +39,8 @@ import kotlin.math.sin
 
 internal const val ISLAND_FLASHLIGHT_KEY = "statuscraft_internal:flashlight"
 
+private val MULTI_SPACE_REGEX = Regex("\\s+")
+
 private val FLASHLIGHT_PLACEHOLDER_BMP: Bitmap by lazy {
     Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 }
@@ -796,22 +798,26 @@ internal class DynamicIslandLiveView(
                     .ifBlank { activeMedia?.title?.trim().orEmpty() }
                     .ifBlank { primary.text.trim() }
                     .replace('\n', ' ')
-                    .replace(Regex("\\s+"), " ")
+                    .replace(MULTI_SPACE_REGEX, " ")
                     .ifBlank { if (isPlayingMedia) "Playing" else "Paused" }
                 rightTickerText.gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 rightTickerText.setTextColor(Color.WHITE)
-                rightTickerText.setHorizontallyScrolling(true)
-                rightTickerText.isHorizontalFadingEdgeEnabled = true
-                rightTickerText.setFadingEdgeLength(dp(8))
-                if (rightTickerText.ellipsize != TextUtils.TruncateAt.MARQUEE) {
-                    rightTickerText.ellipsize = TextUtils.TruncateAt.MARQUEE
-                    rightTickerText.marqueeRepeatLimit = -1
+                rightTickerText.setHorizontallyScrolling(isPlayingMedia)
+                rightTickerText.isHorizontalFadingEdgeEnabled = isPlayingMedia
+                if (isPlayingMedia) {
+                    rightTickerText.setFadingEdgeLength(dp(8))
+                    if (rightTickerText.ellipsize != TextUtils.TruncateAt.MARQUEE) {
+                        rightTickerText.ellipsize = TextUtils.TruncateAt.MARQUEE
+                        rightTickerText.marqueeRepeatLimit = -1
+                    }
+                } else {
+                    rightTickerText.ellipsize = TextUtils.TruncateAt.END
                 }
                 if (rightTickerText.text?.toString() != rawTitle) {
                     rightTickerText.text = rawTitle
                 }
-                if (!rightTickerText.isSelected) {
-                    rightTickerText.isSelected = true
+                if (rightTickerText.isSelected != isPlayingMedia) {
+                    rightTickerText.isSelected = isPlayingMedia
                 }
             }
             isPlayingMedia || isPausedMedia -> {
@@ -870,7 +876,7 @@ internal class DynamicIslandLiveView(
                 rightTickerText.isSelected = false
                 val cleanLabel = primary.text.trim()
                     .replace('\n', ' ')
-                    .replace(Regex("\\s+"), " ")
+                    .replace(MULTI_SPACE_REGEX, " ")
                     .take(16)
                     .ifBlank { "Live" }
                 if (rightTickerText.text?.toString() != cleanLabel) {

@@ -343,15 +343,19 @@ object OverlayRenderBus {
         listeners.forEach { it(false) }
     }
 
+    @Volatile
+    var chargePhase: Float = 0f
+        private set
+
     fun publish(next: Snapshot, layoutChanged: Boolean) {
         snapshot = next
+        chargePhase = next.chargePhase
         listeners.forEach { it(layoutChanged) }
     }
 
     fun updateChargePhase(phase: Float) {
-        val current = snapshot
-        if (current.chargePhase == phase) return
-        snapshot = current.copy(chargePhase = phase)
+        if (chargePhase == phase) return
+        chargePhase = phase
         chargePhaseListeners.forEach { it() }
     }
 
@@ -873,14 +877,42 @@ class StatusBarOverlayService : Service() {
     private var detectedCurrentMicroAmps = false
     private var wattageTickerActive = false
     private var chargePhase = 0f
-    private var chargeAnimator: ValueAnimator? = null
-    private var lastChargeFrameMs = 0L
+    private var chargeAnimActive = false
+    private var chargeAnimStartMs = 0L
+    private val chargeAnimRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!chargeAnimActive || serviceDestroyed) return
+            if (!screenOn || !isCharging || isBatteryFull || isPowerSaving) {
+                chargeAnimActive = false
+                if (chargePhase != 0f) {
+                    chargePhase = 0f
+                    OverlayRenderBus.updateChargePhase(0f)
+                }
+                return
+            }
+            val elapsed = (SystemClock.uptimeMillis() - chargeAnimStartMs).coerceAtLeast(0L)
+            chargePhase = (elapsed % 1650L) / 1650f
+            OverlayRenderBus.updateChargePhase(chargePhase)
+            if (overlayAttached) {
+                overlayView.invalidate()
+            }
+            if (config.topBatteryBar.enabled) {
+                backdropOverlayView?.invalidate()
+            }
+            mainHandler.postDelayed(this, CHARGE_FRAME_MIN_INTERVAL_MS)
+        }
+    }
+    private val dateFormatCache = HashMap<String, SimpleDateFormat>()
+    private var cachedIs24HourFormat: Boolean = false
+    private var cachedDateDayKey: String = ""
+    private var lastTickBtPollElapsedMs: Long = 0L
 
     private var volumeMode = "normal"
     private var vpnActive = false
     private var bluetoothConnected = false
     private var bluetoothBatteryLevel = -1
     private val btRecheckRunnable = Runnable {
+        if (!screenOn || serviceDestroyed) return@Runnable
         refreshBluetoothState(applyAndPublish = true)
     }
     private var alarmActive = false
@@ -916,53 +948,58 @@ class StatusBarOverlayService : Service() {
     private var observedNonZeroProbeTop = false
     private var displayManager: DisplayManager? = null
     private val lockStateRecheckRunnable = Runnable {
+        if (serviceDestroyed) return@Runnable
+        val prevScreenOn = screenOn
+        val prevLock = lockScreenActive
         val offOrDoze = isDisplayOffOrDozeNow()
         screenOn = !offOrDoze
         OverlayRenderBus.setScreenOffOrDoze(offOrDoze)
         updateLockScreenState()
-        syncBackdropOverlay()
-        syncOverlayHostVisibility()
-        syncLeftLogoOverlay()
-        syncContextTickers()
-        syncChargeAnimator()
-        publishRenderState(layoutChanged = true)
+        if (screenOn != prevScreenOn || lockScreenActive != prevLock) {
+            syncBackdropOverlay()
+            syncOverlayHostVisibility()
+            syncLeftLogoOverlay()
+            syncContextTickers()
+            syncChargeAnimator()
+            publishRenderState(layoutChanged = true)
+        }
     }
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId != Display.DEFAULT_DISPLAY) return
-            mainHandler.post {
-                val offOrDoze = isDisplayOffOrDozeNow()
-                val changed = (screenOn == offOrDoze) || (OverlayRenderBus.screenOffOrDoze != offOrDoze)
-                screenOn = !offOrDoze
-                OverlayRenderBus.setScreenOffOrDoze(offOrDoze)
-                if (offOrDoze) {
-                    OverlayRenderBus.setProbeFullscreenActive(false)
-                } else {
-                    if (!lockScreenActive) {
-                        OverlayRenderBus.setAodWindowActive(false)
-                    }
-                    if (pendingScreenOnRefresh) {
-                        pendingScreenOnRefresh = false
-                        maybeApplyAutoSwitchPreset("screen_on")
-                        maybeRotateQsHeaderBanner("screen_on")
-                        refreshSecondarySystemStates()
-                        refreshFormattedClockAndDate()
-                        rebuildCachedSimState()
-                        applyWindowLayout()
-                    }
-                    fullscreenProbeView?.requestApplyInsets()
+            if (serviceDestroyed || displayId != Display.DEFAULT_DISPLAY) return
+            val offOrDoze = isDisplayOffOrDozeNow()
+            val changed = (screenOn == offOrDoze) || (OverlayRenderBus.screenOffOrDoze != offOrDoze)
+            if (!changed && !(pendingScreenOnRefresh && !offOrDoze)) return
+            screenOn = !offOrDoze
+            OverlayRenderBus.setScreenOffOrDoze(offOrDoze)
+            if (offOrDoze) {
+                OverlayRenderBus.setProbeFullscreenActive(false)
+            } else {
+                if (!lockScreenActive) {
+                    OverlayRenderBus.setAodWindowActive(false)
                 }
-                updateLockScreenState()
-                if (changed) {
-                    syncBackdropOverlay()
-                    syncOverlayHostVisibility()
-                    syncLeftLogoOverlay()
-                    syncContextTickers()
-                    syncChargeAnimator()
-                    publishRenderState(layoutChanged = true)
+                if (pendingScreenOnRefresh) {
+                    pendingScreenOnRefresh = false
+                    maybeApplyAutoSwitchPreset("screen_on")
+                    maybeRotateQsHeaderBanner("screen_on")
+                    refreshActiveConnectionState()
+                    refreshSecondarySystemStates()
+                    refreshFormattedClockAndDate()
+                    rebuildCachedSimState()
+                    applyWindowLayout()
                 }
+                fullscreenProbeView?.requestApplyInsets()
+            }
+            updateLockScreenState()
+            if (changed) {
+                syncBackdropOverlay()
+                syncOverlayHostVisibility()
+                syncLeftLogoOverlay()
+                syncContextTickers()
+                syncChargeAnimator()
+                publishRenderState(layoutChanged = true)
             }
         }
     }
@@ -1038,9 +1075,22 @@ class StatusBarOverlayService : Service() {
             val tx = TrafficStats.getTotalTxBytes()
             val sp = config.systemIcons.speedStyle
             if (rx >= 0 && tx >= 0 && lastTrafficRxBytes >= 0 && lastTrafficTxBytes >= 0 && nowMs > lastTrafficMs) {
-                val prevShowSpeed = StatusBarRenderer.shouldShowNetworkSpeed(config, cachedSimState)
                 val deltaRx = (rx - lastTrafficRxBytes).coerceAtLeast(0L)
                 val deltaTx = (tx - lastTrafficTxBytes).coerceAtLeast(0L)
+                val alreadyHiddenIdle = deltaRx == 0L &&
+                    deltaTx == 0L &&
+                    speedIdleSuppressed &&
+                    speedDisplayAlpha <= 0.005f &&
+                    speedFadeAnimator?.isRunning != true
+                if (alreadyHiddenIdle) {
+                    lastTrafficRxBytes = rx
+                    lastTrafficTxBytes = tx
+                    lastTrafficMs = nowMs
+                    val idleIntervalMs = maxOf(sp.refreshIntervalMs.coerceIn(500, 3000).toLong(), 2500L)
+                    mainHandler.postDelayed(this, idleIntervalMs)
+                    return
+                }
+                val prevShowSpeed = StatusBarRenderer.shouldShowNetworkSpeed(config, cachedSimState)
                 val deltaSec = (nowMs - lastTrafficMs) / 1000f
                 val denom = deltaSec.coerceAtLeast(0.2f)
                 val downKbps = (deltaRx / 1024f) / denom
@@ -1090,6 +1140,13 @@ class StatusBarOverlayService : Service() {
                         overlayView.invalidate()
                     }
                 }
+                lastTrafficRxBytes = rx
+                lastTrafficTxBytes = tx
+                lastTrafficMs = nowMs
+                val baseIntervalMs = sp.refreshIntervalMs.coerceIn(500, 3000).toLong()
+                val intervalMs = if (stillHiddenIdle) maxOf(baseIntervalMs, 2500L) else baseIntervalMs
+                mainHandler.postDelayed(this, intervalMs)
+                return
             }
             lastTrafficRxBytes = rx
             lastTrafficTxBytes = tx
@@ -1102,7 +1159,7 @@ class StatusBarOverlayService : Service() {
     private val livePillTickRunnable = object : Runnable {
         override fun run() {
             if (!livePillTickerActive) return
-            if (!isOverlayEffectivelyVisibleForTickers() || !config.usesStatusCraftLivePill()) {
+            if (yieldedToNativeNowBar || !isOverlayEffectivelyVisibleForTickers() || !config.usesStatusCraftLivePill()) {
                 stopLivePillTicker()
                 return
             }
@@ -1117,7 +1174,7 @@ class StatusBarOverlayService : Service() {
             }
             val nextDelayMs = when {
                 StatusBarRenderer.livePillNeedsSmoothTick(pill) -> 80L
-                pill.chronometerBaseMs > 0L -> 1000L
+                pill.chronometerBaseMs > 0L -> (1000L - (System.currentTimeMillis() % 1000L)).coerceIn(80L, 1000L)
                 else -> 0L
             }
             if (nextDelayMs > 0L) {
@@ -1151,7 +1208,8 @@ class StatusBarOverlayService : Service() {
             }
             logoOverlayView?.invalidate()
             centerClockOverlayView?.invalidate()
-            mainHandler.postDelayed(this, 1000L)
+            val nextDelay = (1000L - (System.currentTimeMillis() % 1000L)).coerceIn(80L, 1000L)
+            mainHandler.postDelayed(this, nextDelay)
         }
     }
 
@@ -1237,6 +1295,7 @@ class StatusBarOverlayService : Service() {
 
     private val fallbackLiveCardChronoTicker = object : Runnable {
         override fun run() {
+            if (!screenOn || serviceDestroyed) return
             val card = fallbackLiveCardView ?: return
             val pill = StatusCraftNotificationListener.activeLivePill
             if (pill == null) {
@@ -1245,7 +1304,7 @@ class StatusBarOverlayService : Service() {
             }
             card.refreshChrono(pill)
             if (pill.chronometerBaseMs > 0L) {
-                mainHandler.postDelayed(this, 1000L)
+                mainHandler.postDelayed(this, (1000L - (System.currentTimeMillis() % 1000L)).coerceIn(80L, 1000L))
             }
         }
     }
@@ -1691,7 +1750,6 @@ class StatusBarOverlayService : Service() {
                 chargingWatts = 0f
                 stopWattageTicker()
                 pendingScreenOnRefresh = true
-                rebuildCachedSimState()
                 return
             }
             val sampledNow = if (isCharging && !isBatteryFull) {
@@ -1734,6 +1792,9 @@ class StatusBarOverlayService : Service() {
                     OverlayRenderBus.setProbeFullscreenActive(false)
                     updateLockScreenState()
                     QuickSettingsOverlayService.dismissFloatingMediaCard()
+                    fallbackIslandAlertQueue.clear()
+                    detachFallbackDynamicIslandAlertImmediate()
+                    detachFallbackLiveActivityCardImmediate()
                     stopSpeedTicker()
                     stopWattageTicker()
                     stopLivePillTicker()
@@ -1761,6 +1822,7 @@ class StatusBarOverlayService : Service() {
                     updateLockScreenState()
                     maybeApplyAutoSwitchPreset("screen_on")
                     maybeRotateQsHeaderBanner("screen_on")
+                    refreshActiveConnectionState()
                     refreshSecondarySystemStates()
                     refreshFormattedClockAndDate()
                     rebuildCachedSimState()
@@ -1836,47 +1898,56 @@ class StatusBarOverlayService : Service() {
                 Intent.ACTION_TIME_CHANGED,
                 Intent.ACTION_TIMEZONE_CHANGED,
                 Intent.ACTION_DATE_CHANGED -> {
-                    if (intent.action == Intent.ACTION_TIME_TICK && !screenOn) {
+                    val action = intent.action
+                    if (action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED) {
+                        cachedIs24HourFormat = DateFormat.is24HourFormat(this@StatusBarOverlayService)
+                        cachedDateDayKey = ""
+                    } else if (action == Intent.ACTION_DATE_CHANGED) {
+                        cachedDateDayKey = ""
+                    }
+                    if (action == Intent.ACTION_TIME_TICK && !screenOn) {
                         pendingScreenOnRefresh = true
                         return
                     }
-                    mainHandler.post {
-                        if (intent.action == Intent.ACTION_TIME_TICK && !screenOn) {
-                            pendingScreenOnRefresh = true
-                            return@post
-                        }
-                        val prevAlarm = alarmActive
+                    val prevAlarm = alarmActive
+                    if (action != Intent.ACTION_TIME_TICK) {
                         alarmActive = inspectNextAlarm(
                             context = this@StatusBarOverlayService,
                             clockAppsOnly = config.systemIcons.alarmClockAppsOnly
                         ).countsAsActive
-                        val alarmChanged = alarmActive != prevAlarm
-                        val prevBt = bluetoothConnected
-                        val prevBtBat = bluetoothBatteryLevel
-                        if (bluetoothConnected && config.systemIcons.showBluetooth && config.systemIcons.showBluetoothBattery) {
-                            refreshBluetoothState(applyAndPublish = false)
-                        }
-                        val btChanged = bluetoothConnected != prevBt || bluetoothBatteryLevel != prevBtBat
-                        val layoutChanged = alarmChanged || btChanged
-                        val presetSwitched = maybeApplyAutoSwitchPreset("tick")
-                        maybeRotateQsHeaderBanner("tick")
-                        val prevTimeLen = cachedTimeText.length
-                        val prevDateLen = cachedDateText.length
-                        refreshFormattedClockAndDate()
-                        rebuildCachedSimState()
-                        val clockTextChanged = cachedTimeText.length != prevTimeLen || cachedDateText.length != prevDateLen
-                        val rightClockActive = config.isClockOnRight()
-                        if (layoutChanged || presetSwitched || (rightClockActive && clockTextChanged)) {
-                            applyWindowLayout()
-                            overlayView.invalidate()
-                        } else if (rightClockActive) {
-                            overlayView.invalidate()
-                        }
-                        syncLeftLogoOverlay()
-                        publishRenderState(layoutChanged = layoutChanged || presetSwitched || (rightClockActive && clockTextChanged))
-                        logoOverlayView?.invalidate()
-                        centerClockOverlayView?.invalidate()
                     }
+                    val alarmChanged = alarmActive != prevAlarm
+                    val prevBt = bluetoothConnected
+                    val prevBtBat = bluetoothBatteryLevel
+                    val nowElapsed = SystemClock.elapsedRealtime()
+                    if (bluetoothConnected &&
+                        config.systemIcons.showBluetooth &&
+                        config.systemIcons.showBluetoothBattery &&
+                        (action != Intent.ACTION_TIME_TICK || nowElapsed - lastTickBtPollElapsedMs >= 300_000L)
+                    ) {
+                        lastTickBtPollElapsedMs = nowElapsed
+                        refreshBluetoothState(applyAndPublish = false)
+                    }
+                    val btChanged = bluetoothConnected != prevBt || bluetoothBatteryLevel != prevBtBat
+                    val layoutChanged = alarmChanged || btChanged
+                    val presetSwitched = maybeApplyAutoSwitchPreset("tick")
+                    val bannerRotated = maybeRotateQsHeaderBanner("tick")
+                    val prevTimeLen = cachedTimeText.length
+                    val prevDateLen = cachedDateText.length
+                    refreshFormattedClockAndDate()
+                    rebuildCachedSimState()
+                    val clockTextChanged = cachedTimeText.length != prevTimeLen || cachedDateText.length != prevDateLen
+                    val rightClockActive = config.isClockOnRight()
+                    if (layoutChanged || presetSwitched || (rightClockActive && clockTextChanged)) {
+                        applyWindowLayout()
+                        overlayView.invalidate()
+                    } else if (rightClockActive) {
+                        overlayView.invalidate()
+                    }
+                    syncLeftLogoOverlay()
+                    publishRenderState(layoutChanged = layoutChanged || presetSwitched || bannerRotated || (rightClockActive && clockTextChanged))
+                    logoOverlayView?.invalidate()
+                    centerClockOverlayView?.invalidate()
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED,
                 BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED,
@@ -1939,6 +2010,10 @@ class StatusBarOverlayService : Service() {
                             }
                         }
                     }
+                    if (!screenOn) {
+                        pendingScreenOnRefresh = true
+                        return
+                    }
                     refreshBluetoothState(applyAndPublish = true)
                     if (intent.action != ACTION_BT_BATTERY_LEVEL_CHANGED) {
                         mainHandler.removeCallbacks(btRecheckRunnable)
@@ -1947,33 +2022,37 @@ class StatusBarOverlayService : Service() {
                     }
                 }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                    if (!screenOn) {
+                        pendingScreenOnRefresh = true
+                        return
+                    }
                     val prevMode = volumeMode
                     val wasInit = hasInitializedRingerState
                     refreshSecondarySystemStates()
                     hasInitializedRingerState = true
-                    if (wasInit && prevMode != volumeMode && screenOn &&
+                    if (wasInit && prevMode != volumeMode &&
                         config.dynamicIsland.enabled && config.dynamicIsland.showRingerEvent
                     ) {
                         emitRingerIslandEvent(volumeMode)
                     }
-                    mainHandler.post {
-                        syncSpeedTicker()
-                        rebuildCachedSimState()
-                        applyWindowLayout()
-                        publishRenderState(layoutChanged = true)
-                        overlayView.invalidate()
-                    }
+                    syncSpeedTicker()
+                    rebuildCachedSimState()
+                    applyWindowLayout()
+                    publishRenderState(layoutChanged = true)
+                    overlayView.invalidate()
                 }
                 else -> {
+                    if (!screenOn) {
+                        pendingScreenOnRefresh = true
+                        return
+                    }
                     refreshSecondarySystemStates()
                     hasInitializedRingerState = true
-                    mainHandler.post {
-                        syncSpeedTicker()
-                        rebuildCachedSimState()
-                        applyWindowLayout()
-                        publishRenderState(layoutChanged = true)
-                        overlayView.invalidate()
-                    }
+                    syncSpeedTicker()
+                    rebuildCachedSimState()
+                    applyWindowLayout()
+                    publishRenderState(layoutChanged = true)
+                    overlayView.invalidate()
                 }
             }
         }
@@ -2021,6 +2100,7 @@ class StatusBarOverlayService : Service() {
         refreshWallpaperBackdropState(notifyIfChanged = false)
         registerWallpaperContrastListeners()
         refreshSecondarySystemStates()
+        cachedIs24HourFormat = DateFormat.is24HourFormat(this)
         refreshFormattedClockAndDate()
         rebuildCachedSimState()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -2455,6 +2535,10 @@ class StatusBarOverlayService : Service() {
                         val nextLvl = (signalStrength.level.coerceIn(0, 4) + 1)
                         if (nextLvl != sim2Level) {
                             sim2Level = nextLvl
+                            if (!screenOn) {
+                                pendingScreenOnRefresh = true
+                                return
+                            }
                             rebuildCachedSimState()
                             publishRenderState(layoutChanged = false)
                             overlayView.postInvalidate()
@@ -2533,7 +2617,8 @@ class StatusBarOverlayService : Service() {
         val pill = StatusCraftNotificationListener.activeLivePill
         val needsSmooth = StatusBarRenderer.livePillNeedsSmoothTick(pill)
         val needsChrono = pill != null && pill.chronometerBaseMs > 0L
-        val shouldRun = isOverlayEffectivelyVisibleForTickers() &&
+        val shouldRun = !yieldedToNativeNowBar &&
+            isOverlayEffectivelyVisibleForTickers() &&
             config.usesStatusCraftLivePill() &&
             pill != null &&
             (needsSmooth || needsChrono)
@@ -2711,12 +2796,30 @@ class StatusBarOverlayService : Service() {
         }
     }
 
+    private fun obtainDateFormat(pattern: String, locale: Locale, tz: java.util.TimeZone): SimpleDateFormat {
+        val key = "$pattern|${locale.toLanguageTag()}|${tz.id}"
+        val existing = dateFormatCache[key]
+        if (existing != null) {
+            existing.timeZone = tz
+            return existing
+        }
+        if (dateFormatCache.size > 12) {
+            dateFormatCache.clear()
+        }
+        return SimpleDateFormat(pattern, locale).also { sdf ->
+            sdf.timeZone = tz
+            dateFormatCache[key] = sdf
+        }
+    }
+
     private fun refreshFormattedClockAndDate() {
         val now = Date()
+        val locale = Locale.getDefault()
+        val tz = java.util.TimeZone.getDefault()
         val use24h = when (config.dualStatusBar.clock24HourMode) {
             "24h" -> true
             "12h" -> false
-            else -> DateFormat.is24HourFormat(this)
+            else -> cachedIs24HourFormat
         }
         val dualClock = config.dualStatusBar.enabled && config.dualStatusBar.dualClockSide
         val showAmPm = !use24h && if (dualClock) {
@@ -2731,7 +2834,7 @@ class StatusBarOverlayService : Service() {
             if (showAmPm) append(" a")
         }
         cachedTimeText = try {
-            SimpleDateFormat(timeFmt, Locale.getDefault()).format(now)
+            obtainDateFormat(timeFmt, locale, tz).format(now)
         } catch (_: Throwable) {
             if (showAmPm) "9:41 AM" else "09:41"
         }
@@ -2739,15 +2842,20 @@ class StatusBarOverlayService : Service() {
             config.dualStatusBar.clockDateFormat,
             config.dualStatusBar.clockCustomDatePattern
         )
-        cachedDateText = try {
-            SimpleDateFormat(datePattern, Locale.getDefault()).format(now).ifBlank {
-                SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
-            }
-        } catch (_: Throwable) {
-            try {
-                SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
+        val cal = Calendar.getInstance(tz, locale)
+        val dayKey = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}|$datePattern|${locale.toLanguageTag()}|${tz.id}"
+        if (dayKey != cachedDateDayKey) {
+            cachedDateDayKey = dayKey
+            cachedDateText = try {
+                obtainDateFormat(datePattern, locale, tz).format(now).ifBlank {
+                    obtainDateFormat("EEE, MMM d", locale, tz).format(now)
+                }
             } catch (_: Throwable) {
-                "Mon, Nov 23"
+                try {
+                    obtainDateFormat("EEE, MMM d", locale, tz).format(now)
+                } catch (_: Throwable) {
+                    "Mon, Nov 23"
+                }
             }
         }
     }
@@ -3064,6 +3172,7 @@ class StatusBarOverlayService : Service() {
                 yieldedToNativeNowBar = true
                 _yieldingToNativeNowBarFlow.value = true
                 syncLeftLogoOverlay()
+                syncLivePillTicker()
             }
             syncShizukuDisableFlagsForCurrentState()
             return
@@ -3088,6 +3197,7 @@ class StatusBarOverlayService : Service() {
             _yieldingToNativeNowBarFlow.value = false
             syncShizukuDisableFlagsForCurrentState()
             syncLeftLogoOverlay()
+            syncLivePillTicker()
             logoOverlayView?.invalidate()
         }
 
@@ -3727,12 +3837,14 @@ class StatusBarOverlayService : Service() {
                 hasDisplayInfoBadge = true
                 if (nextBadge != detectedNetworkType) {
                     detectedNetworkType = nextBadge
-                    mainHandler.post {
-                        rebuildCachedSimState()
-                        applyWindowLayout()
-                        publishRenderState(layoutChanged = true)
-                        overlayView.invalidate()
+                    if (!screenOn || serviceDestroyed) {
+                        pendingScreenOnRefresh = true
+                        return
                     }
+                    rebuildCachedSimState()
+                    applyWindowLayout()
+                    publishRenderState(layoutChanged = true)
+                    overlayView.invalidate()
                 }
             }
         }
@@ -3850,6 +3962,10 @@ class StatusBarOverlayService : Service() {
                     val nextLvl = (signalStrength.level.coerceIn(0, 4) + 1)
                     if (nextLvl != signalLevel) {
                         signalLevel = nextLvl
+                        if (!screenOn || serviceDestroyed) {
+                            pendingScreenOnRefresh = true
+                            return
+                        }
                         rebuildCachedSimState()
                         publishRenderState(layoutChanged = false)
                         overlayView.postInvalidate()
@@ -3870,9 +3986,13 @@ class StatusBarOverlayService : Service() {
         val netCb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (serviceDestroyed) return
+                if (!screenOn) {
+                    pendingScreenOnRefresh = true
+                    return
+                }
                 refreshActiveConnectionState()
                 val snap = LiveWeatherRepository.current
-                if (screenOn && config.weatherBadge.enabled &&
+                if (config.weatherBadge.enabled &&
                     (!snap.hasLiveData || snap.lastError.isNotBlank())
                 ) {
                     syncWeatherTicker(triggerImmediate = true)
@@ -3881,13 +4001,21 @@ class StatusBarOverlayService : Service() {
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 if (serviceDestroyed) return
+                if (!screenOn) {
+                    pendingScreenOnRefresh = true
+                    return
+                }
                 refreshActiveConnectionState()
             }
 
             override fun onLost(network: Network) {
                 if (serviceDestroyed) return
+                if (!screenOn) {
+                    pendingScreenOnRefresh = true
+                    return
+                }
                 mainHandler.postDelayed({
-                    if (!serviceDestroyed) refreshActiveConnectionState()
+                    if (!serviceDestroyed && screenOn) refreshActiveConnectionState()
                 }, 180L)
             }
         }
@@ -3902,6 +4030,10 @@ class StatusBarOverlayService : Service() {
                 if (serviceDestroyed) return
                 if (!vpnActive) {
                     vpnActive = true
+                    if (!screenOn) {
+                        pendingScreenOnRefresh = true
+                        return
+                    }
                     rebuildCachedSimState()
                     applyWindowLayout()
                     publishRenderState(layoutChanged = true)
@@ -3913,6 +4045,10 @@ class StatusBarOverlayService : Service() {
                 if (serviceDestroyed) return
                 if (vpnActive) {
                     vpnActive = false
+                    if (!screenOn) {
+                        pendingScreenOnRefresh = true
+                        return
+                    }
                     rebuildCachedSimState()
                     applyWindowLayout()
                     publishRenderState(layoutChanged = true)
@@ -3953,35 +4089,21 @@ class StatusBarOverlayService : Service() {
         val hasTopBarAnim = config.topBatteryBar.enabled && config.topBatteryBar.chargingAnimation
         val active = screenOn &&
             isCharging &&
+            !isBatteryFull &&
+            !isPowerSaving &&
             !hideLockCharge &&
             (hasBatteryIconAnim || hasAncientBarAnim || hasTopBarAnim) &&
             !shouldHideOverlayByContext()
         if (active) {
-            if (chargeAnimator == null) {
-                lastChargeFrameMs = 0L
-                chargeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 1650L
-                    repeatCount = ValueAnimator.INFINITE
-                    interpolator = LinearInterpolator()
-                    addUpdateListener { anim ->
-                        val now = SystemClock.uptimeMillis()
-                        if (now - lastChargeFrameMs < CHARGE_FRAME_MIN_INTERVAL_MS) return@addUpdateListener
-                        lastChargeFrameMs = now
-                        chargePhase = anim.animatedValue as Float
-                        OverlayRenderBus.updateChargePhase(chargePhase)
-                        if (overlayAttached) {
-                            overlayView.invalidate()
-                        }
-                        if (config.topBatteryBar.enabled) {
-                            backdropOverlayView?.invalidate()
-                        }
-                    }
-                    start()
-                }
+            if (!chargeAnimActive) {
+                chargeAnimActive = true
+                chargeAnimStartMs = SystemClock.uptimeMillis()
+                mainHandler.removeCallbacks(chargeAnimRunnable)
+                mainHandler.post(chargeAnimRunnable)
             }
         } else {
-            chargeAnimator?.cancel()
-            chargeAnimator = null
+            chargeAnimActive = false
+            mainHandler.removeCallbacks(chargeAnimRunnable)
             if (chargePhase != 0f) {
                 chargePhase = 0f
                 OverlayRenderBus.updateChargePhase(0f)
@@ -4199,8 +4321,8 @@ class StatusBarOverlayService : Service() {
             } catch (_: Throwable) {
             }
         }
-        chargeAnimator?.cancel()
-        chargeAnimator = null
+        chargeAnimActive = false
+        mainHandler.removeCallbacks(chargeAnimRunnable)
         speedFadeAnimator?.cancel()
         speedFadeAnimator = null
         rotationSettingsObserver?.let { obs ->
@@ -4956,7 +5078,10 @@ class StatusBarOverlayService : Service() {
         super.onConfigurationChanged(newConfig)
         observedNonZeroProbeTop = false
         fullscreenProbeView?.requestApplyInsets()
+        cachedIs24HourFormat = DateFormat.is24HourFormat(this)
+        cachedDateDayKey = ""
         maybeApplyAutoSwitchPreset("config_changed", overrideConfig = newConfig)
+        refreshFormattedClockAndDate()
         rebuildCachedSimState()
         syncBackdropOverlay()
         syncOverlayHostVisibility()
@@ -5026,10 +5151,8 @@ class StatusBarOverlayService : Service() {
 
     inner class CustomStatusBarView(context: Context) : View(context) {
         fun syncLayerMode() {
-            if (config.batteryNeonGlow.enabled || config.batteryDropShadowIntensity > 0) {
-                setLayerType(LAYER_TYPE_SOFTWARE, null)
-            } else {
-                setLayerType(LAYER_TYPE_HARDWARE, null)
+            if (layerType != LAYER_TYPE_NONE) {
+                setLayerType(LAYER_TYPE_NONE, null)
             }
         }
 
