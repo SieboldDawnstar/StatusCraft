@@ -5086,37 +5086,57 @@ object StatusBarRenderer {
         )
     )
 
-    private var cachedLogoUrl: String? = null
-    private var cachedLogoBitmap: Bitmap? = null
+    private val customLogoCache = android.util.LruCache<String, Bitmap>(4)
+    private val failedLogoKeys = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+
+    private fun recordFailedLogoKey(key: String) {
+        synchronized(failedLogoKeys) {
+            if (failedLogoKeys.size >= 16) {
+                val it = failedLogoKeys.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                }
+            }
+            failedLogoKeys.add(key)
+        }
+    }
 
     private fun decodeCustomLogoBitmap(dataUrl: String?): Bitmap? {
         if (dataUrl.isNullOrBlank() || dataUrl.length > 1_500_000) return null
-        val cached = cachedLogoBitmap
-        if (dataUrl == cachedLogoUrl && cached != null && !cached.isRecycled) {
+        val cached = customLogoCache.get(dataUrl)
+        if (cached != null && !cached.isRecycled) {
             return cached
         }
+        if (failedLogoKeys.contains(dataUrl)) return null
         return try {
             val comma = dataUrl.indexOf(',')
             val b64 = if (comma >= 0) dataUrl.substring(comma + 1) else dataUrl
             val bytes = Base64.decode(b64, Base64.DEFAULT)
-            if (bytes.size > 1_048_576) return null
+            if (bytes.size > 1_048_576) {
+                recordFailedLogoKey(dataUrl)
+                return null
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                recordFailedLogoKey(dataUrl)
+                return null
+            }
             var sample = 1
             while ((bounds.outWidth / sample) > 256 || (bounds.outHeight / sample) > 256) {
                 sample *= 2
             }
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            val old = cachedLogoBitmap
-            cachedLogoUrl = dataUrl
-            cachedLogoBitmap = bmp
-            if (old != null && old !== bmp && !old.isRecycled) {
-                old.recycle()
+            if (bmp != null) {
+                customLogoCache.put(dataUrl, bmp)
+            } else {
+                recordFailedLogoKey(dataUrl)
             }
             bmp
         } catch (_: Throwable) {
+            recordFailedLogoKey(dataUrl)
             null
         }
     }

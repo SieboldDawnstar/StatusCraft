@@ -7,7 +7,10 @@ import android.os.Parcel
 import android.os.Process
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.system.exitProcess
 
 class ShellUserService(private val context: Context?) : Binder() {
@@ -21,12 +24,17 @@ class ShellUserService(private val context: Context?) : Binder() {
         private const val SHIZUKU_DESTROY_TX_2 = 16777115
         private const val MAX_COMMAND_LENGTH = 8192
         private const val MAX_OUTPUT_CHARS = 512 * 1024
+        private const val MAX_DUMP_RESPONSE_CHARS = 256 * 1024
         private const val COMMAND_TIMEOUT_SECONDS = 15L
         private const val ALLOWED_PACKAGE = "dev.statuscraft.oneui9"
         private const val ACTION_ENABLE_QS_A11Y = "SC_ACTION:ENABLE_QS_A11Y:"
         private const val ACTION_DISABLE_QS_A11Y = "SC_ACTION:DISABLE_QS_A11Y:"
         private const val ACTION_DUMP_SYSTEMUI_HIERARCHY = "SC_ACTION:DUMP_SYSTEMUI_HIERARCHY"
         private val PKG_REGEX = Regex("^[A-Za-z][A-Za-z0-9_.]*$")
+        private val OWNER_UID_REGEX = Regex(
+            """^package:${Regex.escape(ALLOWED_PACKAGE)}\s+uid:(\d+)$""",
+            RegexOption.MULTILINE
+        )
         private val BLACKLIST_REGEX = Regex("^[a-z0-9_,]{1,1024}$")
         private val DISABLE_FLAGS_REGEX = Regex("^(none|(system-icons|clock|notification-icons)(\\s+(system-icons|clock|notification-icons)){0,2})$")
         private val ALLOWED_GRANT_PERMS = setOf(
@@ -45,6 +53,11 @@ class ShellUserService(private val context: Context?) : Binder() {
 
     @Volatile
     private var cachedOwnerUid: Int = -1
+    private val commandLock = Any()
+    private val dumpSeq = AtomicLong(0L)
+    private val readerExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "StatusCraftShellReader").apply { isDaemon = true }
+    }
 
     init {
         attachInterface(null, DESCRIPTOR)
@@ -58,7 +71,7 @@ class ShellUserService(private val context: Context?) : Binder() {
         val resolved = try {
             val res = execArgs(listOf("cmd", "package", "list", "packages", "-U", ALLOWED_PACKAGE))
             if (res.first == 0) {
-                val match = Regex("""uid:(\d+)""").find(res.second)
+                val match = OWNER_UID_REGEX.find(res.second)
                 match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
             } else {
                 -1
@@ -103,22 +116,39 @@ class ShellUserService(private val context: Context?) : Binder() {
                 reply?.writeString(result)
                 true
             }
-            TRANSACTION_DESTROY, SHIZUKU_DESTROY_TX_1, SHIZUKU_DESTROY_TX_2 -> {
+            TRANSACTION_DESTROY -> {
+                data.enforceInterface(DESCRIPTOR)
                 if (!isCallerAuthorized()) {
                     return false
                 }
                 reply?.writeNoException()
-                Thread {
-                    try {
-                        Thread.sleep(50)
-                    } catch (_: InterruptedException) {
-                    }
-                    exitProcess(0)
-                }.start()
+                scheduleProcessExit()
+                true
+            }
+            SHIZUKU_DESTROY_TX_1, SHIZUKU_DESTROY_TX_2 -> {
+                if (!isCallerAuthorized()) {
+                    return false
+                }
+                reply?.writeNoException()
+                scheduleProcessExit()
                 true
             }
             else -> super.onTransact(code, data, reply, flags)
         }
+    }
+
+    private fun scheduleProcessExit() {
+        try {
+            readerExecutor.shutdownNow()
+        } catch (_: Throwable) {
+        }
+        Thread {
+            try {
+                Thread.sleep(50)
+            } catch (_: InterruptedException) {
+            }
+            exitProcess(0)
+        }.start()
     }
 
     private fun runCommand(command: String): String {
@@ -262,7 +292,7 @@ class ShellUserService(private val context: Context?) : Binder() {
         return result
     }
 
-    private fun handleToggleQuickSettingsAccessibility(pkg: String, enable: Boolean): String {
+    private fun handleToggleQuickSettingsAccessibility(pkg: String, enable: Boolean): String = synchronized(commandLock) {
         if (pkg != ALLOWED_PACKAGE || !PKG_REGEX.matches(pkg)) {
             return "ERR:-4:Invalid package for accessibility toggle"
         }
@@ -297,8 +327,8 @@ class ShellUserService(private val context: Context?) : Binder() {
         }
     }
 
-    private fun handleDumpSystemUiHierarchy(): String {
-        val tmpFile = java.io.File("/data/local/tmp/statuscraft_qs_dump_${Process.myPid()}.xml")
+    private fun handleDumpSystemUiHierarchy(): String = synchronized(commandLock) {
+        val tmpFile = java.io.File("/data/local/tmp/statuscraft_qs_dump_${Process.myPid()}_${dumpSeq.incrementAndGet()}.xml")
         try {
             var dumped = false
             for (attempt in 1..2) {
@@ -320,6 +350,7 @@ class ShellUserService(private val context: Context?) : Binder() {
                 }
             }
             if (!dumped) {
+                // Keep OK:SC_DUMP_ERR: prefix so QsCutoutAligner.parseSystemUiHierarchy shows its friendly diagnostic.
                 return "OK:SC_DUMP_ERR:uiautomator could not capture hierarchy"
             }
             val rawXml = tmpFile.readText(Charsets.UTF_8)
@@ -328,6 +359,7 @@ class ShellUserService(private val context: Context?) : Binder() {
                 .filter { it.contains("bounds=") && it.contains("com.android.systemui") }
                 .take(450)
                 .joinToString("\n")
+                .let { if (it.length > MAX_DUMP_RESPONSE_CHARS) it.substring(0, MAX_DUMP_RESPONSE_CHARS) else it }
             return if (matched.isNotEmpty()) {
                 "OK:$matched"
             } else {
@@ -344,36 +376,59 @@ class ShellUserService(private val context: Context?) : Binder() {
     }
 
     private fun execArgs(args: List<String>): Pair<Int, String> {
+        var process: java.lang.Process? = null
         return try {
-            val process = ProcessBuilder(args)
+            val started = ProcessBuilder(args)
                 .redirectErrorStream(true)
                 .start()
-            val sb = StringBuilder()
-            val readerThread = Thread {
+            process = started
+            try {
+                started.outputStream.close()
+            } catch (_: Throwable) {
+            }
+            val stdoutFuture = readerExecutor.submit<String> {
+                val sb = StringBuilder()
                 try {
-                    BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8)).use { reader ->
+                    BufferedReader(InputStreamReader(started.inputStream, Charsets.UTF_8)).use { reader ->
                         val buf = CharArray(4096)
                         while (true) {
                             val n = reader.read(buf)
                             if (n <= 0) break
                             val remaining = MAX_OUTPUT_CHARS - sb.length
-                            if (remaining <= 0) break
-                            sb.append(buf, 0, minOf(n, remaining))
+                            if (remaining > 0) {
+                                sb.append(buf, 0, minOf(n, remaining))
+                            }
                         }
                     }
                 } catch (_: Throwable) {
                 }
+                sb.toString()
             }
-            readerThread.start()
-            val finished = process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            val finished = started.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             if (!finished) {
-                process.destroyForcibly()
-                readerThread.join(500)
+                started.destroyForcibly()
+                try {
+                    started.inputStream.close()
+                } catch (_: Throwable) {
+                }
+                stdoutFuture.cancel(true)
                 return -3 to "Command timed out"
             }
-            readerThread.join(1000)
-            process.exitValue() to sb.toString()
+            val output = try {
+                stdoutFuture.get(1000L, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                try {
+                    started.inputStream.close()
+                } catch (_: Throwable) {
+                }
+                stdoutFuture.cancel(true)
+                ""
+            } catch (_: Throwable) {
+                ""
+            }
+            started.exitValue() to output
         } catch (t: Throwable) {
+            process?.destroyForcibly()
             -1 to (t.message ?: "Unknown shell error")
         }
     }

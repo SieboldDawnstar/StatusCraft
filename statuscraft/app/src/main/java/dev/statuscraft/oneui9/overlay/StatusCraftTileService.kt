@@ -18,6 +18,14 @@ class StatusCraftTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        if (isLocked) {
+            unlockAndRun { handleTileClick() }
+        } else {
+            handleTileClick()
+        }
+    }
+
+    private fun handleTileClick() {
         if (StatusBarOverlayService.isRunning) {
             ConfigStore.setOverlayDesired(this, false)
             stopService(Intent(this, StatusBarOverlayService::class.java))
@@ -28,29 +36,34 @@ class StatusCraftTileService : TileService() {
             val launchIntent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    val pi = PendingIntent.getActivity(
-                        this,
-                        204,
-                        launchIntent,
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                    )
-                    startActivityAndCollapse(pi)
-                } else {
-                    @Suppress("DEPRECATION")
-                    startActivityAndCollapse(launchIntent)
-                }
-            } catch (_: Throwable) {
-            }
+            launchMainActivityAndCollapse(launchIntent)
             return
         }
-        ConfigStore.setOverlayDesired(this, true)
         try {
             startForegroundService(Intent(this, StatusBarOverlayService::class.java))
+            ConfigStore.setOverlayDesired(this, true)
             syncTileState(overrideRunning = true)
         } catch (_: Throwable) {
             syncTileState()
+        }
+    }
+
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    private fun launchMainActivityAndCollapse(launchIntent: Intent) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val pi = PendingIntent.getActivity(
+                    this,
+                    204,
+                    launchIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                startActivityAndCollapse(pi)
+            } else {
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(launchIntent)
+            }
+        } catch (_: Throwable) {
         }
     }
 

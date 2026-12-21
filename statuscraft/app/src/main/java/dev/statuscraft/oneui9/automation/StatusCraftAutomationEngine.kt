@@ -673,7 +673,7 @@ object CustomAutomationPillStore {
 
         val actions = mutableListOf<LivePillAction>()
         if (cmd.tapTask.isNotBlank()) {
-            val runIntent = Intent(appCtx, AutomationCommandReceiver::class.java).apply {
+            val runIntent = Intent(appCtx, InternalAutomationActionReceiver::class.java).apply {
                 action = StatusCraftAutomationContract.ACTION_RUN_TASKER_TASK
                 putExtra(StatusCraftAutomationContract.EXTRA_TASK_NAME, cmd.tapTask)
                 putExtra(StatusCraftAutomationContract.EXTRA_SLOT, "live_pill")

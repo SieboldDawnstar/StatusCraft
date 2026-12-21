@@ -137,10 +137,14 @@
                 <action android:name="dev.statuscraft.oneui9.ACTION_SHOW_LIVE_PILL" />
                 <action android:name="dev.statuscraft.oneui9.ACTION_DISMISS_LIVE_PILL" />
                 <action android:name="dev.statuscraft.oneui9.ACTION_SET_MODE_BADGE" />
-                <action android:name="dev.statuscraft.oneui9.ACTION_RUN_TASKER_TASK" />
                 <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".automation.InternalAutomationActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
         <activity
             android:name=".automation.AutomationDispatchActivity"

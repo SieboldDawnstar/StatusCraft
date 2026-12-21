@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -16687,9 +16688,10 @@ private fun ShizukuControlTab(
                             )
                         }
                         if (hb.preserveActionButtons) {
+                            val qsBannerConfig = LocalConfiguration.current
                             val dpiAligned = remember(
-                                qsBannerCtx.resources.configuration.densityDpi,
-                                qsBannerCtx.resources.configuration.orientation
+                                qsBannerConfig.densityDpi,
+                                qsBannerConfig.orientation
                             ) {
                                 QsCutoutAligner.computeDpiAlignedCutout(qsBannerCtx)
                             }
@@ -18114,11 +18116,12 @@ private fun ExportScriptsTab(
         if (showAdvancedScript) {
             val blacklist = config.effectiveBlacklistString()
             val applyScript = remember(config) {
+                val appId = BuildConfig.APPLICATION_ID
                 buildString {
                     appendLine("#!/system/bin/sh")
-                    appendLine("pm grant ${config.appPackageName} android.permission.WRITE_SECURE_SETTINGS 2>/dev/null || true")
-                    appendLine("pm grant ${config.appPackageName} android.permission.READ_PHONE_STATE 2>/dev/null || true")
-                    appendLine("appops set ${config.appPackageName} SYSTEM_ALERT_WINDOW allow 2>/dev/null || true")
+                    appendLine("pm grant $appId android.permission.WRITE_SECURE_SETTINGS 2>/dev/null || true")
+                    appendLine("pm grant $appId android.permission.READ_PHONE_STATE 2>/dev/null || true")
+                    appendLine("appops set $appId SYSTEM_ALERT_WINDOW allow 2>/dev/null || true")
                     if (blacklist.isNotEmpty()) {
                         appendLine("settings put secure icon_blacklist \"$blacklist\"")
                     } else {
@@ -18127,7 +18130,7 @@ private fun ExportScriptsTab(
                     if (config.autoHideStockIcons) {
                         appendLine("cmd statusbar send-disable-flag system-icons 2>/dev/null || true")
                     }
-                    appendLine("am start-foreground-service -n ${config.appPackageName}/.overlay.StatusBarOverlayService")
+                    appendLine("am start-foreground-service -n $appId/.overlay.StatusBarOverlayService")
                 }
             }
             val configJson = remember(config) { ConfigStore.toJson(config) }

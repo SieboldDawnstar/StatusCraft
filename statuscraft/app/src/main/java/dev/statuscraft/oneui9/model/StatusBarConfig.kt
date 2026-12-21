@@ -1648,6 +1648,16 @@ YWxzZX19
     private const val KEY_AUTOMATION_KEEP_CAL = "automation_keep_calibration_v1"
     private const val KEY_AUTOMATION_LAST_EVENT = "automation_last_event_v1"
     const val KEY_AUTOMATION_LAST_EVENT_MS = "automation_last_event_ms_v1"
+    private val SAFE_PACKAGE_NAME_REGEX = Regex("^[A-Za-z][A-Za-z0-9_.]*$")
+
+    fun sanitizePackageName(raw: String?, fallback: String): String {
+        val trimmed = raw?.trim().orEmpty()
+        return if (trimmed.length in 1..128 && SAFE_PACKAGE_NAME_REGEX.matches(trimmed)) {
+            trimmed
+        } else {
+            fallback
+        }
+    }
 
     fun save(context: Context, config: StatusBarConfig) {
         val json = toJson(config)
@@ -2722,8 +2732,8 @@ YWxzZX19
                 else -> "all"
             },
             deploymentMethod = o.optString("deploymentMethod", "shizuku_overlay"),
-            appPackageName = o.optString("appPackageName", "dev.statuscraft.oneui9"),
-            overlayPackageName = o.optString("overlayPackageName", "dev.statuscraft.oneui9.systemui.rro"),
+            appPackageName = sanitizePackageName(o.optString("appPackageName", "dev.statuscraft.oneui9"), "dev.statuscraft.oneui9"),
+            overlayPackageName = sanitizePackageName(o.optString("overlayPackageName", "dev.statuscraft.oneui9.systemui.rro"), "dev.statuscraft.oneui9.systemui.rro"),
             blacklist = IconBlacklistConfig(
                 mobile = blObj?.optBoolean("mobile", true) ?: true,
                 wifi = blObj?.optBoolean("wifi", true) ?: true,

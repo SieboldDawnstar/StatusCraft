@@ -1090,11 +1090,10 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         selectedLivePillKey = null
         lastUrgentPillKey = null
         screenRecordStartWallMs = 0L
-        fallbackRecordIconBmp?.takeUnless { it.isRecycled }?.recycle()
-        fallbackRecordIconBmp = null
-        fallbackLiveDotIconBmp?.takeUnless { it.isRecycled }?.recycle()
-        fallbackLiveDotIconBmp = null
         overflowCount = 0
+        notifyListeners()
+        fallbackRecordIconBmp = null
+        fallbackLiveDotIconBmp = null
         clearCaches()
         super.onDestroy()
     }
@@ -2329,14 +2328,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         return newsCues.any { low.contains(it) }
     }
 
-    private fun readChronometerStartedFlag(chrono: Chronometer): Boolean? {
-        return try {
-            val f = Chronometer::class.java.getDeclaredField("mStarted")
-            f.isAccessible = true
-            f.getBoolean(chrono)
-        } catch (_: Throwable) {
-            null
-        }
+    private fun readChronometerStartedFlag(@Suppress("UNUSED_PARAMETER") chrono: Chronometer): Boolean? {
+        // Chronometer.mStarted is a blocked private API on targetSdk 37+; rely on base/countdown heuristics instead.
+        return null
     }
 
     private fun convertRawChronoBaseToWallMs(rawBase: Long, explicitCountDown: Boolean): Pair<Long, Boolean>? {
@@ -3961,71 +3955,73 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             logo2 = recovered.second
         }
 
-        // Throttled Info-level diagnostic (logged once per game state change) because Samsung logcat
+        // Throttled Info-level diagnostic (debug builds only) because Samsung logcat
         // tools strip Log.d; helps verify exact notification payload on devices with missing logos.
-        val diagSig = "$team1Abbrev|$team2Abbrev|$score1-$score2|${logo1 != null}|${logo2 != null}|${statusText.take(20)}"
-        val sbnKeyStr = sbn.key.orEmpty()
-        if (sbnKeyStr.isNotEmpty() && sportsDiagCache[sbnKeyStr] != diagSig) {
-            if (sportsDiagCache.size > 64) sportsDiagCache.clear()
-            sportsDiagCache[sbnKeyStr] = diagSig
-            fun clipDiag(cs: CharSequence?): String = cs?.toString()
-                ?.replace('\n', ' ')
-                ?.replace('\r', ' ')
-                ?.replace(Regex("\\s+"), " ")
-                ?.trim()
-                ?.take(48)
-                .orEmpty()
-            val notifObj = sbn.notification
-            val ch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) notifObj?.channelId.orEmpty() else ""
-            val rvLogosFlat = rvInfo?.perViewLogos?.flatten().orEmpty()
-            val rvSummary = rvLogosFlat.take(4).joinToString(",") {
-                "${it.viewIdName.ifBlank { "?" }}:${it.sourceWidth}x${it.sourceHeight}:${if (it.isMonochrome) "m" else "c"}"
+        if (dev.statuscraft.oneui9.BuildConfig.DEBUG) {
+            val diagSig = "$team1Abbrev|$team2Abbrev|$score1-$score2|${logo1 != null}|${logo2 != null}|${statusText.take(20)}"
+            val sbnKeyStr = sbn.key.orEmpty()
+            if (sbnKeyStr.isNotEmpty() && sportsDiagCache[sbnKeyStr] != diagSig) {
+                if (sportsDiagCache.size > 64) sportsDiagCache.clear()
+                sportsDiagCache[sbnKeyStr] = diagSig
+                fun clipDiag(cs: CharSequence?): String = cs?.toString()
+                    ?.replace('\n', ' ')
+                    ?.replace('\r', ' ')
+                    ?.replace(Regex("\\s+"), " ")
+                    ?.trim()
+                    ?.take(48)
+                    .orEmpty()
+                val notifObj = sbn.notification
+                val ch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) notifObj?.channelId.orEmpty() else ""
+                val rvLogosFlat = rvInfo?.perViewLogos?.flatten().orEmpty()
+                val rvSummary = rvLogosFlat.take(4).joinToString(",") {
+                    "${it.viewIdName.ifBlank { "?" }}:${it.sourceWidth}x${it.sourceHeight}:${if (it.isMonochrome) "m" else "c"}"
+                }
+                val skipDiagKeys = setOf(
+                    Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT,
+                    "android.appInfo", "android.reduced.images", "android.showWhen", "android.showChronometer"
+                )
+                val extKeySummary = try {
+                    extras?.keySet()?.filter { it !in skipDiagKeys }?.take(14)?.joinToString(",") { k ->
+                        val shortK = k.removePrefix("android.")
+                        val v = try {
+                            @Suppress("DEPRECATION")
+                            extras.get(k)
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        val t = when (v) {
+                            null -> "null"
+                            is CharSequence -> "Str"
+                            is Number, is Boolean -> "Num"
+                            is Bitmap -> "Bmp(${v.width}x${v.height})"
+                            is Icon -> "Icon"
+                            is Bundle -> "Bundle(${v.size()})"
+                            is Array<*> -> "Arr(${v.size})"
+                            is List<*> -> "List(${v.size})"
+                            else -> v.javaClass.simpleName
+                        }
+                        "$shortK:$t"
+                    }.orEmpty()
+                } catch (_: Throwable) {
+                    ""
+                }
+                @Suppress("DEPRECATION")
+                val hasCv = (notifObj?.contentView != null)
+                @Suppress("DEPRECATION")
+                val hasBigCv = (notifObj?.bigContentView != null)
+                Log.i(
+                    "StatusCraftSports",
+                    "pkg=${sbn.packageName} ch=$ch flags=0x${Integer.toHexString(notifObj?.flags ?: 0)} " +
+                        "cv=$hasCv/$hasBigCv teams=$team1Abbrev/$team2Abbrev score=$score1-$score2 " +
+                        "logos=${logo1 != null}/${logo2 != null} " +
+                        "title=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_TITLE))}\" " +
+                        "text=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_TEXT))}\" " +
+                        "big=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_BIG_TEXT))}\" " +
+                        "rvL=${rvLogosFlat.size}[$rvSummary] " +
+                        "extImgs=[${extraImgDiag.take(6).joinToString(",")}] " +
+                        "extKeys=[$extKeySummary]"
+                )
             }
-            val skipDiagKeys = setOf(
-                Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT,
-                "android.appInfo", "android.reduced.images", "android.showWhen", "android.showChronometer"
-            )
-            val extKeySummary = try {
-                extras?.keySet()?.filter { it !in skipDiagKeys }?.take(14)?.joinToString(",") { k ->
-                    val shortK = k.removePrefix("android.")
-                    val v = try {
-                        @Suppress("DEPRECATION")
-                        extras.get(k)
-                    } catch (_: Throwable) {
-                        null
-                    }
-                    val t = when (v) {
-                        null -> "null"
-                        is CharSequence -> "Str"
-                        is Number, is Boolean -> "Num"
-                        is Bitmap -> "Bmp(${v.width}x${v.height})"
-                        is Icon -> "Icon"
-                        is Bundle -> "Bundle(${v.size()})"
-                        is Array<*> -> "Arr(${v.size})"
-                        is List<*> -> "List(${v.size})"
-                        else -> v.javaClass.simpleName
-                    }
-                    "$shortK:$t"
-                }.orEmpty()
-            } catch (_: Throwable) {
-                ""
-            }
-            @Suppress("DEPRECATION")
-            val hasCv = (notifObj?.contentView != null)
-            @Suppress("DEPRECATION")
-            val hasBigCv = (notifObj?.bigContentView != null)
-            Log.i(
-                "StatusCraftSports",
-                "pkg=${sbn.packageName} ch=$ch flags=0x${Integer.toHexString(notifObj?.flags ?: 0)} " +
-                    "cv=$hasCv/$hasBigCv teams=$team1Abbrev/$team2Abbrev score=$score1-$score2 " +
-                    "logos=${logo1 != null}/${logo2 != null} " +
-                    "title=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_TITLE))}\" " +
-                    "text=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_TEXT))}\" " +
-                    "big=\"${clipDiag(extras?.getCharSequence(Notification.EXTRA_BIG_TEXT))}\" " +
-                    "rvL=${rvLogosFlat.size}[$rvSummary] " +
-                    "extImgs=[${extraImgDiag.take(6).joinToString(",")}] " +
-                    "extKeys=[$extKeySummary]"
-            )
         }
 
         val isLive = !isFinal && (!isPreGameStatus || hasScores)

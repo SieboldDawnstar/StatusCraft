@@ -23,6 +23,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
@@ -606,9 +607,12 @@ class StatusBarOverlayService : Service() {
             -1
         }
 
+        @androidx.annotation.RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
         private fun bluetoothDevicePriority(device: BluetoothDevice): Int {
             val major = try {
                 device.bluetoothClass?.majorDeviceClass ?: -1
+            } catch (_: SecurityException) {
+                -1
             } catch (_: Throwable) {
                 -1
             }
@@ -653,7 +657,7 @@ class StatusBarOverlayService : Service() {
                 }
                 val anyProfileConnected = profileIds.any { profileId ->
                     try {
-                        adapter.getProfileConnectionState(profileId) == BluetoothProfile.STATE_CONNECTED
+                        adapter.getProfileConnectionState(profileId) == BluetoothAdapter.STATE_CONNECTED
                     } catch (_: Throwable) {
                         false
                     }
@@ -830,6 +834,9 @@ class StatusBarOverlayService : Service() {
         }
     }
     private lateinit var prefs: SharedPreferences
+    @Volatile
+    private var serviceDestroyed: Boolean = false
+    private var initializedSuccessfully: Boolean = false
     private var shizukuBridge: ShizukuBridge? = null
     private var yieldedToNativeNowBar: Boolean = false
     private var lastSentDisableSignature: String? = null
@@ -1974,6 +1981,12 @@ class StatusBarOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        startForegroundNotification()
+        if (!Settings.canDrawOverlays(this)) {
+            _runningFlow.value = false
+            stopSelf()
+            return
+        }
         instanceRef = java.lang.ref.WeakReference(this)
         StatusBarFontManager.ensureInitialized(this)
         _runningFlow.value = true
@@ -2010,7 +2023,6 @@ class StatusBarOverlayService : Service() {
         refreshSecondarySystemStates()
         refreshFormattedClockAndDate()
         rebuildCachedSimState()
-        startForegroundNotification()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         attachFullscreenProbe()
         try {
@@ -2117,6 +2129,17 @@ class StatusBarOverlayService : Service() {
         syncSecondsTicker()
         syncBurnInTicker()
         syncWeatherTicker(triggerImmediate = false)
+        initializedSuccessfully = true
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundNotification()
+        if (!Settings.canDrawOverlays(this) || !ConfigStore.isOverlayDesired(this)) {
+            _runningFlow.value = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
     }
 
     private fun requestTileSync() {
@@ -3846,53 +3869,54 @@ class StatusBarOverlayService : Service() {
         val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         val netCb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (serviceDestroyed) return
                 refreshActiveConnectionState()
-                mainHandler.post {
-                    val snap = LiveWeatherRepository.current
-                    if (screenOn && config.weatherBadge.enabled &&
-                        (!snap.hasLiveData || snap.lastError.isNotBlank())
-                    ) {
-                        syncWeatherTicker(triggerImmediate = true)
-                    }
+                val snap = LiveWeatherRepository.current
+                if (screenOn && config.weatherBadge.enabled &&
+                    (!snap.hasLiveData || snap.lastError.isNotBlank())
+                ) {
+                    syncWeatherTicker(triggerImmediate = true)
                 }
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (serviceDestroyed) return
                 refreshActiveConnectionState()
             }
 
             override fun onLost(network: Network) {
-                mainHandler.postDelayed({ refreshActiveConnectionState() }, 180L)
+                if (serviceDestroyed) return
+                mainHandler.postDelayed({
+                    if (!serviceDestroyed) refreshActiveConnectionState()
+                }, 180L)
             }
         }
         networkCallback = netCb
         try {
-            cm.registerDefaultNetworkCallback(netCb)
+            cm.registerDefaultNetworkCallback(netCb, mainHandler)
         } catch (_: Throwable) {
         }
 
         val vpnCb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (serviceDestroyed) return
                 if (!vpnActive) {
                     vpnActive = true
-                    mainHandler.post {
-                        rebuildCachedSimState()
-                        applyWindowLayout()
-                        publishRenderState(layoutChanged = true)
-                        overlayView.invalidate()
-                    }
+                    rebuildCachedSimState()
+                    applyWindowLayout()
+                    publishRenderState(layoutChanged = true)
+                    overlayView.invalidate()
                 }
             }
 
             override fun onLost(network: Network) {
+                if (serviceDestroyed) return
                 if (vpnActive) {
                     vpnActive = false
-                    mainHandler.post {
-                        rebuildCachedSimState()
-                        applyWindowLayout()
-                        publishRenderState(layoutChanged = true)
-                        overlayView.invalidate()
-                    }
+                    rebuildCachedSimState()
+                    applyWindowLayout()
+                    publishRenderState(layoutChanged = true)
+                    overlayView.invalidate()
                 }
             }
         }
@@ -3902,7 +3926,7 @@ class StatusBarOverlayService : Service() {
                 .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build()
-            cm.registerNetworkCallback(vpnRequest, vpnCb)
+            cm.registerNetworkCallback(vpnRequest, vpnCb, mainHandler)
         } catch (_: Throwable) {
         }
     }
@@ -3919,7 +3943,7 @@ class StatusBarOverlayService : Service() {
             .setSmallIcon(R.drawable.ic_stat_statuscraft)
             .setOngoing(true)
             .build()
-        startForeground(101, notification)
+        startForeground(101, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     }
 
     private fun syncChargeAnimator() {
@@ -4136,6 +4160,7 @@ class StatusBarOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        serviceDestroyed = true
         super.onDestroy()
         _runningFlow.value = false
         _yieldingToNativeNowBarFlow.value = false
@@ -4143,10 +4168,18 @@ class StatusBarOverlayService : Service() {
         yieldExitRunnable?.let { mainHandler.removeCallbacks(it) }
         yieldExitRunnable = null
         OverlayRenderBus.setLivePillHitbox(null)
+        OverlayRenderBus.setDreamingActive(false)
+        OverlayRenderBus.setAodWindowActive(false)
+        OverlayRenderBus.setFlashlightActive(false)
+        fallbackIslandAlertQueue.clear()
+        observedAclAddresses.clear()
+        observedBtBatteryByAddress.clear()
         shizukuBridge?.release()
         shizukuBridge = null
         requestTileSync()
-        publishRenderState(layoutChanged = true)
+        if (initializedSuccessfully) {
+            publishRenderState(layoutChanged = true)
+        }
         QuickSettingsOverlayService.removeHostListener(qsHostListener)
         OverlayRenderBus.removeProtectedListener(protectedWindowListener)
         OverlayRenderBus.removePixelWindowListener(pixelWindowListener)
@@ -4160,9 +4193,11 @@ class StatusBarOverlayService : Service() {
         stopSecondsTicker()
         stopBurnInTicker()
         stopWeatherTicker()
-        try {
-            prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
-        } catch (_: Throwable) {
+        if (::prefs.isInitialized) {
+            try {
+                prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+            } catch (_: Throwable) {
+            }
         }
         chargeAnimator?.cancel()
         chargeAnimator = null
@@ -4204,12 +4239,14 @@ class StatusBarOverlayService : Service() {
             } catch (_: Throwable) {
             }
         }
+        signalCallback = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && displayInfoCallback is TelephonyCallback) {
             try {
                 telephonyManager?.unregisterTelephonyCallback(displayInfoCallback as TelephonyCallback)
             } catch (_: Throwable) {
             }
         }
+        displayInfoCallback = null
         val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
         networkCallback?.let {
             try {
@@ -4217,40 +4254,42 @@ class StatusBarOverlayService : Service() {
             } catch (_: Throwable) {
             }
         }
+        networkCallback = null
         vpnCallback?.let {
             try {
                 cm?.unregisterNetworkCallback(it)
             } catch (_: Throwable) {
             }
         }
+        vpnCallback = null
         try {
             displayManager?.unregisterDisplayListener(displayListener)
         } catch (_: Throwable) {
         }
-        detachFullscreenProbe()
-        OverlayRenderBus.setDreamingActive(false)
-        OverlayRenderBus.setAodWindowActive(false)
-        if (overlayAttached) {
-            try {
-                windowManager.removeView(overlayView)
-            } catch (_: Throwable) {
+        if (::windowManager.isInitialized) {
+            detachFullscreenProbe()
+            if (overlayAttached && ::overlayView.isInitialized) {
+                try {
+                    windowManager.removeView(overlayView)
+                } catch (_: Throwable) {
+                }
+                overlayAttached = false
             }
-            overlayAttached = false
-        }
-        detachBackdropOverlay()
-        logoOverlayView?.let { v ->
-            try {
-                windowManager.removeView(v)
-            } catch (_: Throwable) {
+            detachBackdropOverlay()
+            logoOverlayView?.let { v ->
+                try {
+                    windowManager.removeView(v)
+                } catch (_: Throwable) {
+                }
             }
+            logoOverlayView = null
+            logoWindowParams = null
+            detachCenterClockOverlay()
+            detachLivePillHitbox()
+            detachFallbackLiveActivityCardImmediate()
+            detachFallbackDynamicIslandAlertImmediate()
+            detachFallbackDynamicIslandLivePillImmediate()
         }
-        logoOverlayView = null
-        logoWindowParams = null
-        detachCenterClockOverlay()
-        detachLivePillHitbox()
-        detachFallbackLiveActivityCardImmediate()
-        detachFallbackDynamicIslandAlertImmediate()
-        detachFallbackDynamicIslandLivePillImmediate()
         unregisterFallbackTorchCallback()
         mainHandler.removeCallbacks(chargingWattRecheckRunnable)
         StatusCraftNotificationListener.removeIslandAlertListener(fallbackIslandAlertListener)

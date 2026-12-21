@@ -3,6 +3,7 @@ package dev.statuscraft.oneui9.overlay
 import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -916,6 +917,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
         super.onDestroy()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL && !qsHeaderBannerShown) {
+            qsHeaderBannerView?.clearCachedBitmapForTrim()
+            cachedDemoArtwork = null
+        }
+    }
+
     private fun teardown() {
         instanceRef = null
         mainHandler.removeCallbacksAndMessages(null)
@@ -932,6 +941,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
         OverlayRenderBus.setForegroundAppPackage(null)
         lastForegroundIsChargingOrDreamWindow = false
         lastForegroundAppPkg = null
+        islandAlertQueue.clear()
+        cachedDemoArtwork = null
         detachMediaCardImmediate()
         detachLiveActivityCardImmediate()
         detachDynamicIslandAlertImmediate()
@@ -6013,6 +6024,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private val dstRectF = RectF()
         private val cornerRadii = FloatArray(8)
         private var cachedKey: String? = null
+        private var failedKey: String? = null
         @Volatile
         private var cachedBitmap: Bitmap? = null
         @Volatile
@@ -6030,6 +6042,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         init {
             setWillNotDraw(false)
+        }
+
+        fun clearCachedBitmapForTrim() {
+            cachedKey = null
+            failedKey = null
+            loadingKey = null
+            cachedBitmap = null
+            invalidate()
         }
 
         private fun computeImageKey(localFilePath: String, imageDataUrl: String): String? {
@@ -6059,11 +6079,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
 
         private fun decodeSampledFile(file: File, maxW: Int, maxH: Int): Bitmap? {
+            if (maxW <= 0 || maxH <= 0) return null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
-            while ((bounds.outWidth / sample) > maxW * 2 || (bounds.outHeight / sample) > maxH * 2) {
+            while ((bounds.outWidth / (sample * 2)) >= maxW || (bounds.outHeight / (sample * 2)) >= maxH) {
                 sample *= 2
             }
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -6071,11 +6092,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
 
         private fun decodeSampledBytes(bytes: ByteArray, maxW: Int, maxH: Int): Bitmap? {
+            if (maxW <= 0 || maxH <= 0) return null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
-            while ((bounds.outWidth / sample) > maxW * 2 || (bounds.outHeight / sample) > maxH * 2) {
+            while ((bounds.outWidth / (sample * 2)) >= maxW || (bounds.outHeight / (sample * 2)) >= maxH) {
                 sample *= 2
             }
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -6086,15 +6108,17 @@ class QuickSettingsOverlayService : AccessibilityService() {
             val nextKey = computeImageKey(localFilePath, imageDataUrl)
             if (nextKey == null) {
                 cachedKey = null
+                failedKey = null
                 loadingKey = null
-                val old = cachedBitmap
                 cachedBitmap = null
-                if (old != null && !old.isRecycled) old.recycle()
                 return
             }
             if (nextKey == cachedKey && cachedBitmap?.isRecycled == false) return
+            if (nextKey == failedKey) return
             if (nextKey == loadingKey) return
             loadingKey = nextKey
+            val targetMaxW = (width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).coerceIn(1, 1280)
+            val targetMaxH = (height.takeIf { it > 0 } ?: dp(260)).coerceIn(1, 720)
             try {
                 getOrCreateBannerDecodeExecutor().execute {
                     val decoded = try {
@@ -6103,13 +6127,13 @@ class QuickSettingsOverlayService : AccessibilityService() {
                             dev.statuscraft.oneui9.model.BuiltInQsHeaderBanners.decodeSampledAsset(
                                 context = context,
                                 assetPath = builtInAsset,
-                                maxW = 1280,
-                                maxH = 720
+                                maxW = targetMaxW,
+                                maxH = targetMaxH
                             )
                         } else {
                             val safeFile = resolveSafeBannerFile(localFilePath)
                             if (safeFile != null) {
-                                decodeSampledFile(safeFile, 1280, 720)
+                                decodeSampledFile(safeFile, targetMaxW, targetMaxH)
                             } else {
                                 null
                             }
@@ -6122,7 +6146,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                             val payload = if (commaIdx >= 0) imageDataUrl.substring(commaIdx + 1) else imageDataUrl
                             val bytes = Base64.decode(payload, Base64.DEFAULT)
                             if (bytes.size <= 3_000_000) {
-                                decodeSampledBytes(bytes, 1280, 720)
+                                decodeSampledBytes(bytes, targetMaxW, targetMaxH)
                             } else {
                                 null
                             }
@@ -6134,24 +6158,27 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     }
                     mainHandler.post {
                         if (loadingKey != nextKey || !isAttachedToWindow) {
-                            if (decoded != null && !decoded.isRecycled) decoded.recycle()
                             return@post
                         }
                         val old = cachedBitmap
                         cachedBitmap = decoded
                         cachedKey = nextKey
+                        failedKey = if (decoded == null) nextKey else null
                         loadingKey = null
-                        if (old != null && old !== decoded && !old.isRecycled) old.recycle()
-                        invalidate()
+                        if (decoded !== old) {
+                            invalidate()
+                        }
                     }
                 }
             } catch (_: Throwable) {
                 loadingKey = null
+                failedKey = nextKey
             }
         }
 
         private fun resolveBannerBitmap(localFilePath: String, imageDataUrl: String): Bitmap? {
             val nextKey = computeImageKey(localFilePath, imageDataUrl) ?: return null
+            if (nextKey == failedKey) return null
             if (nextKey == cachedKey) {
                 val bmp = cachedBitmap
                 if (bmp != null && !bmp.isRecycled) return bmp
@@ -6328,9 +6355,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             cutoutAnimator?.cancel()
             cutoutAnimator = null
             loadingKey = null
-            cachedBitmap?.let { bmp ->
-                if (!bmp.isRecycled) bmp.recycle()
-            }
+            failedKey = null
             cachedBitmap = null
             cachedKey = null
             super.onDetachedFromWindow()
