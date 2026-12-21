@@ -1398,6 +1398,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
 
         val bannerView = view ?: return
+        bannerView.updateMaskFilters(hb.stockClockMaskFeatherDp)
         if (hb.source == "image") {
             bannerView.preloadImageAsync(hb.localFilePath, hb.imageDataUrl)
         }
@@ -6259,6 +6260,21 @@ class QuickSettingsOverlayService : AccessibilityService() {
             invalidate()
         }
 
+        fun updateMaskFilters(rawFeatherDp: Int) {
+            val featherDp = rawFeatherDp.coerceIn(0, 24)
+            if (featherDp == cachedMaskFeatherDp) return
+            cachedMaskFeatherDp = featherDp
+            if (featherDp > 0) {
+                val outerPx = dp(featherDp).toFloat().coerceAtLeast(2f)
+                val innerPx = (outerPx * 0.45f).coerceAtLeast(1.5f)
+                cachedOuterMaskFilter = BlurMaskFilter(outerPx, BlurMaskFilter.Blur.NORMAL)
+                cachedInnerMaskFilter = BlurMaskFilter(innerPx, BlurMaskFilter.Blur.NORMAL)
+            } else {
+                cachedOuterMaskFilter = null
+                cachedInnerMaskFilter = null
+            }
+        }
+
         private fun computeImageKey(localFilePath: String, imageDataUrl: String): String? {
             return if (localFilePath.isNotBlank()) {
                 "file:$localFilePath"
@@ -6673,19 +6689,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     val bg = Color.green(backingBase)
                     val bb = Color.blue(backingBase)
                     val opacityFactor = (hb.stockClockMaskOpacity.coerceIn(50, 100) / 100f)
-                    val featherDp = hb.stockClockMaskFeatherDp.coerceIn(0, 24)
-                    if (featherDp != cachedMaskFeatherDp) {
-                        cachedMaskFeatherDp = featherDp
-                        if (featherDp > 0) {
-                            val outerPx = dp(featherDp).toFloat().coerceAtLeast(2f)
-                            val innerPx = (outerPx * 0.45f).coerceAtLeast(1.5f)
-                            cachedOuterMaskFilter = BlurMaskFilter(outerPx, BlurMaskFilter.Blur.NORMAL)
-                            cachedInnerMaskFilter = BlurMaskFilter(innerPx, BlurMaskFilter.Blur.NORMAL)
-                        } else {
-                            cachedOuterMaskFilter = null
-                            cachedInnerMaskFilter = null
-                        }
-                    }
+                    val featherDp = cachedMaskFeatherDp.coerceAtLeast(0)
 
                     val maskPillR = (maskH / 2f).coerceAtLeast(dp(10).toFloat())
                     val maskClipSave = canvas.save()

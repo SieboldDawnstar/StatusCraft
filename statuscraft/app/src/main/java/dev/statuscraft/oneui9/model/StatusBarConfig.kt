@@ -5,6 +5,7 @@ import android.util.Base64
 import dev.statuscraft.oneui9.svg.BuiltInIconPacks
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 data class IconBlacklistConfig(
     val mobile: Boolean = true,
@@ -1600,8 +1601,8 @@ dHkiOjEwMCwiaGlkZU9uQWx3YXlzT25EaXNwbGF5Ijp0cnVlLCJoaWRlQ2hhcmdpbmdFZmZlY3RzIjpm
 YWxzZX19
 """.trimIndent()
 
-    fun defaultExportedConfig(): StatusBarConfig {
-        return try {
+    private val cachedDefaultExportedConfig: StatusBarConfig by lazy {
+        try {
             val raw = String(
                 Base64.decode(DEFAULT_EXPORTED_CONFIG_B64, Base64.DEFAULT),
                 Charsets.UTF_8
@@ -1611,6 +1612,8 @@ YWxzZX19
             StatusBarConfig()
         }
     }
+
+    fun defaultExportedConfig(): StatusBarConfig = cachedDefaultExportedConfig
 
     @Volatile
     private var cachedConfigEntry: Pair<String, StatusBarConfig>? = null
@@ -1636,6 +1639,12 @@ YWxzZX19
     }
 
     private const val KEY_USER_PRESETS_JSON = "user_saved_presets_json"
+    private const val USER_PRESETS_FILE_NAME = "statuscraft_user_presets_v1.json"
+    private val presetsLock = Any()
+    @Volatile
+    private var cachedUserPresets: List<UserSavedPreset>? = null
+    @Volatile
+    private var cachedAutoSwitchEntry: Pair<String, AutoSwitchPresetConfig>? = null
     private const val KEY_OVERLAY_DESIRED = "overlay_desired_running"
     private const val KEY_QS_BANNER_LAST_ROTATED_MS = "qs_banner_last_rotated_ms"
     const val KEY_AUTO_SWITCH_PRESET_JSON = "auto_switch_preset_json"
@@ -1741,9 +1750,7 @@ YWxzZX19
         prefs.edit().putLong(KEY_QS_BANNER_LAST_ROTATED_MS, timeMs).apply()
     }
 
-    fun loadUserPresets(context: Context): List<UserSavedPreset> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_USER_PRESETS_JSON, null) ?: return emptyList()
+    private fun parseUserPresetsJson(raw: String): List<UserSavedPreset> {
         return try {
             val arr = JSONArray(raw)
             buildList {
@@ -1768,6 +1775,49 @@ YWxzZX19
         }
     }
 
+    private fun writeUserPresetsFileLocked(file: File, serialized: String) {
+        val tmp = File(file.parentFile, "$USER_PRESETS_FILE_NAME.tmp")
+        try {
+            tmp.writeText(serialized, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(serialized, Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
+        } catch (_: Throwable) {
+            runCatching { tmp.delete() }
+            runCatching { file.writeText(serialized, Charsets.UTF_8) }
+        }
+    }
+
+    fun loadUserPresets(context: Context): List<UserSavedPreset> {
+        cachedUserPresets?.let { return it }
+        synchronized(presetsLock) {
+            cachedUserPresets?.let { return it }
+            val appCtx = context.applicationContext
+            val file = File(appCtx.filesDir, USER_PRESETS_FILE_NAME)
+            if (file.exists() && file.isFile) {
+                val parsed = runCatching { file.readText(Charsets.UTF_8) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(::parseUserPresetsJson)
+                    ?: emptyList()
+                cachedUserPresets = parsed
+                return parsed
+            }
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val legacyRaw = prefs.getString(KEY_USER_PRESETS_JSON, null)
+            if (!legacyRaw.isNullOrBlank()) {
+                val parsed = parseUserPresetsJson(legacyRaw)
+                writeUserPresetsFileLocked(file, legacyRaw)
+                prefs.edit().remove(KEY_USER_PRESETS_JSON).apply()
+                cachedUserPresets = parsed
+                return parsed
+            }
+            cachedUserPresets = emptyList()
+            return emptyList()
+        }
+    }
+
     fun saveUserPreset(context: Context, name: String, config: StatusBarConfig): List<UserSavedPreset> {
         val trimmed = name.trim().ifBlank { "My Preset" }
         val existing = loadUserPresets(context).toMutableList()
@@ -1778,8 +1828,9 @@ YWxzZX19
             configJson = toJson(config)
         )
         existing.add(0, entry)
-        persistUserPresets(context, existing.take(20))
-        return existing.take(20)
+        val trimmedList = existing.take(20)
+        persistUserPresets(context, trimmedList)
+        return trimmedList
     }
 
     fun deleteUserPreset(context: Context, id: String): List<UserSavedPreset> {
@@ -1802,6 +1853,10 @@ YWxzZX19
     fun loadAutoSwitchConfig(context: Context): AutoSwitchPresetConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_AUTO_SWITCH_PRESET_JSON, null) ?: return AutoSwitchPresetConfig()
+        val cached = cachedAutoSwitchEntry
+        if (cached != null && cached.first == raw) {
+            return cached.second
+        }
         return try {
             val o = JSONObject(raw)
             val mode = when (o.optString("mode", "theme")) {
@@ -1816,7 +1871,9 @@ YWxzZX19
                 dayStartMinute = o.optInt("dayStartMinute", 7 * 60).coerceIn(0, 1439),
                 nightStartMinute = o.optInt("nightStartMinute", 19 * 60).coerceIn(0, 1439),
                 preserveCalibrationAndPersonal = o.optBoolean("preserveCalibrationAndPersonal", true)
-            )
+            ).also { parsed ->
+                cachedAutoSwitchEntry = raw to parsed
+            }
         } catch (_: Throwable) {
             AutoSwitchPresetConfig()
         }
@@ -1832,8 +1889,10 @@ YWxzZX19
             put("nightStartMinute", cfg.nightStartMinute.coerceIn(0, 1439))
             put("preserveCalibrationAndPersonal", cfg.preserveCalibrationAndPersonal)
         }
+        val jsonStr = obj.toString()
+        cachedAutoSwitchEntry = jsonStr to cfg
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val editor = prefs.edit().putString(KEY_AUTO_SWITCH_PRESET_JSON, obj.toString())
+        val editor = prefs.edit().putString(KEY_AUTO_SWITCH_PRESET_JSON, jsonStr)
         if (!cfg.enabled) {
             editor.remove(KEY_AUTO_SWITCH_LAST_SLOT)
         }
@@ -1888,8 +1947,17 @@ YWxzZX19
                 put("configJson", p.configJson)
             })
         }
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_USER_PRESETS_JSON, arr.toString()).apply()
+        val serialized = arr.toString()
+        val appCtx = context.applicationContext
+        synchronized(presetsLock) {
+            cachedUserPresets = presets
+            val file = File(appCtx.filesDir, USER_PRESETS_FILE_NAME)
+            writeUserPresetsFileLocked(file, serialized)
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.contains(KEY_USER_PRESETS_JSON)) {
+                prefs.edit().remove(KEY_USER_PRESETS_JSON).apply()
+            }
+        }
     }
 
     fun resetToExported(context: Context): StatusBarConfig {

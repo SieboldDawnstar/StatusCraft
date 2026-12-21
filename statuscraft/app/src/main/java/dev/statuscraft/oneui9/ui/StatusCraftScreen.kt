@@ -12,6 +12,7 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
+import android.util.LruCache
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.Toast
@@ -44,6 +45,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +54,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +102,7 @@ import dev.statuscraft.oneui9.svg.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -651,10 +656,10 @@ fun StatusCraftScreen(
     onImportConfigJson: (String) -> Boolean = { false },
     onPickConfigJsonFile: () -> Unit = {}
 ) {
-    var activePage by remember { mutableStateOf<OneUiSettingsPage?>(null) }
-    var activeSubMenu by remember { mutableStateOf<OneUiSubMenu?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
-    var showPreview by remember { mutableStateOf(true) }
+    var activePage by rememberSaveable { mutableStateOf<OneUiSettingsPage?>(null) }
+    var activeSubMenu by rememberSaveable { mutableStateOf<OneUiSubMenu?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showPreview by rememberSaveable { mutableStateOf(true) }
     var sim by remember {
         mutableStateOf(
             SimulationState(
@@ -2919,6 +2924,39 @@ private fun OneUiSimChip(
     }
 }
 
+private object AppIconMemoryCache {
+    private val cache = LruCache<String, ImageBitmap>(120)
+
+    fun get(packageName: String): ImageBitmap? = synchronized(cache) { cache.get(packageName) }
+
+    suspend fun load(context: Context, packageName: String, sizePx: Int): ImageBitmap? {
+        get(packageName)?.let { return it }
+        val appCtx = context.applicationContext
+        val decoded = withContext(Dispatchers.IO) {
+            try {
+                val drawable = appCtx.packageManager.getApplicationIcon(packageName)
+                val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                drawable.setBounds(0, 0, sizePx, sizePx)
+                drawable.draw(canvas)
+                out.asImageBitmap()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (decoded != null) {
+            synchronized(cache) {
+                cache.put(packageName, decoded)
+            }
+        }
+        return decoded
+    }
+}
+
+private val previewBitmapExecutor = Executors.newSingleThreadExecutor { r ->
+    Thread(r, "StatusCraft-PreviewDecode").apply { isDaemon = true }
+}
+
 private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
     private var bannerCfg: QuickSettingsHeaderBannerConfig = QuickSettingsHeaderBannerConfig()
     private var darkShade: Boolean = true
@@ -2935,6 +2973,16 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
     private val guideRectF = android.graphics.RectF()
     private var cachedImgKey: String? = null
     private var cachedBmp: Bitmap? = null
+    private var decodeGen: Long = 0L
+    private var cachedFallbackW: Float = -1f
+    private var cachedFallbackH: Float = -1f
+    private var cachedFallbackShader: android.graphics.LinearGradient? = null
+    private var cachedGradW: Float = -1f
+    private var cachedGradH: Float = -1f
+    private var cachedGradC1: Int = 0
+    private var cachedGradC2: Int = 0
+    private var cachedGradAngle: Int = -1
+    private var cachedGradShader: android.graphics.LinearGradient? = null
     private var tickerRunning: Boolean = false
     private val secondTicker = object : Runnable {
         override fun run() {
@@ -2975,11 +3023,20 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
             null
         }
         if (nextKey != cachedImgKey) {
-            cachedBmp?.let { if (!it.isRecycled) it.recycle() }
             cachedBmp = null
             cachedImgKey = nextKey
+            val gen = ++decodeGen
             if (hb.source == "image" && hb.localFilePath.isNotBlank()) {
-                cachedBmp = decodePreviewBitmap(hb.localFilePath)
+                val path = hb.localFilePath
+                previewBitmapExecutor.execute {
+                    val bmp = decodePreviewBitmap(path)
+                    post {
+                        if (decodeGen == gen && cachedImgKey == nextKey && isAttachedToWindow) {
+                            cachedBmp = bmp
+                            invalidate()
+                        }
+                    }
+                }
             }
         }
         syncSecondTicker()
@@ -3010,9 +3067,9 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        ++decodeGen
         tickerRunning = false
         removeCallbacks(secondTicker)
-        cachedBmp?.let { if (!it.isRecycled) it.recycle() }
         cachedBmp = null
         cachedImgKey = null
         super.onDetachedFromWindow()
@@ -3049,11 +3106,16 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
                     dstRectF.set(0f, 0f, w, h)
                     canvas.drawBitmap(bmp, srcRect, dstRectF, bitmapPaint)
                 } else {
-                    fillPaint.shader = android.graphics.LinearGradient(
-                        0f, 0f, w, h,
-                        0xFF0A0D14.toInt(), 0xFF151C2C.toInt(),
-                        android.graphics.Shader.TileMode.CLAMP
-                    )
+                    if (cachedFallbackShader == null || cachedFallbackW != w || cachedFallbackH != h) {
+                        cachedFallbackShader = android.graphics.LinearGradient(
+                            0f, 0f, w, h,
+                            0xFF0A0D14.toInt(), 0xFF151C2C.toInt(),
+                            android.graphics.Shader.TileMode.CLAMP
+                        )
+                        cachedFallbackW = w
+                        cachedFallbackH = h
+                    }
+                    fillPaint.shader = cachedFallbackShader
                     canvas.drawRect(0f, 0f, w, h, fillPaint)
                     fillPaint.shader = null
                 }
@@ -3072,15 +3134,26 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
             else -> {
                 val c1 = try { AndroidColor.parseColor(hb.gradientStartColor) } catch (_: Throwable) { 0xFF0F172A.toInt() }
                 val c2 = try { AndroidColor.parseColor(hb.gradientEndColor) } catch (_: Throwable) { 0xFF1D4ED8.toInt() }
-                val rad = (hb.gradientAngle.coerceIn(0, 360) - 90.0) * kotlin.math.PI / 180.0
-                val dx = kotlin.math.cos(rad).toFloat()
-                val dy = kotlin.math.sin(rad).toFloat()
-                val halfSpan = (kotlin.math.abs(w * dx) + kotlin.math.abs(h * dy)) / 2f
-                fillPaint.shader = android.graphics.LinearGradient(
-                    w / 2f - dx * halfSpan, h / 2f - dy * halfSpan,
-                    w / 2f + dx * halfSpan, h / 2f + dy * halfSpan,
-                    c1, c2, android.graphics.Shader.TileMode.CLAMP
-                )
+                val angle = hb.gradientAngle.coerceIn(0, 360)
+                if (cachedGradShader == null || cachedGradW != w || cachedGradH != h ||
+                    cachedGradC1 != c1 || cachedGradC2 != c2 || cachedGradAngle != angle
+                ) {
+                    val rad = (angle - 90.0) * kotlin.math.PI / 180.0
+                    val dx = kotlin.math.cos(rad).toFloat()
+                    val dy = kotlin.math.sin(rad).toFloat()
+                    val halfSpan = (kotlin.math.abs(w * dx) + kotlin.math.abs(h * dy)) / 2f
+                    cachedGradShader = android.graphics.LinearGradient(
+                        w / 2f - dx * halfSpan, h / 2f - dy * halfSpan,
+                        w / 2f + dx * halfSpan, h / 2f + dy * halfSpan,
+                        c1, c2, android.graphics.Shader.TileMode.CLAMP
+                    )
+                    cachedGradW = w
+                    cachedGradH = h
+                    cachedGradC1 = c1
+                    cachedGradC2 = c2
+                    cachedGradAngle = angle
+                }
+                fillPaint.shader = cachedGradShader
                 canvas.drawRect(0f, 0f, w, h, fillPaint)
                 fillPaint.shader = null
             }
@@ -4498,11 +4571,19 @@ private fun CustomizerTab(
 
     if (page == OneUiSettingsPage.CUSTOM_FONTS) {
         val fontCtx = LocalContext.current
+        val fontScope = rememberCoroutineScope()
         val fontCfg = config.statusBarFont
-        var importedFonts by remember { mutableStateOf(StatusBarFontManager.listImportedFonts(fontCtx)) }
+        val latestCfgForFont by rememberUpdatedState(config)
+        var importedFonts by remember { mutableStateOf<List<ImportedFontEntry>>(emptyList()) }
         var fontNotice by remember { mutableStateOf<String?>(null) }
         var fontNoticeIsError by remember { mutableStateOf(false) }
         var slotPickerTarget by remember { mutableStateOf<String?>(null) } // "clock" | "battery" | "weather" | "speed"
+
+        LaunchedEffect(Unit) {
+            importedFonts = withContext(Dispatchers.IO) {
+                StatusBarFontManager.listImportedFonts(fontCtx)
+            }
+        }
 
         val updateFont: (StatusBarFontConfig) -> Unit = { nextFont ->
             onUpdateConfig(config.copy(statusBarFont = nextFont))
@@ -4512,22 +4593,36 @@ private fun CustomizerTab(
             contract = ActivityResultContracts.OpenDocument()
         ) { uri: Uri? ->
             if (uri != null) {
-                val res = StatusBarFontManager.importFontFromUri(fontCtx, uri)
-                res.onSuccess { entry ->
-                    importedFonts = StatusBarFontManager.listImportedFonts(fontCtx)
-                    updateFont(
-                        fontCfg.copy(
-                            enabled = true,
-                            fontFamily = "custom_file",
-                            customFontPath = entry.filePath,
-                            customFontName = entry.displayName
+                fontScope.launch {
+                    val outcome = withContext(Dispatchers.IO) {
+                        val res = StatusBarFontManager.importFontFromUri(fontCtx, uri)
+                        val refreshed = if (res.isSuccess) {
+                            StatusBarFontManager.listImportedFonts(fontCtx)
+                        } else {
+                            null
+                        }
+                        res to refreshed
+                    }
+                    val (res, refreshed) = outcome
+                    res.onSuccess { entry ->
+                        if (refreshed != null) importedFonts = refreshed
+                        val latest = latestCfgForFont
+                        onUpdateConfig(
+                            latest.copy(
+                                statusBarFont = latest.statusBarFont.copy(
+                                    enabled = true,
+                                    fontFamily = "custom_file",
+                                    customFontPath = entry.filePath,
+                                    customFontName = entry.displayName
+                                )
+                            )
                         )
-                    )
-                    fontNotice = "Imported & applied \"${entry.displayName}\""
-                    fontNoticeIsError = false
-                }.onFailure { err ->
-                    fontNotice = err.message ?: "Could not import font file."
-                    fontNoticeIsError = true
+                        fontNotice = "Imported & applied \"${entry.displayName}\""
+                        fontNoticeIsError = false
+                    }.onFailure { err ->
+                        fontNotice = err.message ?: "Could not import font file."
+                        fontNoticeIsError = true
+                    }
                 }
             }
         }
@@ -6907,23 +7002,30 @@ private fun CustomizerTab(
     if (activeSubMenu == null) {
     SectionCard("Custom Status Bar Logo") {
         val context = LocalContext.current
+        val logoScope = rememberCoroutineScope()
+        val latestCfgForLogo by rememberUpdatedState(config)
         val logoImagePicker = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.GetContent()
         ) { uri ->
             if (uri != null) {
-                val dataUrl = encodeLogoUriToPngDataUrl(context, uri)
-                if (dataUrl != null) {
-                    onUpdateConfig(
-                        config.copy(
-                            customLogo = logo.copy(
-                                enabled = true,
-                                logoId = "custom_image",
-                                colorMode = "original",
-                                customImageDataUrl = dataUrl,
-                                customImageName = uri.lastPathSegment ?: "Selected Image"
+                logoScope.launch {
+                    val dataUrl = withContext(Dispatchers.IO) {
+                        encodeLogoUriToPngDataUrl(context, uri)
+                    }
+                    if (dataUrl != null) {
+                        val latest = latestCfgForLogo
+                        onUpdateConfig(
+                            latest.copy(
+                                customLogo = latest.customLogo.copy(
+                                    enabled = true,
+                                    logoId = "custom_image",
+                                    colorMode = "original",
+                                    customImageDataUrl = dataUrl,
+                                    customImageName = uri.lastPathSegment ?: "Selected Image"
+                                )
                             )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -14055,238 +14157,250 @@ private fun IconStoreDialog(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(14.dp),
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Search bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            label = { Text("Search SVG Packs") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            enabled = !loadingRepos,
-                            onClick = { runSearch(query) }
+                    item(key = "store_search") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(if (loadingRepos) "..." else "Search", fontSize = 12.sp)
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                label = { Text("Search SVG Packs") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                enabled = !loadingRepos,
+                                onClick = { runSearch(query) }
+                            ) {
+                                Text(if (loadingRepos) "..." else "Search", fontSize = 12.sp)
+                            }
                         }
                     }
 
                     // Topic presets
-                    val topics = listOf(
-                        "Android Status Bar" to "status bar signal battery svg",
-                        "Material & MDI" to "material design signal battery",
-                        "Tabler & Lucide" to "tabler lucide antenna battery",
-                        "Solar & MingCute" to "solar mingcute ui",
-                        "Pixel / Dot" to "pixel dot minimal"
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        topics.forEach { (label, topicQuery) ->
-                            FilterChip(
-                                selected = query.equals(topicQuery, ignoreCase = true),
-                                onClick = {
-                                    query = topicQuery
-                                    runSearch(topicQuery)
-                                },
-                                label = { Text(label, fontSize = 11.sp) }
+                    item(key = "store_topics") {
+                        val topics = remember {
+                            listOf(
+                                "Android Status Bar" to "status bar signal battery svg",
+                                "Material & MDI" to "material design signal battery",
+                                "Tabler & Lucide" to "tabler lucide antenna battery",
+                                "Solar & MingCute" to "solar mingcute ui",
+                                "Pixel / Dot" to "pixel dot minimal"
                             )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            topics.forEach { (label, topicQuery) ->
+                                FilterChip(
+                                    selected = query.equals(topicQuery, ignoreCase = true),
+                                    onClick = {
+                                        query = topicQuery
+                                        runSearch(topicQuery)
+                                    },
+                                    label = { Text(label, fontSize = 11.sp) }
+                                )
+                            }
                         }
                     }
 
                     // Direct URL bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = directUrl,
-                            onValueChange = { directUrl = it },
-                            label = { Text("Direct GitHub URL or Iconify ID (e.g. tabler)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilledTonalButton(
-                            enabled = directUrl.isNotBlank() && loadingPackId == null,
-                            onClick = { runPreviewFetch(directUrl, null, null, "direct") }
+                    item(key = "store_direct_url") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(if (loadingPackId == "direct") "..." else "Fetch", fontSize = 12.sp)
+                            OutlinedTextField(
+                                value = directUrl,
+                                onValueChange = { directUrl = it },
+                                label = { Text("Direct GitHub URL or Iconify ID (e.g. tabler)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilledTonalButton(
+                                enabled = directUrl.isNotBlank() && loadingPackId == null,
+                                onClick = { runPreviewFetch(directUrl, null, null, "direct") }
+                            ) {
+                                Text(if (loadingPackId == "direct") "..." else "Fetch", fontSize = 12.sp)
+                            }
                         }
                     }
 
                     errorMsg?.let { err ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer
-                            )
-                        ) {
-                            Text(
-                                err,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                        item(key = "store_error") {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer
+                                )
+                            ) {
+                                Text(
+                                    err,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
                         }
                     }
 
                     // Fetched pack live preview card
                     fetchedPack?.let { pack ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                        item(key = "store_preview_${pack.packName}") {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                )
                             ) {
-                                Text(
-                                    "Preview: ${pack.packName}",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
-                                )
-                                Text(
-                                    "Signal: ${pack.signalByLevel.size} levels · Battery: ${listOfNotNull(pack.batteryDefault, pack.batteryCharging, pack.batteryLow).size}/3" +
-                                        (pack.upstreamVersion?.let { " · rev $it" } ?: ""),
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                // Simulated Galaxy status bar strip
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF090D16))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text("12:30", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.Black)
-                                            .border(1.dp, Color(0xFF334155), CircleShape)
+                                    Text(
+                                        "Preview: ${pack.packName}",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp
                                     )
+                                    Text(
+                                        "Signal: ${pack.signalByLevel.size} levels · Battery: ${listOfNotNull(pack.batteryDefault, pack.batteryCharging, pack.batteryLow).size}/3" +
+                                            (pack.upstreamVersion?.let { " · rev $it" } ?: ""),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    // Simulated Galaxy status bar strip
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF090D16))
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("5G", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                        val sig4 = pack.signalByLevel[4] ?: pack.signalByLevel.values.firstOrNull()
-                                        SvgIconThumbnail(
-                                            icon = sig4?.let { SvgPathParser.rebuildTintMode(it, previewTintMode) },
-                                            tintArgb = AndroidColor.WHITE,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        val batDef = pack.batteryDefault
-                                        SvgIconThumbnail(
-                                            icon = batDef?.let { SvgPathParser.rebuildTintMode(it, previewTintMode) },
-                                            tintArgb = AndroidColor.WHITE,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text("84%", color = Color.White, fontSize = 11.sp)
-                                    }
-                                }
-
-                                // Signal 0..5 + Battery thumbnails grid
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    (0..5).forEach { lvl ->
-                                        val ic = pack.signalByLevel[lvl]
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        Text("12:30", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(Color(0xFF0F172A))
-                                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black)
+                                                .border(1.dp, Color(0xFF334155), CircleShape)
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            Text("5G", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            val sig4 = pack.signalByLevel[4] ?: pack.signalByLevel.values.firstOrNull()
                                             SvgIconThumbnail(
-                                                icon = ic?.let { SvgPathParser.rebuildTintMode(it, previewTintMode) },
+                                                icon = sig4?.let { SvgPathParser.rebuildTintMode(it, previewTintMode) },
                                                 tintArgb = AndroidColor.WHITE,
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
-                                            Text("S$lvl", color = Color(0xFF94A3B8), fontSize = 9.sp)
-                                        }
-                                    }
-                                    listOf(
-                                        "Bat" to pack.batteryDefault,
-                                        "Chg" to pack.batteryCharging,
-                                        "Low" to pack.batteryLow
-                                    ).forEach { (lbl, ic) ->
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(Color(0xFF0F172A))
-                                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                        ) {
+                                            val batDef = pack.batteryDefault
                                             SvgIconThumbnail(
-                                                icon = ic?.let { SvgPathParser.rebuildTintMode(it, previewTintMode) },
-                                                tintArgb = if (lbl == "Chg") AndroidColor.parseColor("#22C55E") else AndroidColor.WHITE,
-                                                modifier = Modifier.size(20.dp)
+                                                icon = batDef?.let { SvgPathParser.rebuildTintMode(it, previewTintMode) },
+                                                tintArgb = AndroidColor.WHITE,
+                                                modifier = Modifier.size(18.dp)
                                             )
-                                            Text(lbl, color = Color(0xFF94A3B8), fontSize = 9.sp)
+                                            Text("84%", color = Color.White, fontSize = 11.sp)
                                         }
                                     }
-                                }
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = previewTintMode == "monochrome",
-                                        onClick = { previewTintMode = "monochrome" },
-                                        label = { Text("Monochrome", fontSize = 11.sp) }
-                                    )
-                                    FilterChip(
-                                        selected = previewTintMode == "preserve",
-                                        onClick = { previewTintMode = "preserve" },
-                                        label = { Text("Preserve Colors", fontSize = 11.sp) }
-                                    )
-                                }
+                                    // Signal 0..5 + Battery thumbnails grid
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        (0..5).forEach { lvl ->
+                                            val ic = pack.signalByLevel[lvl]
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFF0F172A))
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                            ) {
+                                                SvgIconThumbnail(
+                                                    icon = ic?.let { SvgPathParser.rebuildTintMode(it, previewTintMode) },
+                                                    tintArgb = AndroidColor.WHITE,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Text("S$lvl", color = Color(0xFF94A3B8), fontSize = 9.sp)
+                                            }
+                                        }
+                                        listOf(
+                                            "Bat" to pack.batteryDefault,
+                                            "Chg" to pack.batteryCharging,
+                                            "Low" to pack.batteryLow
+                                        ).forEach { (lbl, ic) ->
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFF0F172A))
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                            ) {
+                                                SvgIconThumbnail(
+                                                    icon = ic?.let { SvgPathParser.rebuildTintMode(it, previewTintMode) },
+                                                    tintArgb = if (lbl == "Chg") AndroidColor.parseColor("#22C55E") else AndroidColor.WHITE,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Text(lbl, color = Color(0xFF94A3B8), fontSize = 9.sp)
+                                            }
+                                        }
+                                    }
 
-                                Button(
-                                    onClick = { onImportPack(pack, previewTintMode) },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("One-Click Import into App", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = previewTintMode == "monochrome",
+                                            onClick = { previewTintMode = "monochrome" },
+                                            label = { Text("Monochrome", fontSize = 11.sp) }
+                                        )
+                                        FilterChip(
+                                            selected = previewTintMode == "preserve",
+                                            onClick = { previewTintMode = "preserve" },
+                                            label = { Text("Preserve Colors", fontSize = 11.sp) }
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = { onImportPack(pack, previewTintMode) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("One-Click Import into App", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                             }
                         }
                     }
 
                     if (loadingRepos && repos.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
+                        item(key = "store_loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
                         }
                     }
 
-                    repos.forEach { repo ->
+                    items(repos, key = { it.id }) { repo ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(22.dp),
@@ -15173,30 +15287,38 @@ private fun ShizukuControlTab(
         val hb = qs.headerBanner
         val hc = hb.headerClock
         val qsBannerCtx = LocalContext.current
+        val qsIoScope = rememberCoroutineScope()
+        val latestCfgForQs by rememberUpdatedState(config)
         var qsBannerNotice by remember { mutableStateOf<String?>(null) }
         val qsBannerPicker = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.GetContent()
         ) { uri: Uri? ->
             if (uri != null) {
-                val saved = saveQsHeaderImageToLocalFile(qsBannerCtx, uri)
-                if (saved != null) {
-                    val (savedPath, savedName) = saved
-                    onUpdateConfig(
-                        config.copy(
-                            quickSettings = qs.copy(
-                                headerBanner = hb.copy(
-                                    enabled = true,
-                                    source = "image",
-                                    localFilePath = savedPath,
-                                    imageName = savedName,
-                                    imageDataUrl = ""
+                qsIoScope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        saveQsHeaderImageToLocalFile(qsBannerCtx, uri)
+                    }
+                    if (saved != null) {
+                        val (savedPath, savedName) = saved
+                        val latest = latestCfgForQs
+                        val latestQs = latest.quickSettings
+                        onUpdateConfig(
+                            latest.copy(
+                                quickSettings = latestQs.copy(
+                                    headerBanner = latestQs.headerBanner.copy(
+                                        enabled = true,
+                                        source = "image",
+                                        localFilePath = savedPath,
+                                        imageName = savedName,
+                                        imageDataUrl = ""
+                                    )
                                 )
                             )
                         )
-                    )
-                    qsBannerNotice = "Loaded $savedName"
-                } else {
-                    qsBannerNotice = "Could not load selected image."
+                        qsBannerNotice = "Loaded $savedName"
+                    } else {
+                        qsBannerNotice = "Could not load selected image."
+                    }
                 }
             }
         }
@@ -15205,25 +15327,31 @@ private fun ShizukuControlTab(
             contract = ActivityResultContracts.GetContent()
         ) { uri: Uri? ->
             if (uri != null) {
-                val saved = QsHeaderClockRenderer.importCustomFontFromUri(qsBannerCtx, uri)
-                if (saved != null) {
-                    val (fontPath, fontName) = saved
-                    onUpdateConfig(
-                        config.copy(
-                            quickSettings = qs.copy(
-                                headerBanner = hb.copy(
-                                    headerClock = hb.headerClock.copy(
-                                        enabled = true,
-                                        customFontPath = fontPath,
-                                        customFontName = fontName
+                qsIoScope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        QsHeaderClockRenderer.importCustomFontFromUri(qsBannerCtx, uri)
+                    }
+                    if (saved != null) {
+                        val (fontPath, fontName) = saved
+                        val latest = latestCfgForQs
+                        val latestQs = latest.quickSettings
+                        onUpdateConfig(
+                            latest.copy(
+                                quickSettings = latestQs.copy(
+                                    headerBanner = latestQs.headerBanner.copy(
+                                        headerClock = latestQs.headerBanner.headerClock.copy(
+                                            enabled = true,
+                                            customFontPath = fontPath,
+                                            customFontName = fontName
+                                        )
                                     )
                                 )
                             )
                         )
-                    )
-                    qsClockFontNotice = "Loaded font: $fontName"
-                } else {
-                    qsClockFontNotice = "Select a valid .ttf or .otf font file (under 6 MB)."
+                        qsClockFontNotice = "Loaded font: $fontName"
+                    } else {
+                        qsClockFontNotice = "Select a valid .ttf or .otf font file (under 6 MB)."
+                    }
                 }
             }
         }
@@ -18133,7 +18261,8 @@ private fun ExportScriptsTab(
                     appendLine("am start-foreground-service -n $appId/.overlay.StatusBarOverlayService")
                 }
             }
-            val configJson = remember(config) { ConfigStore.toJson(config) }
+            val exportIoScope = rememberCoroutineScope()
+            val latestCfgForExport by rememberUpdatedState(config)
             OutlinedTextField(
                 value = config.overlayPackageName,
                 onValueChange = { onUpdateConfig(config.copy(overlayPackageName = it)) },
@@ -18152,7 +18281,13 @@ private fun ExportScriptsTab(
                     Text("Copy Shell Script", fontSize = 12.sp)
                 }
                 OutlinedButton(
-                    onClick = { onShareText("statuscraft_config.json", configJson) },
+                    onClick = {
+                        val snapCfg = latestCfgForExport
+                        exportIoScope.launch {
+                            val json = withContext(Dispatchers.IO) { ConfigStore.toJson(snapCfg) }
+                            onShareText("statuscraft_config.json", json)
+                        }
+                    },
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Share Raw JSON", fontSize = 12.sp)
@@ -19872,10 +20007,8 @@ private fun PerAppExclusionPickerSection(
     var searchQuery by remember { mutableStateOf("") }
     var showExcludedOnly by remember { mutableStateOf(false) }
     var showSystemApps by remember { mutableStateOf(false) }
-    var showAllItems by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var allApps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
-    val iconCache = remember { mutableStateMapOf<String, ImageBitmap>() }
     val excludedSet = remember(excludedPackages) {
         excludedPackages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     }
@@ -19958,10 +20091,6 @@ private fun PerAppExclusionPickerSection(
                 compareByDescending<InstalledAppEntry> { it.packageName in excludedSet }
                     .thenBy { it.label.lowercase() }
             )
-    }
-
-    val displayedApps = remember(filteredApps, showAllItems, searchQuery) {
-        if (showAllItems || searchQuery.isNotBlank()) filteredApps else filteredApps.take(60)
     }
 
     SectionCard(
@@ -20055,7 +20184,7 @@ private fun PerAppExclusionPickerSection(
                 Spacer(Modifier.width(10.dp))
                 Text("Loading installed apps...", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else if (displayedApps.isEmpty()) {
+        } else if (filteredApps.isEmpty()) {
             Text(
                 if (showExcludedOnly) {
                     "No apps are currently excluded. Switch to All to pick apps."
@@ -20067,28 +20196,20 @@ private fun PerAppExclusionPickerSection(
                 modifier = Modifier.padding(vertical = 12.dp)
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                displayedApps.forEach { entry ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(filteredApps, key = { it.packageName }) { entry ->
                     val isExcluded = entry.packageName in excludedSet
-                    val cachedIcon = iconCache[entry.packageName]
-                    LaunchedEffect(entry.packageName) {
-                        if (!iconCache.containsKey(entry.packageName)) {
-                            val bmp = withContext(Dispatchers.IO) {
-                                try {
-                                    val drawable = ctx.packageManager.getApplicationIcon(entry.packageName)
-                                    val sizePx = 72
-                                    val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                                    val c = Canvas(out)
-                                    drawable.setBounds(0, 0, sizePx, sizePx)
-                                    drawable.draw(c)
-                                    out.asImageBitmap()
-                                } catch (_: Throwable) {
-                                    null
-                                }
-                            }
-                            if (bmp != null) {
-                                iconCache[entry.packageName] = bmp
-                            }
+                    val cachedIcon by produceState<ImageBitmap?>(
+                        initialValue = AppIconMemoryCache.get(entry.packageName),
+                        key1 = entry.packageName
+                    ) {
+                        if (value == null) {
+                            value = AppIconMemoryCache.load(ctx, entry.packageName, 72)
                         }
                     }
 
@@ -20107,9 +20228,10 @@ private fun PerAppExclusionPickerSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (cachedIcon != null) {
+                        val iconBmp = cachedIcon
+                        if (iconBmp != null) {
                             Image(
-                                bitmap = cachedIcon,
+                                bitmap = iconBmp,
                                 contentDescription = entry.label,
                                 modifier = Modifier
                                     .size(34.dp)
@@ -20153,14 +20275,6 @@ private fun PerAppExclusionPickerSection(
                         )
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                }
-            }
-            if (!showAllItems && searchQuery.isBlank() && filteredApps.size > displayedApps.size) {
-                OutlinedButton(
-                    onClick = { showAllItems = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Show all ${filteredApps.size} apps", fontSize = 12.sp)
                 }
             }
         }
@@ -20376,10 +20490,8 @@ private fun PerAppContrastPickerSection(
     var searchQuery by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf("all") } // "all" | "customized" | "light" | "dark"
     var showSystemApps by remember { mutableStateOf(false) }
-    var showAllItems by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var allApps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
-    val iconCache = remember { mutableStateMapOf<String, ImageBitmap>() }
 
     val cleanOverrides = remember(contrastOverrides) {
         buildMap {
@@ -20481,10 +20593,6 @@ private fun PerAppContrastPickerSection(
                 compareByDescending<InstalledAppEntry> { cleanOverrides.containsKey(it.packageName) }
                     .thenBy { it.label.lowercase() }
             )
-    }
-
-    val displayedApps = remember(filteredApps, showAllItems, searchQuery) {
-        if (showAllItems || searchQuery.isNotBlank()) filteredApps else filteredApps.take(60)
     }
 
     SectionCard(
@@ -20606,7 +20714,7 @@ private fun PerAppContrastPickerSection(
                 Spacer(Modifier.width(10.dp))
                 Text("Loading installed apps...", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else if (displayedApps.isEmpty()) {
+        } else if (filteredApps.isEmpty()) {
             Text(
                 if (filterTab != "all") {
                     "No apps match this filter. Switch to All to set per-app icon contrast."
@@ -20618,28 +20726,20 @@ private fun PerAppContrastPickerSection(
                 modifier = Modifier.padding(vertical = 12.dp)
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                displayedApps.forEach { entry ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(filteredApps, key = { it.packageName }) { entry ->
                     val currentMode = cleanOverrides[entry.packageName] ?: "auto"
-                    val cachedIcon = iconCache[entry.packageName]
-                    LaunchedEffect(entry.packageName) {
-                        if (!iconCache.containsKey(entry.packageName)) {
-                            val bmp = withContext(Dispatchers.IO) {
-                                try {
-                                    val drawable = ctx.packageManager.getApplicationIcon(entry.packageName)
-                                    val sizePx = 72
-                                    val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                                    val c = Canvas(out)
-                                    drawable.setBounds(0, 0, sizePx, sizePx)
-                                    drawable.draw(c)
-                                    out.asImageBitmap()
-                                } catch (_: Throwable) {
-                                    null
-                                }
-                            }
-                            if (bmp != null) {
-                                iconCache[entry.packageName] = bmp
-                            }
+                    val cachedIcon by produceState<ImageBitmap?>(
+                        initialValue = AppIconMemoryCache.get(entry.packageName),
+                        key1 = entry.packageName
+                    ) {
+                        if (value == null) {
+                            value = AppIconMemoryCache.load(ctx, entry.packageName, 72)
                         }
                     }
 
@@ -20660,9 +20760,10 @@ private fun PerAppContrastPickerSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (cachedIcon != null) {
+                        val iconBmp = cachedIcon
+                        if (iconBmp != null) {
                             Image(
-                                bitmap = cachedIcon,
+                                bitmap = iconBmp,
                                 contentDescription = entry.label,
                                 modifier = Modifier
                                     .size(34.dp)
@@ -20751,14 +20852,6 @@ private fun PerAppContrastPickerSection(
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                }
-            }
-            if (!showAllItems && searchQuery.isBlank() && filteredApps.size > displayedApps.size) {
-                OutlinedButton(
-                    onClick = { showAllItems = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Show all ${filteredApps.size} apps", fontSize = 12.sp)
                 }
             }
         }
@@ -22035,7 +22128,6 @@ private fun QuickTapAppPickerDialog(
     var query by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var apps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
-    val iconCache = remember { mutableStateMapOf<String, ImageBitmap>() }
 
     LaunchedEffect(Unit) {
         loading = true
@@ -22110,32 +22202,21 @@ private fun QuickTapAppPickerDialog(
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
                 } else {
-                    Column(
+                    LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
+                            .weight(1f, fill = false),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        filtered.take(80).forEach { entry ->
+                        items(filtered, key = { it.packageName }) { entry ->
                             val isSelected = entry.packageName.equals(selectedPackage, ignoreCase = true)
-                            val cachedIcon = iconCache[entry.packageName]
-                            LaunchedEffect(entry.packageName) {
-                                if (!iconCache.containsKey(entry.packageName)) {
-                                    val bmp = withContext(Dispatchers.IO) {
-                                        try {
-                                            val d = ctx.packageManager.getApplicationIcon(entry.packageName)
-                                            val sizePx = (28 * ctx.resources.displayMetrics.density).roundToInt().coerceIn(32, 96)
-                                            val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                                            val canvas = Canvas(out)
-                                            d.setBounds(0, 0, sizePx, sizePx)
-                                            d.draw(canvas)
-                                            out.asImageBitmap()
-                                        } catch (_: Throwable) {
-                                            null
-                                        }
-                                    }
-                                    if (bmp != null) iconCache[entry.packageName] = bmp
+                            val cachedIcon by produceState<ImageBitmap?>(
+                                initialValue = AppIconMemoryCache.get(entry.packageName),
+                                key1 = entry.packageName
+                            ) {
+                                if (value == null) {
+                                    val sizePx = (28 * ctx.resources.displayMetrics.density).roundToInt().coerceIn(32, 96)
+                                    value = AppIconMemoryCache.load(ctx, entry.packageName, sizePx)
                                 }
                             }
                             Surface(
@@ -22156,9 +22237,10 @@ private fun QuickTapAppPickerDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    if (cachedIcon != null) {
+                                    val iconBmp = cachedIcon
+                                    if (iconBmp != null) {
                                         Image(
-                                            bitmap = cachedIcon,
+                                            bitmap = iconBmp,
                                             contentDescription = entry.label,
                                             modifier = Modifier
                                                 .size(26.dp)

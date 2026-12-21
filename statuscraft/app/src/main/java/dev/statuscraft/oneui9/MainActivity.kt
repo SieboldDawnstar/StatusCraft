@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelProvider
 import dev.statuscraft.oneui9.automation.AutomationShortcutManager
 import dev.statuscraft.oneui9.model.AutoSwitchPresetConfig
 import dev.statuscraft.oneui9.model.BuiltInQsHeaderBanners
@@ -60,20 +61,16 @@ import dev.statuscraft.oneui9.svg.SvgPathParser
 import dev.statuscraft.oneui9.ui.StatusCraftScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import rikka.shizuku.Shizuku
-import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
+    private val viewModel: StatusCraftViewModel by lazy {
+        ViewModelProvider(this)[StatusCraftViewModel::class.java]
+    }
     private lateinit var shizukuBridge: ShizukuBridge
     private val shizukuReadyFlow = MutableStateFlow(false)
     private val setupHealthFlow = MutableStateFlow(SetupHealthSnapshot())
     private val mainUiHandler = Handler(Looper.getMainLooper())
     private var qsCutoutDetectRunnable: Runnable? = null
-    private val configSaveExecutor = Executors.newSingleThreadExecutor()
-    @Volatile
-    private var configSaveGeneration: Long = 0L
-    private var pendingSaveConfig: StatusBarConfig? = null
-    private var pendingSaveRunnable: Runnable? = null
-    private val incomingImportPayloadFlow = MutableStateFlow<String?>(null)
 
     private fun readBoundedTextFromUriSafe(uri: Uri, maxChars: Int): String {
         val sb = StringBuilder()
@@ -96,11 +93,11 @@ class MainActivity : ComponentActivity() {
         when (incoming.action) {
             Intent.ACTION_VIEW -> {
                 val uri = incoming.data ?: return
-                configSaveExecutor.execute {
+                viewModel.runIo {
                     runCatching { readBoundedTextFromUriSafe(uri, 4 * 1024 * 1024) }
                         .onSuccess { text ->
                             if (text.isNotBlank()) {
-                                incomingImportPayloadFlow.value = text
+                                viewModel.setIncomingImportPayload(text)
                             }
                         }
                 }
@@ -108,18 +105,18 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> {
                 val streamUri = incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 if (streamUri != null) {
-                    configSaveExecutor.execute {
+                    viewModel.runIo {
                         runCatching { readBoundedTextFromUriSafe(streamUri, 4 * 1024 * 1024) }
                             .onSuccess { text ->
                                 if (text.isNotBlank()) {
-                                    incomingImportPayloadFlow.value = text
+                                    viewModel.setIncomingImportPayload(text)
                                 }
                             }
                     }
                 } else {
                     val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)
                     if (ConfigShareManager.looksLikeImportablePayload(sharedText)) {
-                        incomingImportPayloadFlow.value = sharedText
+                        viewModel.setIncomingImportPayload(sharedText)
                     }
                 }
             }
@@ -130,45 +127,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
-    }
-
-    private fun scheduleConfigSave(next: StatusBarConfig) {
-        val gen = ++configSaveGeneration
-        pendingSaveConfig = next
-        pendingSaveRunnable?.let { mainUiHandler.removeCallbacks(it) }
-        val r = Runnable {
-            val toSave = pendingSaveConfig ?: return@Runnable
-            pendingSaveConfig = null
-            pendingSaveRunnable = null
-            configSaveExecutor.execute {
-                if (configSaveGeneration == gen) {
-                    runCatching { ConfigStore.save(applicationContext, toSave) }
-                }
-            }
-        }
-        pendingSaveRunnable = r
-        mainUiHandler.postDelayed(r, 220L)
-    }
-
-    private fun saveConfigImmediately(next: StatusBarConfig) {
-        ++configSaveGeneration
-        pendingSaveRunnable?.let { mainUiHandler.removeCallbacks(it) }
-        pendingSaveRunnable = null
-        pendingSaveConfig = null
-        ConfigStore.save(this, next)
-    }
-
-    private fun flushPendingConfigSave() {
-        pendingSaveRunnable?.let { mainUiHandler.removeCallbacks(it) }
-        pendingSaveRunnable = null
-        val toSave = pendingSaveConfig ?: return
-        pendingSaveConfig = null
-        val gen = configSaveGeneration
-        configSaveExecutor.execute {
-            if (configSaveGeneration == gen) {
-                runCatching { ConfigStore.save(applicationContext, toSave) }
-            }
-        }
     }
 
     private fun isNotificationListenerGrantedNow(): Boolean {
@@ -225,47 +183,48 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        flushPendingConfigSave()
+        viewModel.flushPendingConfigSave()
         super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        dev.statuscraft.oneui9.model.StatusBarFontManager.ensureInitialized(this)
+        val vm = viewModel
+        val appCtx = applicationContext
+        vm.runIo {
+            dev.statuscraft.oneui9.model.StatusBarFontManager.ensureInitialized(appCtx)
+            runCatching { AutomationShortcutManager.syncDynamicShortcuts(appCtx) }
+        }
         enableEdgeToEdge()
         shizukuBridge = ShizukuBridge(this)
         shizukuReadyFlow.value = shizukuBridge.hasShizukuPermission()
         refreshSetupHealthNow()
         LiveWeatherRepository.ensureLoaded(this)
-        AutomationShortcutManager.syncDynamicShortcuts(this)
         handleIncomingIntent(intent)
 
         setContent {
-            var config by remember { mutableStateOf(ConfigStore.load(this@MainActivity)) }
-            var userPresets by remember { mutableStateOf(ConfigStore.loadUserPresets(this@MainActivity)) }
-            var autoSwitchConfig by remember { mutableStateOf(ConfigStore.loadAutoSwitchConfig(this@MainActivity)) }
-            var autoSwitchLastName by remember { mutableStateOf(ConfigStore.getLastAutoSwitchName(this@MainActivity)) }
-            var autoSwitchLastMs by remember { mutableStateOf(ConfigStore.getLastAutoSwitchAppliedMs(this@MainActivity)) }
-            var setupChecklistDismissed by remember { mutableStateOf(ConfigStore.isSetupChecklistDismissed(this@MainActivity)) }
+            val config by vm.config.collectAsState()
+            val userPresets by vm.userPresets.collectAsState()
+            val autoSwitchConfig by vm.autoSwitchConfig.collectAsState()
+            val autoSwitchLastName by vm.autoSwitchLastName.collectAsState()
+            val autoSwitchLastMs by vm.autoSwitchLastMs.collectAsState()
+            val setupChecklistDismissed by vm.setupChecklistDismissed.collectAsState()
             val shizukuReady by shizukuReadyFlow.collectAsState()
             val setupHealth by setupHealthFlow.collectAsState()
             val overlayRunning by StatusBarOverlayService.runningFlow.collectAsState()
             val qsAccessibilityActive by QuickSettingsOverlayService.activeFlow.collectAsState()
             val qsShadeExpanded by QuickSettingsOverlayService.shadeExpandedFlow.collectAsState()
             val liveWeather by LiveWeatherRepository.stateFlow.collectAsState()
-            var statusMessage by remember { mutableStateOf("Ready to customize & apply status bar icons") }
-            var shadeFeedbackMessage by remember { mutableStateOf<String?>(null) }
-            var shadeFeedbackSuccess by remember { mutableStateOf(true) }
-            var shadeFeedbackNonce by remember { mutableStateOf(0) }
+            val statusMessage by vm.statusMessage.collectAsState()
+            val shadeFeedbackMessage by vm.shadeFeedbackMessage.collectAsState()
+            val shadeFeedbackSuccess by vm.shadeFeedbackSuccess.collectAsState()
+            val shadeFeedbackNonce by vm.shadeFeedbackNonce.collectAsState()
             var qsCutoutDetectCountdownSec by remember { mutableStateOf(0) }
             var qsCutoutDetectStatus by remember { mutableStateOf<String?>(null) }
             val emitShadeFeedback: (String, Boolean) -> Unit = { msg, ok ->
-                statusMessage = msg
-                shadeFeedbackMessage = msg
-                shadeFeedbackSuccess = ok
-                shadeFeedbackNonce += 1
+                vm.emitShadeFeedback(msg, ok)
             }
-            var pendingSvgSlot by remember { mutableStateOf<String?>(null) }
+            val pendingSvgSlot by vm.pendingSvgSlot.collectAsState()
             var hasBluetoothPerm by remember {
                 mutableStateOf(
                     ContextCompat.checkSelfPermission(
@@ -284,11 +243,13 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.RequestPermission()
             ) { granted ->
                 hasBluetoothPerm = granted
-                statusMessage = if (granted) {
-                    "Bluetooth status detection permission granted!"
-                } else {
-                    "Bluetooth permission denied; other system icons remain active."
-                }
+                vm.setStatusMessage(
+                    if (granted) {
+                        "Bluetooth status detection permission granted!"
+                    } else {
+                        "Bluetooth permission denied; other system icons remain active."
+                    }
+                )
             }
 
             val locationPermLauncher = rememberLauncherForActivityResult(
@@ -323,7 +284,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 refreshSetupHealthNow()
                 startOverlayFlow(currentConfig) { msg ->
-                    statusMessage = msg
+                    vm.setStatusMessage(msg)
                 }
             }
 
@@ -351,35 +312,40 @@ class MainActivity : ComponentActivity() {
                 refreshSetupHealthNow()
             }
 
-            var pendingImportPreview by remember { mutableStateOf<ParsedConfigImport?>(null) }
-            var preImportBackupConfig by remember { mutableStateOf<StatusBarConfig?>(null) }
-            var pendingSaveBundleJson by remember { mutableStateOf<String?>(null) }
-            val incomingPayload by incomingImportPayloadFlow.collectAsState()
+            val pendingImportPreview by vm.pendingImportPreview.collectAsState()
+            val preImportBackupConfig by vm.preImportBackupConfig.collectAsState()
+            val pendingSaveBundleJson by vm.pendingSaveBundleJson.collectAsState()
+            val incomingPayload by vm.incomingImportPayload.collectAsState()
 
             val openImportPreview: (String) -> Boolean = { raw ->
-                val res = ConfigShareManager.parseImportPayload(this@MainActivity, raw)
-                res.fold(
-                    onSuccess = { parsed ->
-                        pendingImportPreview = parsed
-                        true
-                    },
-                    onFailure = { err ->
-                        emitShadeFeedback(err.message ?: "Could not parse StatusCraft config.", false)
-                        false
+                if (!ConfigShareManager.looksLikeImportablePayload(raw)) {
+                    emitShadeFeedback("Could not parse StatusCraft config.", false)
+                    false
+                } else {
+                    vm.runIo {
+                        val res = ConfigShareManager.parseImportPayload(appCtx, raw)
+                        vm.postMain {
+                            res.fold(
+                                onSuccess = { parsed -> vm.setPendingImportPreview(parsed) },
+                                onFailure = { err ->
+                                    emitShadeFeedback(err.message ?: "Could not parse StatusCraft config.", false)
+                                }
+                            )
+                        }
                     }
-                )
+                    true
+                }
             }
 
             LaunchedEffect(incomingPayload) {
                 val payload = incomingPayload ?: return@LaunchedEffect
-                incomingImportPayloadFlow.value = null
+                vm.setIncomingImportPayload(null)
                 openImportPreview(payload)
             }
 
             val applyBulkConfig: (StatusBarConfig) -> Unit = { next ->
-                val prev = config
-                config = next
-                saveConfigImmediately(next)
+                val prev = vm.config.value
+                vm.saveConfigAsync(next)
                 OverlayRenderBus.updateConfig(next)
                 if (next.weatherBadge.enabled && (
                         !prev.weatherBadge.enabled ||
@@ -415,24 +381,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            fun readBoundedTextFromUri(uri: Uri, maxChars: Int): String =
-                readBoundedTextFromUriSafe(uri, maxChars)
-
             val createDocumentLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.CreateDocument("application/json")
             ) { uri ->
-                val toWrite = pendingSaveBundleJson
-                pendingSaveBundleJson = null
+                val toWrite = pendingSaveBundleJson ?: vm.pendingSaveBundleJson.value
+                vm.setPendingSaveBundleJson(null)
                 if (uri != null && toWrite != null) {
-                    runCatching {
-                        contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(toWrite.toByteArray(Charsets.UTF_8))
-                            out.flush()
-                        } ?: error("Could not open destination file.")
-                        val savedName = resolveFileName(uri) ?: "StatusCraft config"
-                        emitShadeFeedback("Saved $savedName!", true)
-                    }.onFailure { err ->
-                        emitShadeFeedback("Save failed: ${err.message}", false)
+                    vm.runIo {
+                        val res = runCatching {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(toWrite.toByteArray(Charsets.UTF_8))
+                                out.flush()
+                            } ?: error("Could not open destination file.")
+                            resolveFileName(uri) ?: "StatusCraft config"
+                        }
+                        vm.postMain {
+                            res.fold(
+                                onSuccess = { savedName -> emitShadeFeedback("Saved $savedName!", true) },
+                                onFailure = { err -> emitShadeFeedback("Save failed: ${err.message}", false) }
+                            )
+                        }
                     }
                 }
             }
@@ -441,11 +409,19 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri != null) {
-                    runCatching {
-                        val text = readBoundedTextFromUri(uri, 4 * 1024 * 1024)
-                        openImportPreview(text)
-                    }.onFailure { err ->
-                        emitShadeFeedback("Could not open config file: ${err.message}", false)
+                    vm.runIo {
+                        val res = runCatching {
+                            val text = readBoundedTextFromUriSafe(uri, 4 * 1024 * 1024)
+                            ConfigShareManager.parseImportPayload(appCtx, text).getOrThrow()
+                        }
+                        vm.postMain {
+                            res.fold(
+                                onSuccess = { parsed -> vm.setPendingImportPreview(parsed) },
+                                onFailure = { err ->
+                                    emitShadeFeedback("Could not open config file: ${err.message}", false)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -453,31 +429,43 @@ class MainActivity : ComponentActivity() {
             val svgPickerLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument()
             ) { uri ->
-                val slot = pendingSvgSlot
-                pendingSvgSlot = null
+                val slot = pendingSvgSlot ?: vm.pendingSvgSlot.value
+                vm.setPendingSvgSlot(null)
                 if (uri != null && slot != null) {
-                    runCatching {
-                        val text = readBoundedTextFromUri(uri, 512 * 1024)
-                        val name = resolveFileName(uri) ?: "$slot.svg"
-                        val parsed = SvgPathParser.parseSvg(text, name, config.customIconPack.tintMode)
-                        val pack = config.customIconPack
-                        val updatedPack = when {
-                            slot.startsWith("signal_") -> {
-                                val lvl = slot.removePrefix("signal_").toIntOrNull() ?: 4
-                                val map = pack.signalByLevel.toMutableMap()
-                                map[lvl] = parsed
-                                pack.copy(useCustomSignal = true, signalByLevel = map)
-                            }
-                            slot == "battery_charging" -> pack.copy(useCustomBattery = true, batteryCharging = parsed)
-                            slot == "battery_low" -> pack.copy(useCustomBattery = true, batteryLow = parsed)
-                            else -> pack.copy(useCustomBattery = true, batteryDefault = parsed)
+                    val tintModeSnapshot = vm.config.value.customIconPack.tintMode
+                    vm.runIo {
+                        val res = runCatching {
+                            val text = readBoundedTextFromUriSafe(uri, 512 * 1024)
+                            val name = resolveFileName(uri) ?: "$slot.svg"
+                            val parsed = SvgPathParser.parseSvg(text, name, tintModeSnapshot)
+                            name to parsed
                         }
-                        val nextCfg = config.copy(customIconPack = updatedPack)
-                        config = nextCfg
-                        ConfigStore.save(this@MainActivity, nextCfg)
-                        statusMessage = "Imported $name into $slot"
-                    }.onFailure {
-                        statusMessage = "SVG import failed: ${it.message}"
+                        vm.postMain {
+                            res.fold(
+                                onSuccess = { (name, parsed) ->
+                                    val latestCfg = vm.config.value
+                                    val pack = latestCfg.customIconPack
+                                    val updatedPack = when {
+                                        slot.startsWith("signal_") -> {
+                                            val lvl = slot.removePrefix("signal_").toIntOrNull() ?: 4
+                                            val map = pack.signalByLevel.toMutableMap()
+                                            map[lvl] = parsed
+                                            pack.copy(useCustomSignal = true, signalByLevel = map)
+                                        }
+                                        slot == "battery_charging" -> pack.copy(useCustomBattery = true, batteryCharging = parsed)
+                                        slot == "battery_low" -> pack.copy(useCustomBattery = true, batteryLow = parsed)
+                                        else -> pack.copy(useCustomBattery = true, batteryDefault = parsed)
+                                    }
+                                    val nextCfg = latestCfg.copy(customIconPack = updatedPack)
+                                    vm.saveConfigAsync(nextCfg)
+                                    OverlayRenderBus.updateConfig(nextCfg)
+                                    vm.setStatusMessage("Imported $name into $slot")
+                                },
+                                onFailure = {
+                                    vm.setStatusMessage("SVG import failed: ${it.message}")
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -503,72 +491,23 @@ class MainActivity : ComponentActivity() {
                                 includePixelBatteryKey = cfg.quickSettings.pixelCompat
                             ) { res ->
                                 runOnUiThread {
-                                    statusMessage = res.fold(
-                                        onSuccess = { "Shizuku authorized · stock icons hidden automatically!" },
-                                        onFailure = { "Shizuku authorized (auto-hide failed: ${it.message})" }
-                                    )
-                                }
-                            }
-                        } else {
-                            statusMessage = "Shizuku authorized!"
-                        }
-                    } else {
-                        statusMessage = "Shizuku permission denied."
-                    }
-                }
-                Shizuku.addRequestPermissionResultListener(listener)
-                onDispose { Shizuku.removeRequestPermissionResultListener(listener) }
-            }
-
-            DisposableEffect(Unit) {
-                val sp = getSharedPreferences("statuscraft_oneui9_prefs", Context.MODE_PRIVATE)
-                val spListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                    if (key == ConfigStore.KEY_AUTO_SWITCH_PRESET_JSON) {
-                        val latestRule = ConfigStore.loadAutoSwitchConfig(this@MainActivity)
-                        runOnUiThread { autoSwitchConfig = latestRule }
-                    } else if (key == ConfigStore.KEY_AUTO_SWITCH_LAST_APPLIED_MS) {
-                        val lastName = ConfigStore.getLastAutoSwitchName(this@MainActivity)
-                        val lastMs = ConfigStore.getLastAutoSwitchAppliedMs(this@MainActivity)
-                        val stored = if (pendingSaveConfig == null) ConfigStore.load(this@MainActivity) else null
-                        runOnUiThread {
-                            autoSwitchLastName = lastName
-                            autoSwitchLastMs = lastMs
-                            if (stored != null && pendingSaveConfig == null) {
-                                config = stored
-                            }
-                        }
-                    } else if (key == ConfigStore.KEY_AUTOMATION_LAST_EVENT_MS) {
-                        val stored = if (pendingSaveConfig == null) ConfigStore.load(this@MainActivity) else null
-                        runOnUiThread {
-                            if (stored != null && pendingSaveConfig == null) {
-                                config = stored
-                            }
-                        }
-                    } else if (key == ConfigStore.KEY_CONFIG_JSON && pendingSaveConfig == null) {
-                        val stored = ConfigStore.load(this@MainActivity)
-                        val storedHb = stored.quickSettings.headerBanner
-                        val curHb = currentConfig.quickSettings.headerBanner
-                        if (storedHb.localFilePath != curHb.localFilePath ||
-                            storedHb.imageName != curHb.imageName
-                        ) {
-                            runOnUiThread {
-                                if (pendingSaveConfig == null) {
-                                    config = currentConfig.copy(
-                                        quickSettings = currentConfig.quickSettings.copy(
-                                            headerBanner = currentConfig.quickSettings.headerBanner.copy(
-                                                localFilePath = storedHb.localFilePath,
-                                                imageName = storedHb.imageName,
-                                                cropMode = storedHb.cropMode
-                                            )
+                                    vm.setStatusMessage(
+                                        res.fold(
+                                            onSuccess = { "Shizuku authorized · stock icons hidden automatically!" },
+                                            onFailure = { "Shizuku authorized (auto-hide failed: ${it.message})" }
                                         )
                                     )
                                 }
                             }
+                        } else {
+                            vm.setStatusMessage("Shizuku authorized!")
                         }
+                    } else {
+                        vm.setStatusMessage("Shizuku permission denied.")
                     }
                 }
-                sp.registerOnSharedPreferenceChangeListener(spListener)
-                onDispose { sp.unregisterOnSharedPreferenceChangeListener(spListener) }
+                Shizuku.addRequestPermissionResultListener(listener)
+                onDispose { Shizuku.removeRequestPermissionResultListener(listener) }
             }
 
             val darkTheme = isSystemInDarkTheme()
@@ -598,75 +537,79 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            val oneUiShapes = Shapes(
-                extraSmall = RoundedCornerShape(12.dp),
-                small = RoundedCornerShape(16.dp),
-                medium = RoundedCornerShape(22.dp),
-                large = RoundedCornerShape(28.dp),
-                extraLarge = RoundedCornerShape(32.dp)
-            )
-            val expressiveTypography = Typography(
-                displaySmall = TextStyle(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 30.sp,
-                    lineHeight = 36.sp,
-                    letterSpacing = (-0.6).sp
-                ),
-                headlineMedium = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    lineHeight = 30.sp,
-                    letterSpacing = (-0.4).sp
-                ),
-                titleLarge = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 19.sp,
-                    lineHeight = 24.sp,
-                    letterSpacing = (-0.25).sp
-                ),
-                titleMedium = TextStyle(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                    letterSpacing = (-0.15).sp
-                ),
-                titleSmall = TextStyle(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    letterSpacing = (-0.1).sp
-                ),
-                bodyLarge = TextStyle(
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    letterSpacing = 0.sp
-                ),
-                bodyMedium = TextStyle(
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                    letterSpacing = 0.sp
-                ),
-                bodySmall = TextStyle(
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.5.sp,
-                    letterSpacing = 0.1.sp
-                ),
-                labelLarge = TextStyle(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    letterSpacing = 0.1.sp
-                ),
-                labelMedium = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    letterSpacing = 0.45.sp
+            val oneUiShapes = remember {
+                Shapes(
+                    extraSmall = RoundedCornerShape(12.dp),
+                    small = RoundedCornerShape(16.dp),
+                    medium = RoundedCornerShape(22.dp),
+                    large = RoundedCornerShape(28.dp),
+                    extraLarge = RoundedCornerShape(32.dp)
                 )
-            )
+            }
+            val expressiveTypography = remember {
+                Typography(
+                    displaySmall = TextStyle(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        letterSpacing = (-0.6).sp
+                    ),
+                    headlineMedium = TextStyle(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                        lineHeight = 30.sp,
+                        letterSpacing = (-0.4).sp
+                    ),
+                    titleLarge = TextStyle(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        lineHeight = 24.sp,
+                        letterSpacing = (-0.25).sp
+                    ),
+                    titleMedium = TextStyle(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        letterSpacing = (-0.15).sp
+                    ),
+                    titleSmall = TextStyle(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        letterSpacing = (-0.1).sp
+                    ),
+                    bodyLarge = TextStyle(
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        letterSpacing = 0.sp
+                    ),
+                    bodyMedium = TextStyle(
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        letterSpacing = 0.sp
+                    ),
+                    bodySmall = TextStyle(
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.5.sp,
+                        letterSpacing = 0.1.sp
+                    ),
+                    labelLarge = TextStyle(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        letterSpacing = 0.1.sp
+                    ),
+                    labelMedium = TextStyle(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        letterSpacing = 0.45.sp
+                    )
+                )
+            }
             MaterialTheme(
                 colorScheme = colorScheme,
                 shapes = oneUiShapes,
@@ -688,8 +631,7 @@ class MainActivity : ComponentActivity() {
                     setupHealth = setupHealth,
                     setupChecklistDismissed = setupChecklistDismissed,
                     onDismissSetupChecklist = {
-                        setupChecklistDismissed = true
-                        ConfigStore.setSetupChecklistDismissed(this@MainActivity, true)
+                        vm.setSetupChecklistDismissed(true)
                     },
                     onRefreshSetupHealth = {
                         if (::shizukuBridge.isInitialized) {
@@ -821,56 +763,60 @@ class MainActivity : ComponentActivity() {
                                         qsCutoutDetectCountdownSec = -1
                                         qsCutoutDetectStatus = "Scanning Quick Settings buttons via Shizuku…"
                                         shizukuBridge.dumpSystemUiHierarchy { res ->
-                                            runOnUiThread {
-                                                qsCutoutDetectCountdownSec = 0
-                                                res.fold(
-                                                    onSuccess = { xmlOut ->
-                                                        val parsed = QsCutoutAligner.parseSystemUiHierarchy(xmlOut, this@MainActivity)
-                                                        val detected = parsed.metrics
-                                                        if (detected != null) {
-                                                            val latest = currentConfig
-                                                            val nextHb = latest.quickSettings.headerBanner.copy(
-                                                                preserveActionButtons = true,
-                                                                autoAlignCutout = false,
-                                                                cutoutTopDp = detected.topDp,
-                                                                cutoutWidthDp = detected.widthDp,
-                                                                cutoutHeightDp = detected.heightDp,
-                                                                cutoutRightMarginDp = detected.rightMarginDp,
-                                                                leftCutoutLeftMarginDp = detected.leftMarginDp ?: latest.quickSettings.headerBanner.leftCutoutLeftMarginDp,
-                                                                leftCutoutWidthDp = detected.leftWidthDp ?: latest.quickSettings.headerBanner.leftCutoutWidthDp,
-                                                                leftCutoutHeightDp = detected.leftHeightDp ?: latest.quickSettings.headerBanner.leftCutoutHeightDp
-                                                            )
-                                                            val updated = latest.copy(
-                                                                quickSettings = latest.quickSettings.copy(headerBanner = nextHb)
-                                                            )
-                                                            config = updated
-                                                            ConfigStore.save(this@MainActivity, updated)
-                                                            OverlayRenderBus.updateConfig(updated)
-                                                            val datePart = if (detected.leftMarginDp != null && detected.leftWidthDp != null) {
-                                                                " · Date L=${detected.leftMarginDp}dp W=${detected.leftWidthDp}dp"
+                                            res.fold(
+                                                onSuccess = { xmlOut ->
+                                                    vm.runIo {
+                                                        val parsed = QsCutoutAligner.parseSystemUiHierarchy(xmlOut, appCtx)
+                                                        vm.postMain {
+                                                            qsCutoutDetectCountdownSec = 0
+                                                            val detected = parsed.metrics
+                                                            if (detected != null) {
+                                                                val latest = currentConfig
+                                                                val nextHb = latest.quickSettings.headerBanner.copy(
+                                                                    preserveActionButtons = true,
+                                                                    autoAlignCutout = false,
+                                                                    cutoutTopDp = detected.topDp,
+                                                                    cutoutWidthDp = detected.widthDp,
+                                                                    cutoutHeightDp = detected.heightDp,
+                                                                    cutoutRightMarginDp = detected.rightMarginDp,
+                                                                    leftCutoutLeftMarginDp = detected.leftMarginDp ?: latest.quickSettings.headerBanner.leftCutoutLeftMarginDp,
+                                                                    leftCutoutWidthDp = detected.leftWidthDp ?: latest.quickSettings.headerBanner.leftCutoutWidthDp,
+                                                                    leftCutoutHeightDp = detected.leftHeightDp ?: latest.quickSettings.headerBanner.leftCutoutHeightDp
+                                                                )
+                                                                val updated = latest.copy(
+                                                                    quickSettings = latest.quickSettings.copy(headerBanner = nextHb)
+                                                                )
+                                                                vm.saveConfigAsync(updated)
+                                                                OverlayRenderBus.updateConfig(updated)
+                                                                val datePart = if (detected.leftMarginDp != null && detected.leftWidthDp != null) {
+                                                                    " · Date L=${detected.leftMarginDp}dp W=${detected.leftWidthDp}dp"
+                                                                } else {
+                                                                    ""
+                                                                }
+                                                                val summary = "Aligned! Y=${detected.topDp}dp · W=${detected.widthDp}dp · H=${detected.heightDp}dp · R=${detected.rightMarginDp}dp$datePart"
+                                                                qsCutoutDetectStatus = parsed.note?.let { "$summary ($it)" } ?: summary
+                                                                emitShadeFeedback(summary, true)
+                                                                Toast.makeText(this@MainActivity, summary, Toast.LENGTH_LONG).show()
                                                             } else {
-                                                                ""
+                                                                val errMsg = parsed.errorMessage
+                                                                    ?: "Could not detect Quick Settings buttons. Pull down Quick Panel before the 5s timer ends."
+                                                                qsCutoutDetectStatus = errMsg
+                                                                emitShadeFeedback(errMsg, false)
+                                                                Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_LONG).show()
                                                             }
-                                                            val summary = "Aligned! Y=${detected.topDp}dp · W=${detected.widthDp}dp · H=${detected.heightDp}dp · R=${detected.rightMarginDp}dp$datePart"
-                                                            qsCutoutDetectStatus = parsed.note?.let { "$summary ($it)" } ?: summary
-                                                            emitShadeFeedback(summary, true)
-                                                            Toast.makeText(this@MainActivity, summary, Toast.LENGTH_LONG).show()
-                                                        } else {
-                                                            val errMsg = parsed.errorMessage
-                                                                ?: "Could not detect Quick Settings buttons. Pull down Quick Panel before the 5s timer ends."
-                                                            qsCutoutDetectStatus = errMsg
-                                                            emitShadeFeedback(errMsg, false)
-                                                            Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_LONG).show()
                                                         }
-                                                    },
-                                                    onFailure = { err ->
+                                                    }
+                                                },
+                                                onFailure = { err ->
+                                                    vm.postMain {
+                                                        qsCutoutDetectCountdownSec = 0
                                                         val errMsg = "Shizuku scan failed: ${err.message ?: "Unknown error"}"
                                                         qsCutoutDetectStatus = errMsg
                                                         emitShadeFeedback(errMsg, false)
                                                         Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_LONG).show()
                                                     }
-                                                )
-                                            }
+                                                }
+                                            )
                                         }
                                     }
                                 }
@@ -879,35 +825,37 @@ class MainActivity : ComponentActivity() {
                             mainUiHandler.postDelayed(ticker, 1000L)
                         }
                     },
-                    onDismissShadeFeedback = { shadeFeedbackMessage = null },
+                    onDismissShadeFeedback = { vm.dismissShadeFeedback() },
                     onSaveUserPreset = { name ->
-                        userPresets = ConfigStore.saveUserPreset(this@MainActivity, name, config)
-                        AutomationShortcutManager.syncDynamicShortcuts(this@MainActivity)
-                        emitShadeFeedback("Saved preset '${name.trim().ifBlank { "My Preset" }}'!", true)
+                        vm.saveUserPreset(name, vm.config.value) { displayName ->
+                            emitShadeFeedback("Saved preset '$displayName'!", true)
+                        }
                     },
                     onApplyUserPreset = { preset ->
-                        runCatching {
-                            val parsed = ConfigStore.fromJson(preset.configJson)
-                            applyBulkConfig(parsed)
-                            emitShadeFeedback("Applied saved preset '${preset.name}'.", true)
-                        }.onFailure { err ->
-                            emitShadeFeedback("Could not apply preset: ${err.message}", false)
+                        vm.runIo {
+                            val res = runCatching { ConfigStore.fromJson(preset.configJson) }
+                            vm.postMain {
+                                res.fold(
+                                    onSuccess = { parsed ->
+                                        applyBulkConfig(parsed)
+                                        emitShadeFeedback("Applied saved preset '${preset.name}'.", true)
+                                    },
+                                    onFailure = { err ->
+                                        emitShadeFeedback("Could not apply preset: ${err.message}", false)
+                                    }
+                                )
+                            }
                         }
                     },
                     onDeleteUserPreset = { id ->
-                        userPresets = ConfigStore.deleteUserPreset(this@MainActivity, id)
-                        autoSwitchConfig = ConfigStore.loadAutoSwitchConfig(this@MainActivity)
-                        AutomationShortcutManager.syncDynamicShortcuts(this@MainActivity)
-                        emitShadeFeedback("Deleted saved preset.", true)
+                        vm.deleteUserPreset(id) {
+                            emitShadeFeedback("Deleted saved preset.", true)
+                        }
                     },
                     onUpdateAutoSwitchConfig = { nextRule ->
                         val prevRule = autoSwitchConfig
-                        autoSwitchConfig = nextRule
-                        ConfigStore.saveAutoSwitchConfig(this@MainActivity, nextRule)
-                        if (!nextRule.enabled) {
-                            autoSwitchLastName = ""
-                            autoSwitchLastMs = 0L
-                        } else {
+                        vm.updateAutoSwitchConfig(nextRule)
+                        if (nextRule.enabled) {
                             val activeSlot = PresetAutoSwitchEngine.resolveActiveSlot(this@MainActivity, nextRule)
                             val prevActiveRef = if (activeSlot == "dark") prevRule.darkPresetRef else prevRule.lightPresetRef
                             val nextActiveRef = if (activeSlot == "dark") nextRule.darkPresetRef else nextRule.lightPresetRef
@@ -917,159 +865,232 @@ class MainActivity : ComponentActivity() {
                                 prevRule.nightStartMinute != nextRule.nightStartMinute ||
                                 prevActiveRef != nextActiveRef
                             if (shouldApplyNow && nextActiveRef.isNotBlank()) {
-                                PresetAutoSwitchEngine.evaluateAndResolveSwitch(
-                                    context = this@MainActivity,
-                                    currentConfig = currentConfig,
-                                    force = true
-                                )?.let { (switchedCfg, label) ->
-                                    applyBulkConfig(switchedCfg)
-                                    autoSwitchLastName = label
-                                    autoSwitchLastMs = ConfigStore.getLastAutoSwitchAppliedMs(this@MainActivity)
-                                    emitShadeFeedback("Auto-Switch applied '$label'.", true)
+                                val snapshotCfg = currentConfig
+                                vm.runIo {
+                                    val switched = PresetAutoSwitchEngine.evaluateAndResolveSwitch(
+                                        context = appCtx,
+                                        currentConfig = snapshotCfg,
+                                        force = true
+                                    )
+                                    val appliedMs = if (switched != null) ConfigStore.getLastAutoSwitchAppliedMs(appCtx) else 0L
+                                    vm.postMain {
+                                        switched?.let { (switchedCfg, label) ->
+                                            applyBulkConfig(switchedCfg)
+                                            vm.updateAutoSwitchLast(label, appliedMs)
+                                            emitShadeFeedback("Auto-Switch applied '$label'.", true)
+                                        }
+                                    }
                                 }
                             }
                         }
                     },
                     onApplyAutoSwitchNow = {
                         val rule = autoSwitchConfig
-                        val eval = PresetAutoSwitchEngine.evaluate(this@MainActivity, rule, userPresets)
+                        val presetsSnapshot = userPresets
+                        val snapshotCfg = currentConfig
+                        val eval = PresetAutoSwitchEngine.evaluate(this@MainActivity, rule, presetsSnapshot)
                         if (eval.targetRef.isBlank()) {
                             emitShadeFeedback(
                                 "No preset assigned for ${if (eval.activeSlot == "dark") "Dark / Night" else "Light / Day"} yet.",
                                 false
                             )
                         } else {
-                            val built = PresetAutoSwitchEngine.buildSwitchedConfig(
-                                ref = eval.targetRef,
-                                currentConfig = currentConfig,
-                                userPresets = userPresets,
-                                preserveCalibrationAndPersonal = rule.preserveCalibrationAndPersonal
-                            )
-                            if (built != null) {
-                                val (switchedCfg, label) = built
-                                applyBulkConfig(switchedCfg)
-                                ConfigStore.recordAutoSwitchApplied(this@MainActivity, eval.activeSlot, label)
-                                autoSwitchLastName = label
-                                autoSwitchLastMs = ConfigStore.getLastAutoSwitchAppliedMs(this@MainActivity)
-                                emitShadeFeedback("Applied matching preset '$label'!", true)
-                            } else {
-                                emitShadeFeedback("Selected preset could not be loaded.", false)
+                            vm.runIo {
+                                val built = PresetAutoSwitchEngine.buildSwitchedConfig(
+                                    ref = eval.targetRef,
+                                    currentConfig = snapshotCfg,
+                                    userPresets = presetsSnapshot,
+                                    preserveCalibrationAndPersonal = rule.preserveCalibrationAndPersonal
+                                )
+                                val appliedMs = if (built != null) {
+                                    val nowMs = System.currentTimeMillis()
+                                    ConfigStore.recordAutoSwitchApplied(appCtx, eval.activeSlot, built.second, nowMs)
+                                    nowMs
+                                } else {
+                                    0L
+                                }
+                                vm.postMain {
+                                    if (built != null) {
+                                        val (switchedCfg, label) = built
+                                        applyBulkConfig(switchedCfg)
+                                        vm.updateAutoSwitchLast(label, appliedMs)
+                                        emitShadeFeedback("Applied matching preset '$label'!", true)
+                                    } else {
+                                        emitShadeFeedback("Selected preset could not be loaded.", false)
+                                    }
+                                }
                             }
                         }
                     },
                     onShareUserPreset = { preset ->
-                        runCatching {
-                            val presetCfg = ConfigStore.fromJson(preset.configJson)
-                            val opts = ConfigShareOptions(
-                                name = preset.name,
-                                includePersonalAndCalibration = false,
-                                embedCustomBanner = false
-                            )
-                            val bundle = ConfigShareManager.buildBundleJson(this@MainActivity, presetCfg, opts)
-                            val (file, uri) = ConfigShareManager.writeTempShareFile(this@MainActivity, preset.name, bundle)
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/json"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                putExtra(Intent.EXTRA_SUBJECT, "StatusCraft Setup: ${preset.name}")
-                                putExtra(Intent.EXTRA_TEXT, "StatusCraft Studio preset '${preset.name}' — tap to import in StatusCraft Studio.")
-                                clipData = ClipData.newRawUri(file.name, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        vm.runIo {
+                            val res = runCatching {
+                                val presetCfg = ConfigStore.fromJson(preset.configJson)
+                                val opts = ConfigShareOptions(
+                                    name = preset.name,
+                                    includePersonalAndCalibration = false,
+                                    embedCustomBanner = false
+                                )
+                                val bundle = ConfigShareManager.buildBundleJson(appCtx, presetCfg, opts)
+                                ConfigShareManager.writeTempShareFile(appCtx, preset.name, bundle)
                             }
-                            startActivity(Intent.createChooser(sendIntent, "Share ${preset.name}"))
-                        }.onFailure { err ->
-                            emitShadeFeedback("Could not share preset: ${err.message}", false)
+                            vm.postMain {
+                                res.fold(
+                                    onSuccess = { (file, uri) ->
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_SUBJECT, "StatusCraft Setup: ${preset.name}")
+                                            putExtra(Intent.EXTRA_TEXT, "StatusCraft Studio preset '${preset.name}' — tap to import in StatusCraft Studio.")
+                                            clipData = ClipData.newRawUri(file.name, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(Intent.createChooser(sendIntent, "Share ${preset.name}"))
+                                    },
+                                    onFailure = { err ->
+                                        emitShadeFeedback("Could not share preset: ${err.message}", false)
+                                    }
+                                )
+                            }
                         }
                     },
                     pendingImportPreview = pendingImportPreview,
                     canUndoLastImport = preImportBackupConfig != null,
-                    onDismissImportPreview = { pendingImportPreview = null },
+                    onDismissImportPreview = { vm.setPendingImportPreview(null) },
                     onConfirmApplyImport = { parsed, keepCalibration, keepPersonal ->
-                        preImportBackupConfig = config
-                        val merged = ConfigShareManager.materializeImportConfig(
-                            context = this@MainActivity,
-                            parsed = parsed,
-                            currentConfig = config,
-                            keepDeviceCalibration = keepCalibration,
-                            keepPersonalSettings = keepPersonal
-                        )
-                        applyBulkConfig(merged)
-                        pendingImportPreview = null
-                        emitShadeFeedback("Applied '${parsed.name}'! Tap Undo in Backup & Export to revert.", true)
+                        val backup = vm.config.value
+                        vm.setPreImportBackupConfig(backup)
+                        vm.setPendingImportPreview(null)
+                        vm.runIo {
+                            val merged = ConfigShareManager.materializeImportConfig(
+                                context = appCtx,
+                                parsed = parsed,
+                                currentConfig = backup,
+                                keepDeviceCalibration = keepCalibration,
+                                keepPersonalSettings = keepPersonal
+                            )
+                            vm.postMain {
+                                applyBulkConfig(merged)
+                                emitShadeFeedback("Applied '${parsed.name}'! Tap Undo in Backup & Export to revert.", true)
+                            }
+                        }
                     },
                     onSaveImportAsPreset = { parsed, keepCalibration, keepPersonal ->
-                        val merged = ConfigShareManager.materializeImportConfig(
-                            context = this@MainActivity,
-                            parsed = parsed,
-                            currentConfig = config,
-                            keepDeviceCalibration = keepCalibration,
-                            keepPersonalSettings = keepPersonal
-                        )
-                        userPresets = ConfigStore.saveUserPreset(this@MainActivity, parsed.name, merged)
-                        AutomationShortcutManager.syncDynamicShortcuts(this@MainActivity)
-                        pendingImportPreview = null
-                        emitShadeFeedback("Saved '${parsed.name}' to My Saved Presets!", true)
+                        val currentCfg = vm.config.value
+                        vm.setPendingImportPreview(null)
+                        vm.runIo {
+                            val merged = ConfigShareManager.materializeImportConfig(
+                                context = appCtx,
+                                parsed = parsed,
+                                currentConfig = currentCfg,
+                                keepDeviceCalibration = keepCalibration,
+                                keepPersonalSettings = keepPersonal
+                            )
+                            val updated = ConfigStore.saveUserPreset(appCtx, parsed.name, merged)
+                            runCatching { AutomationShortcutManager.syncDynamicShortcuts(appCtx) }
+                            vm.postMain {
+                                vm.setUserPresets(updated)
+                                emitShadeFeedback("Saved '${parsed.name}' to My Saved Presets!", true)
+                            }
+                        }
                     },
                     onUndoLastImport = {
                         val prev = preImportBackupConfig
                         if (prev != null) {
                             applyBulkConfig(prev)
-                            preImportBackupConfig = null
+                            vm.setPreImportBackupConfig(null)
                             emitShadeFeedback("Restored your previous StatusCraft setup!", true)
                         }
                     },
                     onShareConfigFile = { options ->
-                        runCatching {
-                            val bundle = ConfigShareManager.buildBundleJson(this@MainActivity, config, options)
-                            val title = options.name.trim().ifBlank { "StatusCraft Setup" }
-                            val (file, uri) = ConfigShareManager.writeTempShareFile(this@MainActivity, title, bundle)
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/json"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                putExtra(Intent.EXTRA_SUBJECT, "StatusCraft Setup: $title")
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "StatusCraft Studio setup '$title' — open this file with StatusCraft Studio to import."
-                                )
-                                clipData = ClipData.newRawUri(file.name, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val currentCfg = vm.config.value
+                        val title = options.name.trim().ifBlank { "StatusCraft Setup" }
+                        vm.runIo {
+                            val res = runCatching {
+                                val bundle = ConfigShareManager.buildBundleJson(appCtx, currentCfg, options)
+                                ConfigShareManager.writeTempShareFile(appCtx, title, bundle)
                             }
-                            startActivity(Intent.createChooser(sendIntent, "Share $title"))
-                        }.onFailure { err ->
-                            emitShadeFeedback("Share file failed: ${err.message}", false)
+                            vm.postMain {
+                                res.fold(
+                                    onSuccess = { (file, uri) ->
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_SUBJECT, "StatusCraft Setup: $title")
+                                            putExtra(
+                                                Intent.EXTRA_TEXT,
+                                                "StatusCraft Studio setup '$title' — open this file with StatusCraft Studio to import."
+                                            )
+                                            clipData = ClipData.newRawUri(file.name, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(Intent.createChooser(sendIntent, "Share $title"))
+                                    },
+                                    onFailure = { err ->
+                                        emitShadeFeedback("Share file failed: ${err.message}", false)
+                                    }
+                                )
+                            }
                         }
                     },
                     onSaveConfigFile = { options ->
-                        runCatching {
-                            val bundle = ConfigShareManager.buildBundleJson(this@MainActivity, config, options)
-                            pendingSaveBundleJson = bundle
-                            createDocumentLauncher.launch(ConfigShareManager.suggestedFileName(options.name))
-                        }.onFailure { err ->
-                            pendingSaveBundleJson = null
-                            emitShadeFeedback("Could not start file save: ${err.message}", false)
+                        val currentCfg = vm.config.value
+                        vm.runIo {
+                            val res = runCatching {
+                                ConfigShareManager.buildBundleJson(appCtx, currentCfg, options)
+                            }
+                            vm.postMain {
+                                res.fold(
+                                    onSuccess = { bundle ->
+                                        vm.setPendingSaveBundleJson(bundle)
+                                        createDocumentLauncher.launch(ConfigShareManager.suggestedFileName(options.name))
+                                    },
+                                    onFailure = { err ->
+                                        vm.setPendingSaveBundleJson(null)
+                                        emitShadeFeedback("Could not start file save: ${err.message}", false)
+                                    }
+                                )
+                            }
                         }
                     },
                     onCopyShareCode = { options ->
-                        runCatching {
-                            val code = ConfigShareManager.buildCompactShareCode(config, options)
-                            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("StatusCraft Share Code", code))
-                            emitShadeFeedback("Copied compact Share Code (${code.length} chars) to clipboard!", true)
-                        }.onFailure { err ->
-                            emitShadeFeedback("Could not build share code: ${err.message}", false)
+                        val currentCfg = vm.config.value
+                        vm.runIo {
+                            val res = runCatching { ConfigShareManager.buildCompactShareCode(currentCfg, options) }
+                            vm.postMain {
+                                res.fold(
+                                    onSuccess = { code ->
+                                        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("StatusCraft Share Code", code))
+                                        emitShadeFeedback("Copied compact Share Code (${code.length} chars) to clipboard!", true)
+                                    },
+                                    onFailure = { err ->
+                                        emitShadeFeedback("Could not build share code: ${err.message}", false)
+                                    }
+                                )
+                            }
                         }
                     },
                     onShareShareCode = { options ->
-                        runCatching {
-                            val msg = ConfigShareManager.buildShareCodeMessage(config, options)
-                            val title = options.name.trim().ifBlank { "StatusCraft Setup" }
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "StatusCraft Setup: $title")
-                                putExtra(Intent.EXTRA_TEXT, msg)
+                        val currentCfg = vm.config.value
+                        val title = options.name.trim().ifBlank { "StatusCraft Setup" }
+                        vm.runIo {
+                            val res = runCatching { ConfigShareManager.buildShareCodeMessage(currentCfg, options) }
+                            vm.postMain {
+                                res.fold(
+                                    onSuccess = { msg ->
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "StatusCraft Setup: $title")
+                                            putExtra(Intent.EXTRA_TEXT, msg)
+                                        }
+                                        startActivity(Intent.createChooser(sendIntent, "Share Setup Code"))
+                                    },
+                                    onFailure = { err ->
+                                        emitShadeFeedback("Could not share code: ${err.message}", false)
+                                    }
+                                )
                             }
-                            startActivity(Intent.createChooser(sendIntent, "Share Setup Code"))
-                        }.onFailure { err ->
-                            emitShadeFeedback("Could not share code: ${err.message}", false)
                         }
                     },
                     onImportFromClipboard = {
@@ -1116,8 +1137,7 @@ class MainActivity : ComponentActivity() {
                                                 resolvedLocationName = geo.displayName
                                             )
                                             val nextCfg = currentConfig.copy(weatherBadge = updatedWb)
-                                            config = nextCfg
-                                            ConfigStore.save(this@MainActivity, nextCfg)
+                                            vm.saveConfigAsync(nextCfg)
                                             OverlayRenderBus.updateConfig(nextCfg)
                                             LiveWeatherRepository.fetchWeather(
                                                 context = this@MainActivity,
@@ -1164,10 +1184,9 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onUpdateConfig = { next: StatusBarConfig ->
-                        val prev = config
-                        config = next
+                        val prev = vm.config.value
+                        vm.scheduleConfigSave(next)
                         OverlayRenderBus.updateConfig(next)
-                        scheduleConfigSave(next)
                         if (next.weatherBadge.enabled && (
                                 !prev.weatherBadge.enabled ||
                                     next.weatherBadge.locationMode != prev.weatherBadge.locationMode
@@ -1285,7 +1304,8 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             } else {
                                                 val builtIn = StatusBarConfig.SAMSUNG_QS_INDICATOR_SLOTS.toSet()
-                                                val existingExtra = config.quickSettings.extraHiddenSlots
+                                                val latestCfg = vm.config.value
+                                                val existingExtra = latestCfg.quickSettings.extraHiddenSlots
                                                     .map { it.trim().lowercase() }
                                                     .toSet()
                                                 val newlyDiscovered = found.filter { it !in builtIn && it !in existingExtra }
@@ -1295,12 +1315,11 @@ class MainActivity : ComponentActivity() {
                                                         true
                                                     )
                                                 } else {
-                                                    val merged = (config.quickSettings.extraHiddenSlots + newlyDiscovered).distinct()
-                                                    val updated = config.copy(
-                                                        quickSettings = config.quickSettings.copy(extraHiddenSlots = merged)
+                                                    val merged = (latestCfg.quickSettings.extraHiddenSlots + newlyDiscovered).distinct()
+                                                    val updated = latestCfg.copy(
+                                                        quickSettings = latestCfg.quickSettings.copy(extraHiddenSlots = merged)
                                                     )
-                                                    config = updated
-                                                    ConfigStore.save(this@MainActivity, updated)
+                                                    vm.saveConfigAsync(updated)
                                                     OverlayRenderBus.updateConfig(updated)
                                                     if (StatusBarOverlayService.isRunning && updated.autoHideStockIcons) {
                                                         val yielding = updated.shouldYieldLeftToNativeNowBar(
@@ -1361,23 +1380,24 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onOpenAccessibilitySettings = {
-                        statusMessage = "Turn on 'StatusCraft Quick Settings Overlay' under Installed apps."
+                        vm.setStatusMessage("Turn on 'StatusCraft Quick Settings Overlay' under Installed apps.")
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
                     onResetConfig = {
-                        config = ConfigStore.resetToExported(this@MainActivity)
-                        statusMessage = "Reset settings to exported web studio configuration."
+                        val defaultCfg = ConfigStore.defaultExportedConfig()
+                        applyBulkConfig(defaultCfg)
+                        vm.setStatusMessage("Reset settings to exported web studio configuration.")
                     },
                     onAuthorizeShizuku = {
                         if (!shizukuBridge.isShizukuAvailable()) {
-                            statusMessage = "Start Shizuku via Wireless Debugging first."
+                            vm.setStatusMessage("Start Shizuku via Wireless Debugging first.")
                         } else {
                             shizukuBridge.requestPermission()
                         }
                     },
                     onApplyBlacklist = {
                         if (!shizukuBridge.hasShizukuPermission()) {
-                            statusMessage = "Authorize Shizuku first."
+                            vm.setStatusMessage("Authorize Shizuku first.")
                         } else {
                             val yielding = config.shouldYieldLeftToNativeNowBar(
                                 hasLiveActivity = StatusCraftNotificationListener.hasNativeNowBarActivity,
@@ -1393,9 +1413,11 @@ class MainActivity : ComponentActivity() {
                                 includePixelBatteryKey = config.quickSettings.pixelCompat
                             ) { res ->
                                 runOnUiThread {
-                                    statusMessage = res.fold(
-                                        onSuccess = { "Applied icon_blacklist via Shizuku!" },
-                                        onFailure = { "Shizuku error: ${it.message}" }
+                                    vm.setStatusMessage(
+                                        res.fold(
+                                            onSuccess = { "Applied icon_blacklist via Shizuku!" },
+                                            onFailure = { "Shizuku error: ${it.message}" }
+                                        )
                                     )
                                 }
                             }
@@ -1403,7 +1425,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onHideSystemIconsCmd = {
                         if (!shizukuBridge.hasShizukuPermission()) {
-                            statusMessage = "Authorize Shizuku first."
+                            vm.setStatusMessage("Authorize Shizuku first.")
                         } else {
                             val yielding = config.shouldYieldLeftToNativeNowBar(
                                 hasLiveActivity = StatusCraftNotificationListener.hasNativeNowBarActivity,
@@ -1415,9 +1437,11 @@ class MainActivity : ComponentActivity() {
                                 hideNotifications = config.shouldReplaceStockNotifications() && !yielding
                             ) { res ->
                                 runOnUiThread {
-                                    statusMessage = res.fold(
-                                        onSuccess = { "Hidden stock status bar icons via cmd statusbar!" },
-                                        onFailure = { "Shizuku error: ${it.message}" }
+                                    vm.setStatusMessage(
+                                        res.fold(
+                                            onSuccess = { "Hidden stock status bar icons via cmd statusbar!" },
+                                            onFailure = { "Shizuku error: ${it.message}" }
+                                        )
                                     )
                                 }
                             }
@@ -1425,13 +1449,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onRestoreSystemIconsCmd = {
                         if (!shizukuBridge.hasShizukuPermission()) {
-                            statusMessage = "Authorize Shizuku first."
+                            vm.setStatusMessage("Authorize Shizuku first.")
                         } else {
                             shizukuBridge.restoreSystemIconsAndroid17 { res ->
                                 runOnUiThread {
-                                    statusMessage = res.fold(
-                                        onSuccess = { "Restored stock system icons via cmd statusbar." },
-                                        onFailure = { "Shizuku error: ${it.message}" }
+                                    vm.setStatusMessage(
+                                        res.fold(
+                                            onSuccess = { "Restored stock system icons via cmd statusbar." },
+                                            onFailure = { "Shizuku error: ${it.message}" }
+                                        )
                                     )
                                 }
                             }
@@ -1439,19 +1465,21 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleOverlay = {
                         if (StatusBarOverlayService.isRunning) {
-                            ConfigStore.setOverlayDesired(this@MainActivity, false)
+                            vm.runIo { ConfigStore.setOverlayDesired(appCtx, false) }
                             stopService(Intent(this@MainActivity, StatusBarOverlayService::class.java))
                             if (config.autoHideStockIcons && shizukuBridge.hasShizukuPermission()) {
                                 shizukuBridge.restoreStockStatusBar { res ->
                                     runOnUiThread {
-                                        statusMessage = res.fold(
-                                            onSuccess = { "Overlay stopped · stock icons restored." },
-                                            onFailure = { "Overlay stopped (restore error: ${it.message})" }
+                                        vm.setStatusMessage(
+                                            res.fold(
+                                                onSuccess = { "Overlay stopped · stock icons restored." },
+                                                onFailure = { "Overlay stopped (restore error: ${it.message})" }
+                                            )
                                         )
                                     }
                                 }
                             } else {
-                                statusMessage = "Overlay service stopped."
+                                vm.setStatusMessage("Overlay service stopped.")
                             }
                         } else if (
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -1463,28 +1491,30 @@ class MainActivity : ComponentActivity() {
                             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
                             startOverlayFlow(config) { msg ->
-                                statusMessage = msg
+                                vm.setStatusMessage(msg)
                             }
                         }
                     },
                     onRestoreStock = {
-                        ConfigStore.setOverlayDesired(this@MainActivity, false)
+                        vm.runIo { ConfigStore.setOverlayDesired(appCtx, false) }
                         stopService(Intent(this@MainActivity, StatusBarOverlayService::class.java))
                         if (shizukuBridge.hasShizukuPermission()) {
                             shizukuBridge.restoreStockStatusBar { res ->
                                 runOnUiThread {
-                                    statusMessage = res.fold(
-                                        onSuccess = { "Restored stock status bar icons." },
-                                        onFailure = { "Error restoring: ${it.message}" }
+                                    vm.setStatusMessage(
+                                        res.fold(
+                                            onSuccess = { "Restored stock status bar icons." },
+                                            onFailure = { "Error restoring: ${it.message}" }
+                                        )
                                     )
                                 }
                             }
                         } else {
-                            statusMessage = "Overlay stopped. Authorize Shizuku to restore icons."
+                            vm.setStatusMessage("Overlay stopped. Authorize Shizuku to restore icons.")
                         }
                     },
                     onPickSvgSlot = { slot ->
-                        pendingSvgSlot = slot
+                        vm.setPendingSvgSlot(slot)
                         svgPickerLauncher.launch(arrayOf("image/svg+xml", "text/xml", "*/*"))
                     },
                     onShareText = { filename, text ->
@@ -1498,7 +1528,7 @@ class MainActivity : ComponentActivity() {
                     onCopyText = { label, text ->
                         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText(label, text))
-                        statusMessage = "Copied $label to clipboard."
+                        vm.setStatusMessage("Copied $label to clipboard.")
                     }
                 )
             }
@@ -1603,9 +1633,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         qsCutoutDetectRunnable?.let { mainUiHandler.removeCallbacks(it) }
         qsCutoutDetectRunnable = null
-        flushPendingConfigSave()
+        viewModel.flushPendingConfigSave()
         mainUiHandler.removeCallbacksAndMessages(null)
-        configSaveExecutor.shutdown()
         super.onDestroy()
         shizukuBridge.release()
     }
