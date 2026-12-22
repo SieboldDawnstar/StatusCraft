@@ -1142,24 +1142,24 @@ class QuickSettingsOverlayService : AccessibilityService() {
         val openIsland = islandAlertView
         if (openIsland != null) {
             val di = snap.config.dynamicIsland
-            val isDemo = islandAlertCurrent?.isTestDemo == true
-            val shouldYieldIsland = _shadeExpandedFlow.value ||
+            val current = islandAlertCurrent
+            val isDemo = current?.isTestDemo == true
+            val isSysEvent = current?.isSystemEvent == true
+            val shouldYieldIsland = (_shadeExpandedFlow.value && !isSysEvent && !isDemo) ||
                 (!snap.running && !isDemo) ||
                 (!di.enabled && !isDemo) ||
                 (isKeyguardNow && di.hideOnLockScreen && !isDemo) ||
                 (di.hideInFullscreen && OverlayRenderBus.fullscreenActive && !isDemo)
             if (shouldYieldIsland) {
                 dismissDynamicIslandAlert(animated = false)
-            } else {
-                islandAlertCurrent?.let { current ->
-                    openIsland.bindAlert(
-                        alert = current,
-                        cfg = di,
-                        redactSensitiveContent = isKeyguardNow && di.hideContentOnLockScreen && !current.isTestDemo,
-                        resetExpansion = false,
-                        queuedCount = islandAlertQueue.size
-                    )
-                }
+            } else if (current != null && !isSysEvent) {
+                openIsland.bindAlert(
+                    alert = current,
+                    cfg = di,
+                    redactSensitiveContent = isKeyguardNow && di.hideContentOnLockScreen && !current.isTestDemo && !current.isSystemEvent,
+                    resetExpansion = false,
+                    queuedCount = islandAlertQueue.size
+                )
             }
         }
         syncQuickTapStrip(effSnap, contextHidden, isKeyguardNow)
@@ -3335,21 +3335,37 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
     private fun advanceOrDismissDynamicIslandAlert(animated: Boolean) {
         val di = OverlayRenderBus.snapshot.config.dynamicIsland
-        if (di.enableAlertQueue && islandAlertQueue.isNotEmpty()) {
-            val next = islandAlertQueue.removeFirst()
-            val existing = islandAlertView
-            if (existing != null && !islandAlertDismissing) {
-                val isKeyguardNow = OverlayRenderBus.lockScreenActive || isSystemKeyguardLocked()
-                val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !next.isTestDemo && !next.isSystemEvent
-                islandAlertCurrent = next
-                updateIslandAlertWindowWidth(next, di)
-                existing.bindAlert(next, di, redactContent, resetExpansion = true, queuedCount = islandAlertQueue.size)
-                existing.playUpdatePulseAnimation()
-                scheduleDynamicIslandAutoHide(next, di, extended = false)
+        if (islandAlertQueue.isNotEmpty()) {
+            val next = if (_shadeExpandedFlow.value) {
+                val idx = islandAlertQueue.indexOfFirst { it.isSystemEvent || it.isIncomingCall }
+                if (idx >= 0) {
+                    islandAlertQueue.removeAt(idx)
+                } else {
+                    islandAlertQueue.clear()
+                    null
+                }
+            } else if (di.enableAlertQueue) {
+                islandAlertQueue.removeFirst()
+            } else {
+                // Even if user disabled general alert queueing, flush a notification deferred solely
+                // so it wouldn't clobber an active system event pill.
+                islandAlertQueue.removeFirst()
+            }
+            if (next != null) {
+                val existing = islandAlertView
+                if (existing != null && !islandAlertDismissing) {
+                    val isKeyguardNow = OverlayRenderBus.lockScreenActive || isSystemKeyguardLocked()
+                    val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !next.isTestDemo && !next.isSystemEvent
+                    islandAlertCurrent = next
+                    updateIslandAlertWindowWidth(next, di)
+                    existing.bindAlert(next, di, redactContent, resetExpansion = true, queuedCount = islandAlertQueue.size)
+                    existing.playUpdatePulseAnimation()
+                    scheduleDynamicIslandAutoHide(next, di, extended = false)
+                    return
+                }
+                showDynamicIslandAlert(next, di, forceShow = true)
                 return
             }
-            showDynamicIslandAlert(next, di, forceShow = true)
-            return
         }
         dismissDynamicIslandAlert(animated = animated)
     }
@@ -3360,7 +3376,10 @@ class QuickSettingsOverlayService : AccessibilityService() {
         forceShow: Boolean
     ) {
         if (!forceShow) {
-            if (_shadeExpandedFlow.value || isDisplayOffOrDozeNow()) return
+            if (isDisplayOffOrDozeNow()) return
+            // Hardware system events (Ringer / Bluetooth / Charging) are compact cutout pills
+            // that should still surface when toggled from Quick Settings tiles or while shade is open.
+            if (_shadeExpandedFlow.value && !alert.isSystemEvent && !alert.isIncomingCall) return
             val isKeyguardNow = OverlayRenderBus.lockScreenActive || isSystemKeyguardLocked()
             if (isKeyguardNow && di.hideOnLockScreen && !alert.isIncomingCall) return
             if (di.hideInFullscreen && OverlayRenderBus.fullscreenActive && !alert.isIncomingCall) return
@@ -3381,6 +3400,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 current.key == alert.key ||
                     (alert.isSystemEvent && current.isSystemEvent && alert.systemEventType == current.systemEventType)
                 )
+            // Never let a concurrent regular notification (e.g. Google Fast Pair or charging
+            // notification) immediately overwrite an active hardware system event pill.
+            if (!forceShow && !alert.isIncomingCall && !sameSlot && current != null &&
+                current.isSystemEvent && !alert.isSystemEvent
+            ) {
+                enqueueDynamicIslandAlert(alert)
+                return
+            }
             val shouldQueue = !forceShow &&
                 !alert.isIncomingCall &&
                 !sameSlot &&
@@ -3391,6 +3418,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
             if (shouldQueue) {
                 enqueueDynamicIslandAlert(alert)
                 return
+            }
+            if (!forceShow && current != null && !current.isSystemEvent && !current.isIncomingCall &&
+                alert.isSystemEvent && di.enableAlertQueue
+            ) {
+                if (islandAlertQueue.none { it.key == current.key }) {
+                    while (islandAlertQueue.size >= 6) {
+                        islandAlertQueue.removeLast()
+                    }
+                    islandAlertQueue.addFirst(current)
+                }
             }
             islandAlertCurrent = alert
             updateIslandAlertWindowWidth(alert, di)
@@ -3782,10 +3819,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
 
         val isOneUi95 = di.compactLiveStyle == "oneui95_now_island"
-        val secondary = if (!isOneUi95 && di.showSplitBubble && pills.size >= 2) {
-            pills.firstOrNull { it.notificationKey != primary.notificationKey }
-        } else {
-            null
+        val secondary = when {
+            flashlightPill != null && primary.notificationKey != ISLAND_FLASHLIGHT_KEY -> flashlightPill
+            !isOneUi95 && di.showSplitBubble && pills.size >= 2 ->
+                pills.firstOrNull { it.notificationKey != primary.notificationKey }
+            else -> null
         }
         val bridgeWidthPx = if (isOneUi95) {
             (resolveCenterCutoutWidthPx() + dp(6)).coerceIn(dp(26), dp(48))

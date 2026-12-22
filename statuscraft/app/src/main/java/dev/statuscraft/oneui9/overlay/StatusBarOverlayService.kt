@@ -776,8 +776,14 @@ class StatusBarOverlayService : Service() {
     private var hasInitializedBluetoothState: Boolean = false
     private var hasInitializedRingerState: Boolean = false
     private var lastObservedBtDeviceName: String = ""
+    private val lastEmittedBtEventByAddress = HashMap<String, Long>()
+    private var lastEmittedBtDeviceAddress: String = ""
+    private var lastEmittedBtDeviceName: String = ""
+    private var lastEmittedBtEventElapsedMs: Long = 0L
+    private var lastEmittedBtBattery: Int = -1
     private var lastChargingEventElapsedMs: Long = 0L
     private var lastChargingEmittedWatts: Float = 0f
+    private var pendingChargingEventAtMs: Long = 0L
     private val chargingWattRecheckRunnable = Runnable {
         if (!isCharging || isBatteryFull || !screenOn) return@Runnable
         val di = config.dynamicIsland
@@ -1730,34 +1736,59 @@ class StatusBarOverlayService : Service() {
         )
     }
 
+    private fun triggerChargingIslandEventIfEligible(sampledWatts: Float) {
+        if (!config.dynamicIsland.enabled || !config.dynamicIsland.showChargingEvent) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastChargingEventElapsedMs > 1800L) {
+            lastChargingEventElapsedMs = now
+            lastChargingEmittedWatts = sampledWatts
+            emitChargingIslandEvent(sampledWatts)
+            mainHandler.removeCallbacks(chargingWattRecheckRunnable)
+            mainHandler.postDelayed(chargingWattRecheckRunnable, 1400L)
+        }
+    }
+
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val prevShowTemp = StatusBarRenderer.shouldShowBatteryTemperature(config, cachedSimState)
             val prevShowWatts = StatusBarRenderer.shouldShowChargingWattage(config, cachedSimState)
             val wasCharging = isCharging
-            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
-            val voltage = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
-            if (level >= 0 && scale > 0) {
-                batteryPct = (level * 100) / scale
+            val isPowerConnectedAction = intent.action == Intent.ACTION_POWER_CONNECTED
+            if (isPowerConnectedAction) {
+                isCharging = true
+            } else {
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
+                val voltage = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+                if (level >= 0 && scale > 0) {
+                    batteryPct = (level * 100) / scale
+                }
+                if (tempTenths > 0) {
+                    batteryTemperatureC = tempTenths / 10
+                }
+                if (voltage > 0) {
+                    batteryVoltageMv = voltage
+                }
+                isBatteryFull = status == BatteryManager.BATTERY_STATUS_FULL
+                isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    isBatteryFull ||
+                    (plugged && status != BatteryManager.BATTERY_STATUS_DISCHARGING)
             }
-            if (tempTenths > 0) {
-                batteryTemperatureC = tempTenths / 10
-            }
-            if (voltage > 0) {
-                batteryVoltageMv = voltage
-            }
-            isBatteryFull = status == BatteryManager.BATTERY_STATUS_FULL
-            isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || isBatteryFull
             val firstInit = !hasInitializedBatteryState
             hasInitializedBatteryState = true
             if (!isCharging) {
                 mainHandler.removeCallbacks(chargingWattRecheckRunnable)
                 lastChargingEmittedWatts = 0f
+                pendingChargingEventAtMs = 0L
             }
+            val newlyPlugged = (!firstInit && !wasCharging && isCharging) || isPowerConnectedAction
             if (!screenOn) {
+                if (newlyPlugged && config.dynamicIsland.enabled && config.dynamicIsland.showChargingEvent) {
+                    pendingChargingEventAtMs = SystemClock.elapsedRealtime()
+                }
                 chargingWatts = 0f
                 stopWattageTicker()
                 pendingScreenOnRefresh = true
@@ -1769,15 +1800,9 @@ class StatusBarOverlayService : Service() {
                 0f
             }
             chargingWatts = if (config.batteryTelemetry.showChargingWattage) sampledNow else 0f
-            if (!firstInit && !wasCharging && isCharging && config.dynamicIsland.enabled && config.dynamicIsland.showChargingEvent) {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastChargingEventElapsedMs > 1800L) {
-                    lastChargingEventElapsedMs = now
-                    lastChargingEmittedWatts = sampledNow
-                    emitChargingIslandEvent(sampledNow)
-                    mainHandler.removeCallbacks(chargingWattRecheckRunnable)
-                    mainHandler.postDelayed(chargingWattRecheckRunnable, 1400L)
-                }
+            if (newlyPlugged) {
+                pendingChargingEventAtMs = 0L
+                triggerChargingIslandEventIfEligible(sampledNow)
             }
             syncWattageTicker()
             rebuildCachedSimState()
@@ -1852,6 +1877,14 @@ class StatusBarOverlayService : Service() {
                     fullscreenProbeView?.requestApplyInsets()
                     overlayView.invalidate()
                     logoOverlayView?.invalidate()
+                    if (screenOn && isCharging && pendingChargingEventAtMs > 0L) {
+                        val ageMs = SystemClock.elapsedRealtime() - pendingChargingEventAtMs
+                        pendingChargingEventAtMs = 0L
+                        if (ageMs in 0L..4500L) {
+                            val sampledNow = if (!isBatteryFull) sampleChargingWatts(fullStatus = false) else 0f
+                            triggerChargingIslandEventIfEligible(sampledNow)
+                        }
+                    }
                     mainHandler.removeCallbacks(lockStateRecheckRunnable)
                     mainHandler.postDelayed(lockStateRecheckRunnable, 300L)
                 }
@@ -1983,12 +2016,14 @@ class StatusBarOverlayService : Service() {
                     } catch (_: Throwable) {
                         null
                     }
+                    var directConnectDevice: BluetoothDevice? = null
                     when (intent.action) {
                         BluetoothAdapter.ACTION_STATE_CHANGED -> {
                             val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                             if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
                                 observedAclAddresses.clear()
                                 observedBtBatteryByAddress.clear()
+                                lastEmittedBtEventByAddress.clear()
                             }
                         }
                         BluetoothDevice.ACTION_ACL_CONNECTED -> {
@@ -2004,11 +2039,24 @@ class StatusBarOverlayService : Service() {
                                 }
                                 observedAclAddresses.add(addr)
                             }
+                            directConnectDevice = btDev
                         }
                         BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                             btDev?.address?.let {
                                 observedAclAddresses.remove(it)
                                 observedBtBatteryByAddress.remove(it)
+                                lastEmittedBtEventByAddress.remove(it)
+                            }
+                        }
+                        ACTION_BT_A2DP_STATE_CHANGED,
+                        ACTION_BT_HEADSET_STATE_CHANGED,
+                        ACTION_BT_LE_AUDIO_STATE_CHANGED,
+                        ACTION_BT_HID_HOST_STATE_CHANGED -> {
+                            val profileState = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+                            if (profileState == BluetoothProfile.STATE_CONNECTED && btDev != null) {
+                                directConnectDevice = btDev
+                            } else if (profileState == BluetoothProfile.STATE_DISCONNECTED) {
+                                btDev?.address?.let { lastEmittedBtEventByAddress.remove(it) }
                             }
                         }
                         ACTION_BT_BATTERY_LEVEL_CHANGED -> {
@@ -2019,6 +2067,20 @@ class StatusBarOverlayService : Service() {
                                         observedBtBatteryByAddress.keys.firstOrNull()?.let { observedBtBatteryByAddress.remove(it) }
                                     }
                                     observedBtBatteryByAddress[addr] = level
+                                    val nowElapsed = SystemClock.elapsedRealtime()
+                                    if (screenOn &&
+                                        config.dynamicIsland.enabled &&
+                                        config.dynamicIsland.showBluetoothEvent &&
+                                        addr == lastEmittedBtDeviceAddress &&
+                                        lastEmittedBtBattery !in 0..100 &&
+                                        (nowElapsed - lastEmittedBtEventElapsedMs) in 0L..6000L
+                                    ) {
+                                        lastEmittedBtBattery = level
+                                        emitBluetoothIslandEvent(
+                                            deviceName = lastEmittedBtDeviceName.ifBlank { "Bluetooth Device" },
+                                            batteryPercent = level
+                                        )
+                                    }
                                 } else {
                                     observedBtBatteryByAddress.remove(addr)
                                 }
@@ -2029,6 +2091,46 @@ class StatusBarOverlayService : Service() {
                         pendingScreenOnRefresh = true
                         return
                     }
+                    if (directConnectDevice != null &&
+                        config.dynamicIsland.enabled &&
+                        config.dynamicIsland.showBluetoothEvent
+                    ) {
+                        val hasBtPerm = ContextCompat.checkSelfPermission(
+                            this@StatusBarOverlayService,
+                            Manifest.permission.BLUETOOTH_CONNECT
+                        ) == PackageManager.PERMISSION_GRANTED
+                        val devAddr = try {
+                            directConnectDevice.address?.takeIf { it.isNotBlank() }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        val devName = if (hasBtPerm) {
+                            try {
+                                directConnectDevice.name?.trim()?.takeIf { it.isNotBlank() }
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        } else {
+                            null
+                        } ?: "Bluetooth Device"
+                        val key = devAddr ?: devName.lowercase()
+                        val nowElapsed = SystemClock.elapsedRealtime()
+                        val prevEmit = lastEmittedBtEventByAddress[key] ?: 0L
+                        if (nowElapsed - prevEmit > 10_000L) {
+                            if (lastEmittedBtEventByAddress.size >= 32) {
+                                lastEmittedBtEventByAddress.entries.removeIf { nowElapsed - it.value > 30_000L }
+                            }
+                            val directBat = readDeviceBatteryLevel(directConnectDevice).takeIf { it in 0..100 }
+                                ?: devAddr?.let { observedBtBatteryByAddress[it] }?.takeIf { it in 0..100 }
+                                ?: -1
+                            lastEmittedBtEventByAddress[key] = nowElapsed
+                            lastEmittedBtDeviceAddress = devAddr.orEmpty()
+                            lastEmittedBtDeviceName = devName
+                            lastEmittedBtEventElapsedMs = nowElapsed
+                            lastEmittedBtBattery = directBat
+                            emitBluetoothIslandEvent(deviceName = devName, batteryPercent = directBat)
+                        }
+                    }
                     refreshBluetoothState(applyAndPublish = true)
                     if (intent.action != ACTION_BT_BATTERY_LEVEL_CHANGED) {
                         mainHandler.removeCallbacks(btRecheckRunnable)
@@ -2036,14 +2138,30 @@ class StatusBarOverlayService : Service() {
                         mainHandler.postDelayed(btRecheckRunnable, 1800L)
                     }
                 }
-                AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                AudioManager.RINGER_MODE_CHANGED_ACTION,
+                "android.media.INTERNAL_RINGER_MODE_CHANGED_ACTION" -> {
                     if (!screenOn) {
                         pendingScreenOnRefresh = true
                         return
                     }
                     val prevMode = volumeMode
                     val wasInit = hasInitializedRingerState
-                    refreshSecondarySystemStates()
+                    val extraMode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
+                    val resolvedRingerInt = if (extraMode in AudioManager.RINGER_MODE_SILENT..AudioManager.RINGER_MODE_NORMAL) {
+                        extraMode
+                    } else {
+                        try {
+                            (getSystemService(AUDIO_SERVICE) as? AudioManager)?.ringerMode
+                                ?: AudioManager.RINGER_MODE_NORMAL
+                        } catch (_: Throwable) {
+                            AudioManager.RINGER_MODE_NORMAL
+                        }
+                    }
+                    volumeMode = when (resolvedRingerInt) {
+                        AudioManager.RINGER_MODE_SILENT -> "mute"
+                        AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                        else -> "normal"
+                    }
                     hasInitializedRingerState = true
                     if (wasInit && prevMode != volumeMode &&
                         config.dynamicIsland.enabled && config.dynamicIsland.showRingerEvent
@@ -2189,14 +2307,19 @@ class StatusBarOverlayService : Service() {
         syncOverlayHostVisibility()
         syncLeftLogoOverlay()
         publishRenderState(layoutChanged = true)
+        val batteryFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+        }
         ContextCompat.registerReceiver(
             this,
             batteryReceiver,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            batteryFilter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         val sysFilter = IntentFilter().apply {
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction("android.media.INTERNAL_RINGER_MODE_CHANGED_ACTION")
             addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
             addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
             addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
@@ -2509,15 +2632,38 @@ class StatusBarOverlayService : Service() {
         val currentName = snap.primaryDeviceName?.trim().orEmpty()
         lastObservedBtDeviceName = if (snap.connected) currentName else ""
         hasInitializedBluetoothState = true
-        val newlyConnected = wasInit && applyAndPublish && snap.connected && (
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val newlyConnected = wasInit && snap.connected && (
             !prevConnected ||
                 (currentName.isNotBlank() && prevName.isNotBlank() && currentName != prevName)
             )
-        if (newlyConnected && screenOn && config.dynamicIsland.enabled && config.dynamicIsland.showBluetoothEvent) {
-            emitBluetoothIslandEvent(
-                deviceName = currentName.ifBlank { "Bluetooth Audio" },
-                batteryPercent = snap.primaryBatteryPercent
-            )
+        if (screenOn && config.dynamicIsland.enabled && config.dynamicIsland.showBluetoothEvent) {
+            if (newlyConnected && (nowElapsed - lastEmittedBtEventElapsedMs) > 5000L) {
+                val resolvedName = currentName.ifBlank { "Bluetooth Audio" }
+                lastEmittedBtDeviceAddress = ""
+                lastEmittedBtDeviceName = resolvedName
+                lastEmittedBtEventElapsedMs = nowElapsed
+                lastEmittedBtBattery = snap.primaryBatteryPercent
+                emitBluetoothIslandEvent(
+                    deviceName = resolvedName,
+                    batteryPercent = snap.primaryBatteryPercent
+                )
+            } else if (applyAndPublish &&
+                lastEmittedBtBattery !in 0..100 &&
+                lastEmittedBtDeviceName.isNotBlank() &&
+                (nowElapsed - lastEmittedBtEventElapsedMs) in 0L..5000L
+            ) {
+                val matchedBat = snap.connectedDevices.firstOrNull { (name, bat) ->
+                    bat in 0..100 && name.equals(lastEmittedBtDeviceName, ignoreCase = true)
+                }?.second ?: -1
+                if (matchedBat in 0..100) {
+                    lastEmittedBtBattery = matchedBat
+                    emitBluetoothIslandEvent(
+                        deviceName = lastEmittedBtDeviceName,
+                        batteryPercent = matchedBat
+                    )
+                }
+            }
         }
         if (applyAndPublish && (prevConnected != bluetoothConnected || prevBattery != bluetoothBatteryLevel)) {
             mainHandler.post {
@@ -4526,7 +4672,7 @@ class StatusBarOverlayService : Service() {
 
     private fun advanceOrDismissFallbackDynamicIslandAlert(animated: Boolean) {
         val di = config.dynamicIsland
-        if (di.enableAlertQueue && fallbackIslandAlertQueue.isNotEmpty()) {
+        if (fallbackIslandAlertQueue.isNotEmpty()) {
             val next = fallbackIslandAlertQueue.removeFirst()
             val existing = fallbackIslandView
             if (existing != null && !fallbackIslandDismissing) {
@@ -4568,6 +4714,14 @@ class StatusBarOverlayService : Service() {
                 current.key == alert.key ||
                     (alert.isSystemEvent && current.isSystemEvent && alert.systemEventType == current.systemEventType)
                 )
+            // Never let a concurrent regular notification (e.g. Fast Pair or charging notification)
+            // immediately clobber an active hardware system event pill.
+            if (!forceShow && !alert.isIncomingCall && !sameSlot && current != null &&
+                current.isSystemEvent && !alert.isSystemEvent
+            ) {
+                enqueueFallbackDynamicIslandAlert(alert)
+                return
+            }
             val shouldQueue = !forceShow &&
                 !alert.isIncomingCall &&
                 !sameSlot &&
@@ -4578,6 +4732,16 @@ class StatusBarOverlayService : Service() {
             if (shouldQueue) {
                 enqueueFallbackDynamicIslandAlert(alert)
                 return
+            }
+            if (!forceShow && current != null && !current.isSystemEvent && !current.isIncomingCall &&
+                alert.isSystemEvent && di.enableAlertQueue
+            ) {
+                if (fallbackIslandAlertQueue.none { it.key == current.key }) {
+                    while (fallbackIslandAlertQueue.size >= 6) {
+                        fallbackIslandAlertQueue.removeLast()
+                    }
+                    fallbackIslandAlertQueue.addFirst(current)
+                }
             }
             fallbackIslandCurrent = alert
             existing.bindAlert(alert, di, redactContent, resetExpansion = true)
@@ -4867,10 +5031,11 @@ class StatusBarOverlayService : Service() {
         }
 
         val isOneUi95 = di.compactLiveStyle == "oneui95_now_island"
-        val secondary = if (!isOneUi95 && di.showSplitBubble && pills.size >= 2) {
-            pills.firstOrNull { it.notificationKey != primary.notificationKey }
-        } else {
-            null
+        val secondary = when {
+            flashlightPill != null && primary.notificationKey != ISLAND_FLASHLIGHT_KEY -> flashlightPill
+            !isOneUi95 && di.showSplitBubble && pills.size >= 2 ->
+                pills.firstOrNull { it.notificationKey != primary.notificationKey }
+            else -> null
         }
         val cutoutRect = resolveFallbackCenterCutoutBoundsPx()
         val bridgeW = if (isOneUi95) {

@@ -5696,6 +5696,24 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         }
     }
 
+    private fun isSystemUiFlashlightNotification(sbn: StatusBarNotification): Boolean {
+        val pkg = sbn.packageName?.lowercase().orEmpty()
+        if (pkg != "com.android.systemui") return false
+        val notif = sbn.notification ?: return false
+        val extras = notif.extras
+        val channel = notif.channelId?.lowercase().orEmpty()
+        val tag = sbn.tag?.lowercase().orEmpty()
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.lowercase().orEmpty()
+        val chipText = extras?.getCharSequence("android.ongoingActivityNoti.chipExpandedText")
+            ?.toString()?.lowercase().orEmpty()
+        return channel == "flashlight_ongoing" ||
+            channel.contains("flashlight") ||
+            tag == "flashlight" ||
+            tag.contains("flashlight") ||
+            title.contains("flashlight") ||
+            chipText.contains("flashlight")
+    }
+
     @Suppress("DEPRECATION")
     private fun resolveLiveCandidatePriority(sbn: StatusBarNotification): Int {
         val pkg = sbn.packageName ?: return 0
@@ -5704,6 +5722,12 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val isOngoing = (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
             (notif.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
         val isPinnedNoClear = (notif.flags and Notification.FLAG_NO_CLEAR) != 0
+
+        // When Dynamic Island is enabled, StatusCraft drives its own dedicated amber Flashlight
+        // mini-pill via CameraManager.TorchCallback (ISLAND_FLASHLIGHT_KEY). Ignore Samsung SystemUI's
+        // duplicate FLASHLIGHT_ONGOING Now Bar notification so it cannot hijack primary slot 0,
+        // demote Split Scores into the secondary bubble with a Google logo, or duplicate the torch pill.
+        if (dynamicIslandEnabled && isSystemUiFlashlightNotification(sbn)) return 0
 
         // 0) Active Screen Recording (highest priority — rendered in StatusCraft's red live pill
         //    with live chronometer & stop/pause intent, unless user opts to yield to native Now Bar)

@@ -591,7 +591,13 @@ internal class DynamicIslandLiveView(
         val activitySwapped = previousKey != null && previousKey != primary.notificationKey && isAttachedToWindow
         lastPrimaryKey = primary.notificationKey
         primaryPill = primary
-        secondaryPill = if (!isOneUi95 && cfg.showSplitBubble) secondary else null
+        secondaryPill = if (secondary != null &&
+            (secondary.notificationKey == ISLAND_FLASHLIGHT_KEY || (!isOneUi95 && cfg.showSplitBubble))
+        ) {
+            secondary
+        } else {
+            null
+        }
         lastConfig = cfg
 
         val sports = primary.sportsScore
@@ -946,19 +952,39 @@ internal class DynamicIslandLiveView(
             }
         }
 
-        // Secondary split bubble with spring detach / retract animation (classic styles)
+        // Secondary split bubble with spring detach / retract animation (classic styles, plus active flashlight mini-pill)
         val sec = secondaryPill
         if (sec != null) {
             val secIsFlash = sec.notificationKey == ISLAND_FLASHLIGHT_KEY
-            val secAccent = if (secIsFlash) Color.parseColor("#F59E0B") else normalizeAccent(sec.bgColor)
+            val secSports = sec.sportsScore
+            val secSportsLogo = secSports?.team1Logo?.takeUnless { it.isRecycled }
+            val secAccent = when {
+                secIsFlash -> Color.parseColor("#F59E0B")
+                secSports != null -> SportsTeamLogoResolver.resolveTeamBrandColor(
+                    secSports.team1Name,
+                    secSports.team1Abbrev,
+                    secSports.leagueText
+                ) ?: normalizeAccent(sec.bgColor)
+                else -> normalizeAccent(sec.bgColor)
+            }
+            val secBmp = when {
+                secIsFlash -> null
+                secSportsLogo != null -> secSportsLogo
+                secSports != null -> null
+                else -> sec.appIcon ?: sec.smallIcon
+            }
+            val secInitial = when {
+                secSports != null -> secSports.team1Abbrev.take(3).ifBlank { "LIVE" }
+                else -> sec.text.firstOrNull()?.uppercaseChar()?.toString() ?: "•"
+            }
             val wasHidden = !splitBubbleShown
             splitBubbleShown = true
             splitBubble.visibility = View.VISIBLE
             applyCapsuleSurface(splitBubble, secAccent, cfg, isOval = true)
             splitIconView.setBadge(
-                bitmap = if (secIsFlash) null else (sec.appIcon ?: sec.smallIcon),
-                ringColor = Color.TRANSPARENT,
-                fallbackInitial = sec.text.firstOrNull()?.uppercaseChar()?.toString() ?: "•",
+                bitmap = secBmp,
+                ringColor = if (secIsFlash) Color.argb(175, 251, 191, 36) else Color.TRANSPARENT,
+                fallbackInitial = secInitial,
                 fallbackBg = secAccent,
                 roundedSquare = false,
                 vectorKind = if (secIsFlash) "flashlight" else null

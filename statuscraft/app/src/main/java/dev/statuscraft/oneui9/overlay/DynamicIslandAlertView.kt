@@ -1247,7 +1247,12 @@ internal class DynamicIslandAlertView(
 
     fun playUpdatePulseAnimation() {
         val target = animationTargetView ?: islandCapsule
-        target.animate().cancel()
+        pendingEnterRunnable?.let { removeCallbacks(it) }
+        pendingEnterRunnable = null
+        target.animate().setListener(null).cancel()
+        innerContent.animate().setListener(null).cancel()
+        innerContent.alpha = 1f
+        innerContent.translationY = 0f
         target.translationX = 0f
         target.translationY = 0f
         target.alpha = 1f
