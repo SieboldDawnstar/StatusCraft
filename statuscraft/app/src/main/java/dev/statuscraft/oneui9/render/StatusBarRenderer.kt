@@ -3721,7 +3721,7 @@ object StatusBarRenderer {
             return left
         }
 
-        val effectiveStyle = if (config.systemIcons.enabled && config.systemIcons.showDualSim && sim.dualSim) {
+        val effectiveStyle = if (config.systemIcons.showDualSim && sim.dualSim) {
             "stacked_dual"
         } else {
             config.signalStyle

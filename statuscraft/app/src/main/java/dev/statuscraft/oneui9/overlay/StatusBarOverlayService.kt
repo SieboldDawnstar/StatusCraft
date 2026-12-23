@@ -2684,7 +2684,7 @@ class StatusBarOverlayService : Service() {
 
     private fun refreshDualSimListener() {
         unregisterDualSimListener()
-        if (!config.systemIcons.enabled || !config.systemIcons.showDualSim) {
+        if (!config.systemIcons.showDualSim) {
             dualSim = false
             return
         }

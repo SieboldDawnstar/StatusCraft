@@ -228,21 +228,28 @@ private enum class OneUiSettingsPage(
         "Setup & Surfaces",
         "shield",
         0xFF3B82F6,
-        listOf("shizuku", "overlay", "blacklist", "hide", "stock", "calibration", "s26", "offset", "fullscreen", "immersive", "landscape", "boot", "burn-in", "oled", "contrast", "tile", "exclude", "per-app", "exclusion", "apps", "force light", "force dark", "white icons", "black icons", "icon contrast", "health", "checklist", "setup", "permissions", "battery optimization", "sleeping apps", "wizard", "onboarding", "troubleshoot")
+        listOf("shizuku", "overlay", "blacklist", "hide", "stock", "calibration", "s26", "offset", "fullscreen", "immersive", "landscape", "boot", "burn-in", "oled", "contrast", "tile", "exclude", "per-app", "exclusion", "apps", "force light", "force dark", "white icons", "black icons", "icon contrast", "health", "checklist", "setup", "permissions", "battery optimization", "sleeping apps", "wizard", "onboarding", "troubleshoot", "reset", "defaults", "restore", "mask pill")
     ),
     QUICK_SETTINGS(
-        "Quick Settings & Header Banner",
+        "QS Status Bar & Mask",
         "Setup & Surfaces",
         "layers",
         0xFF0EA5E9,
-        listOf("quick settings", "qs", "shade", "panel", "accessibility", "carry-over", "backdrop", "pixel", "aosp", "material you", "mask", "header image", "banner", "webp", "gradient", "cutout", "dpi", "date", "shadow", "header clock", "clock", "font", "ttf")
+        listOf("quick settings", "qs", "shade", "panel", "accessibility", "carry-over", "stock shade", "backdrop", "pixel", "aosp", "material you", "mask", "hide stock", "quickstar")
+    ),
+    QS_HEADER_BANNER(
+        "QS Header Banner & Clock",
+        "Setup & Surfaces",
+        "banner",
+        0xFF0284C7,
+        listOf("header banner", "header image", "banner", "gallery", "auto-rotate", "rotate", "webp", "gradient", "cutout", "dpi", "date", "date cover", "shadow", "scrim", "feather", "header clock", "qs clock", "analog", "split", "clock", "font", "ttf", "otf", "quick settings")
     ),
     LOCK_SCREEN(
         "Lock Screen Visibility",
         "Setup & Surfaces",
         "lock",
         0xFF4F46E5,
-        listOf("lock screen", "lockscreen", "keyguard", "aod", "always on display", "privacy", "hide notifications", "opacity", "dim", "accessibility", "charging", "plugged in", "bolt")
+        listOf("lock screen", "lockscreen", "keyguard", "aod", "always on display", "privacy", "hide notifications", "opacity", "dim", "accessibility", "charging", "plugged in", "bolt", "hide on lock screen")
     ),
     PRESETS(
         "Themes & Presets",
@@ -256,14 +263,14 @@ private enum class OneUiSettingsPage(
         "Themes & Bar Layout",
         "dual_rows",
         0xFF0284C7,
-        listOf("dual", "two row", "2-row", "stack", "height", "row split", "dual clock side")
+        listOf("dual", "two row", "2-row", "stack", "height", "row split", "dual clock side", "ancient", "ancientos", "big day", "traffic pill", "battery bar", "hide battery")
     ),
     STATUS_BAR_BACKDROP(
         "Status Bar Backdrop",
         "Themes & Bar Layout",
         "backdrop",
         0xFF334155,
-        listOf("backdrop", "black bar", "solid bar", "status bar background", "notch", "cutout", "hide camera", "bezel", "opacity", "height", "corner", "full width")
+        listOf("backdrop", "black bar", "solid bar", "status bar background", "notch", "cutout", "hide camera", "bezel", "opacity", "height", "corner", "full width", "system match", "custom color")
     ),
     CUSTOM_FONTS(
         "Status Bar Fonts",
@@ -273,60 +280,67 @@ private enum class OneUiSettingsPage(
         listOf("font", "fonts", "ttf", "otf", "typeface", "typography", "custom font", "clock font", "battery font", "weather font", "speed font", "monospace", "condensed", "serif", "sans", "letter spacing", "scale")
     ),
     RENDERING(
-        "Geometry, Tint & Rendering",
+        "Scale, Tint & Geometry",
         "Themes & Bar Layout",
         "sliders",
         0xFFE11D48,
-        listOf("geometry", "scale", "spacing", "radius", "tint", "color", "alignment", "baseline", "density", "wireframe", "rendering")
+        listOf("geometry", "scale", "spacing", "radius", "tint", "color", "alignment", "baseline", "density", "wireframe", "rendering", "debug")
     ),
     CLOCK(
         "Clock & Date",
-        "Clock, Alerts & Media",
+        "Clock, Island & Media",
         "clock",
         0xFF0891B2,
         listOf("clock", "time", "am", "pm", "am/pm", "seconds", "24h", "12h", "date", "format", "single line", "font size", "margin", "offset", "quickstar", "good lock", "position", "right", "center", "left", "hide clock", "move clock", "color", "tint", "gradient", "hex", "clock color", "date color", "chip", "clock chip", "pill", "neon", "outline", "border", "glow", "background", "badge", "capsule", "frosted", "bevel", "brackets")
     ),
+    DYNAMIC_ISLAND(
+        "Dynamic Island",
+        "Clock, Island & Media",
+        "island",
+        0xFF6366F1,
+        listOf("dynamic island", "island", "heads up", "popup", "cutout", "punch hole", "brief", "banner", "quick reply", "reply", "split bubble", "full island", "hybrid", "live activity", "compact", "sports", "live score", "system event", "charging", "bluetooth", "ringer", "flashlight", "torch", "neon glow", "progress ring", "alert queue", "mute")
+    ),
     NOTIFICATIONS(
         "Notifications & Live Pill",
-        "Clock, Alerts & Media",
+        "Clock, Island & Media",
         "bell",
         0xFFD97706,
-        listOf("notification", "alert", "live", "pill", "now bar", "spotify", "app color", "offset", "nudge", "ignore", "filter", "block", "dynamic island", "island", "heads up", "popup", "cutout", "brief", "banner", "quick reply", "reply", "split bubble", "full island", "live activity", "compact")
+        listOf("notification", "alert", "live", "pill", "now bar", "spotify", "app color", "offset", "nudge", "ignore", "filter", "block", "sports", "live pill")
     ),
     MEDIA_PLAYER(
-        "Floating Media Player",
-        "Clock, Alerts & Media",
+        "Floating Media & Live Cards",
+        "Clock, Island & Media",
         "media",
         0xFFE11D48,
-        listOf("media", "player", "music", "spotify", "one ui 9", "album art", "artwork", "scrim", "seek bar", "wave", "play", "pause", "podcast", "youtube", "audio", "card", "floating")
+        listOf("media", "player", "music", "spotify", "one ui 9", "album art", "artwork", "scrim", "seek bar", "wave", "play", "pause", "podcast", "youtube", "audio", "card", "floating", "live card", "sports card")
     ),
     WEATHER_BADGE(
         "Live Weather Badge",
-        "Clock, Alerts & Media",
+        "Clock, Island & Media",
         "weather",
         0xFF0284C7,
-        listOf("weather", "temperature", "temp", "forecast", "sun", "rain", "cloud", "snow", "storm", "city", "zip", "location", "celsius", "fahrenheit", "open-meteo")
+        listOf("weather", "temperature", "temp", "forecast", "sun", "rain", "cloud", "snow", "storm", "city", "zip", "location", "celsius", "fahrenheit", "open-meteo", "badge", "refresh", "interval", "icon style")
     ),
     CONNECTIVITY(
         "Signal & Wi-Fi",
         "Status Icons & Packs",
         "wifi",
         0xFF2563EB,
-        listOf("signal", "wifi", "wi-fi", "5g", "lte", "4g", "network", "badge", "cellular", "bars", "dual sim", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "aero", "slanted", "equalizer", "wireframe", "hollow", "vu", "segmented", "compact", "split", "wedge", "diamond", "sonar", "ripple")
+        listOf("signal", "wifi", "wi-fi", "5g", "lte", "4g", "network", "badge", "cellular", "bars", "dual sim", "sim", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "aero", "slanted", "equalizer", "wireframe", "hollow", "vu", "segmented", "compact", "split", "wedge", "diamond", "sonar", "ripple")
     ),
     BATTERY(
         "Battery & Charging",
         "Status Icons & Packs",
         "battery",
         0xFF16A34A,
-        listOf("battery", "hide battery", "no battery", "hidden", "charging", "percent", "pill", "ring", "neon", "glow", "shadow", "animation", "color rules", "test battery", "temperature", "temp", "wattage", "watts", "telemetry", "temp color", "wattage color", "temp size", "wattage size", "temp position", "wattage position", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit")
+        listOf("battery", "hide battery", "no battery", "hidden", "charging", "percent", "pill", "ring", "neon", "glow", "shadow", "animation", "color rules", "test battery", "temperature", "temp", "wattage", "watts", "telemetry", "temp color", "wattage color", "temp size", "wattage size", "temp position", "wattage position", "top bar", "battery bar", "rainbow", "shimmer", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit")
     ),
     SYSTEM_LOGO(
         "System Icons & Custom Logo",
         "Status Icons & Packs",
         "sparkle",
         0xFF0D9488,
-        listOf("system", "speed", "vpn", "alarm", "bluetooth", "mute", "dnd", "nfc", "airplane", "hotspot", "battery saver", "rotation", "dual sim", "logo", "emblem", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "icon pack")
+        listOf("system", "speed", "network speed", "traffic", "upload", "download", "vpn", "alarm", "bluetooth", "mute", "dnd", "nfc", "airplane", "hotspot", "battery saver", "rotation", "logo", "emblem", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "icon pack")
     ),
     SVG_PACKS(
         "Custom SVG Packs & Store",
@@ -340,7 +354,7 @@ private enum class OneUiSettingsPage(
         "Gestures & Automation",
         "gesture",
         0xFFF59E0B,
-        listOf("quick tap", "tap", "double tap", "long press", "gesture", "shortcut", "flashlight", "torch", "screenshot", "lock screen", "now bar", "gap", "zone", "touch")
+        listOf("quick tap", "tap", "double tap", "long press", "gesture", "shortcut", "flashlight", "torch", "screenshot", "lock screen", "now bar", "gap", "zone", "touch", "tasker", "app", "media", "clock", "battery", "weather", "swipe")
     ),
     AUTOMATION(
         "Modes, Routines & Tasker",
@@ -350,11 +364,11 @@ private enum class OneUiSettingsPage(
         listOf("modes", "routines", "samsung modes", "tasker", "macrodroid", "automation", "deep link", "intent", "plugin", "mode badge", "custom live pill", "trigger", "shortcut", "turn off", "turn on")
     ),
     EXPORT_RRO(
-        "Backup, Import & Export",
+        "Backup, Import & Reset",
         "Backup & App Info",
         "export",
         0xFF4F46E5,
-        listOf("export", "import", "share", "json", "script", "rro", "backup", "restore", "share code", "sc1")
+        listOf("export", "import", "share", "json", "script", "rro", "backup", "restore", "share code", "sc1", "clipboard", "undo", "preset", "reset")
     ),
     ABOUT(
         "About StatusCraft Studio",
@@ -382,28 +396,28 @@ private enum class OneUiSubMenu(
     ),
     QS_BANNER_TUNING(
         "Banner Colors, Size & Fade",
-        OneUiSettingsPage.QUICK_SETTINGS,
-        listOf("banner", "fade", "height", "blur", "tint", "webp", "rotate", "header image")
+        OneUiSettingsPage.QS_HEADER_BANNER,
+        listOf("banner", "fade", "height", "scrim", "opacity", "margin", "corner", "shadow", "tint", "header image")
     ),
     QS_BANNER_CUTOUTS(
         "Button Cutouts & Stock Date Cover",
-        OneUiSettingsPage.QUICK_SETTINGS,
+        OneUiSettingsPage.QS_HEADER_BANNER,
         listOf("cutout", "button", "date cover", "bleed", "feather", "dpi", "stock date")
     ),
     QS_CLOCK_TUNING(
         "Header Clock Colors, Size & Position",
-        OneUiSettingsPage.QUICK_SETTINGS,
-        listOf("header clock", "qs clock", "analog", "split", "seconds", "font")
+        OneUiSettingsPage.QS_HEADER_BANNER,
+        listOf("header clock", "qs clock", "clock color", "clock size", "indent", "weight", "offset")
     ),
     OVERLAY_CALIBRATION(
         "Placement & Calibration",
         OneUiSettingsPage.SHIZUKU_OVERLAY,
-        listOf("calibration", "nudge", "offset", "vertical", "horizontal", "margin", "align", "clock y", "icons y", "s26")
+        listOf("calibration", "nudge", "offset", "vertical", "horizontal", "margin", "align", "clock y", "icons y", "s26", "mask pill")
     ),
     OVERLAY_SETUP_HEALTH(
         "Setup Health Checklist",
         OneUiSettingsPage.SHIZUKU_OVERLAY,
-        listOf("health", "checklist", "permissions", "setup", "sleeping apps", "battery optimization", "wizard", "onboarding")
+        listOf("health", "checklist", "permissions", "setup", "sleeping apps", "battery optimization", "wizard", "onboarding", "shizuku", "accessibility", "notification access", "bluetooth", "location", "overlay permission")
     ),
     OVERLAY_EXCLUDED_APPS(
         "Per-App Overlay Exclusions",
@@ -421,19 +435,14 @@ private enum class OneUiSubMenu(
         listOf("signal size", "wifi size", "5g", "lte", "generation", "wifi 6", "wifi 7", "tint", "offset")
     ),
     BATTERY_COLORS_RULES(
-        "Charge Level Colors & Thresholds",
+        "Colors, Glow & 3D Shadow",
         OneUiSettingsPage.BATTERY,
-        listOf("battery color", "threshold", "low battery", "charging color", "gradient", "rules")
+        listOf("battery color", "threshold", "low battery", "charging color", "gradient", "rules", "neon", "glow", "shadow", "3d", "drop shadow", "blur")
     ),
     BATTERY_PERCENT_TUNING(
         "Battery Percentage Fine-Tune",
         OneUiSettingsPage.BATTERY,
         listOf("battery percent", "percentage size", "font weight", "thickness", "bold", "standalone", "ancient", "text only", "percent color", "offset", "bolt")
-    ),
-    BATTERY_GLOW_SHADOW(
-        "Neon Glow & 3D Shadow",
-        OneUiSettingsPage.BATTERY,
-        listOf("neon", "glow", "shadow", "3d", "drop shadow", "blur")
     ),
     BATTERY_TOP_BAR(
         "Top-Edge Battery Bar",
@@ -445,15 +454,10 @@ private enum class OneUiSubMenu(
         OneUiSettingsPage.BATTERY,
         listOf("temp", "temperature", "wattage", "watts", "thermal", "celsius", "fahrenheit", "telemetry")
     ),
-    RENDERING_LAYOUT_TINT(
-        "Scale, Radius, Spacing & Tint",
-        OneUiSettingsPage.RENDERING,
-        listOf("scale", "spacing", "radius", "tint", "density", "color")
-    ),
     RENDERING_GEOMETRY(
-        "Icon Geometry Inspector",
+        "Icon Geometry & Debug Inspector",
         OneUiSettingsPage.RENDERING,
-        listOf("geometry", "wireframe", "inspector", "stroke", "baseline")
+        listOf("geometry", "wireframe", "inspector", "stroke", "baseline", "debug", "cap height", "width", "height")
     ),
     LOGO_TUNING(
         "Logo Size & Color",
@@ -473,7 +477,7 @@ private enum class OneUiSubMenu(
     WEATHER_TUNING(
         "Weather Size, Colors & Offset",
         OneUiSettingsPage.WEATHER_BADGE,
-        listOf("weather color", "weather size", "temp size", "offset")
+        listOf("weather color", "weather size", "temp size", "offset", "badge order", "spacing", "gap", "tint", "vertical", "nudge")
     ),
     BACKDROP_TUNING(
         "Backdrop Size, Opacity & Color",
@@ -495,6 +499,11 @@ private enum class OneUiSubMenu(
         OneUiSettingsPage.CLOCK,
         listOf("clock size", "clock font", "clock margin", "clock position", "center nudge", "nudge")
     ),
+    CLOCK_CHIP_TUNING(
+        "Clock Chip Style, Colors & Glow",
+        OneUiSettingsPage.CLOCK,
+        listOf("clock chip", "chip", "pill", "neon", "outline", "border", "glow", "capsule", "frosted", "bevel", "brackets", "background")
+    ),
     NOTIFS_TUNING(
         "Alert Icon Size & Position",
         OneUiSettingsPage.NOTIFICATIONS,
@@ -502,8 +511,8 @@ private enum class OneUiSubMenu(
     ),
     DYNAMIC_ISLAND_TUNING(
         "Dynamic Island Tuning & Filters",
-        OneUiSettingsPage.NOTIFICATIONS,
-        listOf("dynamic island", "island", "heads up", "popup", "cutout", "timeout", "swipe", "mute", "lock screen", "width", "quick reply", "reply", "split bubble", "full island", "fullscreen")
+        OneUiSettingsPage.DYNAMIC_ISLAND,
+        listOf("dynamic island", "island", "heads up", "popup", "cutout", "timeout", "swipe", "mute", "lock screen", "width", "height", "quick reply", "reply", "split bubble", "full island", "fullscreen")
     ),
     MEDIA_CARD_TUNING(
         "Media Card Colors & Seek Bar",
@@ -515,7 +524,7 @@ private enum class OneUiSubMenu(
 private val ONE_UI_GROUP_ORDER = listOf(
     "Setup & Surfaces",
     "Themes & Bar Layout",
-    "Clock, Alerts & Media",
+    "Clock, Island & Media",
     "Status Icons & Packs",
     "Gestures & Automation",
     "Backup & App Info"
@@ -718,6 +727,13 @@ fun StatusCraftScreen(
             lastUndoPushMs = 0L
             onUpdateConfig(next)
         }
+    }
+
+    val trackedResetConfig: () -> Unit = {
+        undoStack = (undoStack + latestConfig).takeLast(25)
+        redoStack = emptyList()
+        lastUndoPushMs = 0L
+        onResetConfig()
     }
 
     LaunchedEffect(liveWeather.updatedAtMs, liveWeather.hasLiveData) {
@@ -992,7 +1008,13 @@ fun StatusCraftScreen(
             val allowLivePreview = activePage != OneUiSettingsPage.ABOUT &&
                 activePage != OneUiSettingsPage.MEDIA_PLAYER &&
                 activePage != OneUiSettingsPage.QUICK_TAP &&
-                activePage != OneUiSettingsPage.AUTOMATION
+                activePage != OneUiSettingsPage.AUTOMATION &&
+                activePage != OneUiSettingsPage.QUICK_SETTINGS &&
+                activePage != OneUiSettingsPage.QS_HEADER_BANNER &&
+                activePage != OneUiSettingsPage.LOCK_SCREEN &&
+                activeSubMenu != OneUiSubMenu.OVERLAY_SETUP_HEALTH &&
+                activeSubMenu != OneUiSubMenu.OVERLAY_EXCLUDED_APPS &&
+                activeSubMenu != OneUiSubMenu.OVERLAY_APP_CONTRAST
             AnimatedVisibility(
                 visible = showPreview && allowLivePreview,
                 enter = expandVertically(animationSpec = tween(160)) + fadeIn(animationSpec = tween(140)),
@@ -1103,6 +1125,7 @@ fun StatusCraftScreen(
                         OneUiSettingsPage.BATTERY,
                         OneUiSettingsPage.DUAL_BAR,
                         OneUiSettingsPage.CLOCK,
+                        OneUiSettingsPage.DYNAMIC_ISLAND,
                         OneUiSettingsPage.NOTIFICATIONS,
                         OneUiSettingsPage.MEDIA_PLAYER,
                         OneUiSettingsPage.SYSTEM_LOGO,
@@ -1128,8 +1151,10 @@ fun StatusCraftScreen(
                             onUpdateAutoSwitchConfig = onUpdateAutoSwitchConfig,
                             onApplyAutoSwitchNow = onApplyAutoSwitchNow,
                             onShareUserPreset = onShareUserPreset,
+                            onRequestPhoneStatePerm = onRequestPhoneStatePerm,
                             onRequestBluetoothPerm = onRequestBluetoothPerm,
                             onRequestLocationPerm = onRequestLocationPerm,
+                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                             onLookupWeatherCity = onLookupWeatherCity,
                             onRefreshWeatherNow = onRefreshWeatherNow,
                             onUpdateSim = { sim = it },
@@ -1137,6 +1162,10 @@ fun StatusCraftScreen(
                             onNavigatePage = {
                                 activeSubMenu = null
                                 activePage = it
+                            },
+                            onNavigateSubMenu = { sub ->
+                                activePage = sub.parentPage
+                                activeSubMenu = sub
                             },
                             onOpenSubMenu = { activeSubMenu = it }
                         )
@@ -1146,6 +1175,7 @@ fun StatusCraftScreen(
                             onPickSvgSlot = onPickSvgSlot
                         )
                         OneUiSettingsPage.QUICK_SETTINGS,
+                        OneUiSettingsPage.QS_HEADER_BANNER,
                         OneUiSettingsPage.SHIZUKU_OVERLAY,
                         OneUiSettingsPage.QUICK_TAP,
                         OneUiSettingsPage.AUTOMATION -> ShizukuControlTab(
@@ -1179,19 +1209,24 @@ fun StatusCraftScreen(
                             onImportActiveBlacklistSlots = onImportActiveBlacklistSlots,
                             onEnableQuickSettingsOverlay = onEnableQuickSettingsOverlay,
                             onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                            onResetConfig = onResetConfig,
+                            onResetConfig = trackedResetConfig,
                             onAuthorizeShizuku = onAuthorizeShizuku,
                             onApplyBlacklist = onApplyBlacklist,
                             onHideSystemIconsCmd = onHideSystemIconsCmd,
                             onRestoreSystemIconsCmd = onRestoreSystemIconsCmd,
                             onToggleOverlay = onToggleOverlay,
                             onRestoreStock = onRestoreStock,
+                            onNavigatePage = {
+                                activeSubMenu = null
+                                activePage = it
+                            },
                             onOpenSubMenu = { activeSubMenu = it }
                         )
                         OneUiSettingsPage.EXPORT_RRO -> ExportScriptsTab(
                             config = config,
                             canUndoLastImport = canUndoLastImport,
                             onUpdateConfig = trackedUpdateConfig,
+                            onResetConfig = trackedResetConfig,
                             onShareText = onShareText,
                             onCopyText = onCopyText,
                             onShareConfigFile = onShareConfigFile,
@@ -1289,10 +1324,15 @@ private fun OneUiSettingsHome(
                 }
             }
             OneUiSettingsPage.CONNECTIVITY -> {
-                val sig = SIGNAL_OPTIONS.firstOrNull { it.first == config.signalStyle }?.second ?: config.signalStyle
+                val sig = if (config.customIconPack.useCustomSignal) {
+                    "Custom SVG"
+                } else {
+                    SIGNAL_OPTIONS.firstOrNull { it.first == config.signalStyle }?.second ?: config.signalStyle
+                }
                 val wifi = WIFI_OPTIONS.firstOrNull { it.first == config.wifiStyle }?.second ?: config.wifiStyle
                 val badge = if (config.showNetworkBadge) config.networkBadgeType else "Badge off"
-                "$sig · $wifi · $badge"
+                val dualSimTag = if (config.systemIcons.showDualSim) " · Dual-SIM" else ""
+                "$sig · $wifi · $badge$dualSimTag"
             }
             OneUiSettingsPage.BATTERY -> {
                 if (config.hideBatteryIcon) {
@@ -1307,7 +1347,11 @@ private fun OneUiSettingsHome(
                         "Icon Hidden"
                     }
                 } else {
-                    val bat = BATTERY_OPTIONS.firstOrNull { it.first == config.batteryStyle }?.second ?: config.batteryStyle
+                    val bat = if (config.customIconPack.useCustomBattery) {
+                        "Custom SVG"
+                    } else {
+                        BATTERY_OPTIONS.firstOrNull { it.first == config.batteryStyle }?.second ?: config.batteryStyle
+                    }
                     val pct = PERCENT_MODES.firstOrNull { it.first == config.batteryPercentMode }?.second ?: config.batteryPercentMode
                     val extras = buildList {
                         if (config.batteryTelemetry.showTemperature) add("Temp")
@@ -1351,8 +1395,7 @@ private fun OneUiSettingsHome(
                     dual.enabled && dual.layout == "ancient_dual" -> "AncientOS Dual On · Credit: AncientOS"
                     dual.enabled && dual.dualClockSide -> "2-Row Stack On · Dual Clock Side On"
                     dual.enabled -> "2-Row Stack On · Single-Row Clock"
-                    dual.dualClockSide -> "Single-Row Right · Dual Clock Side On"
-                    else -> "Standard single-row status bar"
+                    else -> "Off · Standard single-row status bar"
                 }
             }
             OneUiSettingsPage.CLOCK -> {
@@ -1406,19 +1449,46 @@ private fun OneUiSettingsHome(
                     }
                 }
             }
+            OneUiSettingsPage.DYNAMIC_ISLAND -> {
+                val di = config.dynamicIsland
+                if (!di.enabled) {
+                    "Off · Heads-up alerts, cutout live activities & system events"
+                } else {
+                    val modeLabel = if (di.mode == "full_island") "Full Island" else "Hybrid Alerts"
+                    val sysCount = listOf(
+                        di.showChargingEvent,
+                        di.showBluetoothEvent,
+                        di.showRingerEvent,
+                        di.showFlashlightEvent
+                    ).count { it }
+                    val sysTag = if (sysCount > 0) " · $sysCount/4 events" else ""
+                    val borderTag = when (di.borderStyle) {
+                        "neon_glow" -> " · Neon Glow"
+                        "gradient" -> " · Gradient Rim"
+                        "auto_accent" -> " · Accent Rim"
+                        else -> ""
+                    }
+                    "$modeLabel$borderTag$sysTag"
+                }
+            }
             OneUiSettingsPage.NOTIFICATIONS -> {
                 val dual = config.dualStatusBar
                 val ignoredSuffix = if (dual.ignoredNotificationPackages.isNotEmpty()) {
                     " · ${dual.ignoredNotificationPackages.size} hidden"
                 } else ""
                 if (dual.hideAllNotificationIcons) {
-                    if (config.usesStatusCraftLivePill()) {
-                        "All alert icons hidden · Live Pill On"
-                    } else {
-                        "All notification alert icons hidden"
+                    when {
+                        config.usesDynamicIslandLiveActivities() -> "All alert icons hidden · Full Dynamic Island"
+                        config.usesStatusCraftLivePill() -> "All alert icons hidden · Live Pill On"
+                        else -> "All notification alert icons hidden"
                     }
                 } else if (!dual.customNotificationIcons) {
-                    "Stock monochrome system icons$ignoredSuffix"
+                    val pillSuffix = when {
+                        config.usesDynamicIslandLiveActivities() -> " · Full Dynamic Island"
+                        config.usesStatusCraftLivePill() -> " · Live Pill On"
+                        else -> ""
+                    }
+                    "Stock monochrome system icons$pillSuffix$ignoredSuffix"
                 } else {
                     val mode = when (dual.clockNotificationColorMode) {
                         "app_tinted" -> "App Color Tint"
@@ -1426,10 +1496,10 @@ private fun OneUiSettingsHome(
                         "adaptive_monochrome" -> "Adaptive Monochrome"
                         else -> "Status Bar Tint"
                     }
-                    val pill = if (config.usesStatusCraftLivePill()) {
-                        "Live Pill On"
-                    } else {
-                        "Native Now Bar Auto-Yield"
+                    val pill = when {
+                        config.usesDynamicIslandLiveActivities() -> "Full Dynamic Island"
+                        config.usesStatusCraftLivePill() -> "Live Pill On"
+                        else -> "Native Now Bar Auto-Yield"
                     }
                     String.format("%s · %s · %.1fdp%s", mode, pill, dual.clockNotifIconSize, ignoredSuffix)
                 }
@@ -1453,7 +1523,7 @@ private fun OneUiSettingsHome(
                         "compact" -> "Compact"
                         else -> "Expanded"
                     }
-                    "$themeLabel · $layoutLabel · Mix & match"
+                    "$themeLabel · $layoutLabel · Media & Live Cards"
                 }
             }
             OneUiSettingsPage.SYSTEM_LOGO -> {
@@ -1461,14 +1531,19 @@ private fun OneUiSettingsHome(
                 val sysCount = listOf(
                     sys.showSpeed, sys.showVpn, sys.showVolume,
                     sys.showBluetooth, sys.showAlarm, sys.showRotation, sys.showDnd, sys.showNfc,
-                    sys.showAirplane, sys.showHotspot, sys.showBatterySaver, sys.showDualSim
+                    sys.showAirplane, sys.showHotspot, sys.showBatterySaver
                 ).count { it }
                 val activeSysPack = BuiltInIconPacks.findPack(sys.iconStyle)
                 val packSuffix = if (activeSysPack != null) " · ${activeSysPack.displayName}" else ""
                 val sysText = if (sys.enabled) "$sysCount active icons$packSuffix" else "System icons off"
                 val logoText = if (config.customLogo.enabled) {
-                    config.customLogo.customImageName?.takeIf { config.customLogo.logoId == "custom_image" }
-                        ?: config.customLogo.logoId.replace("_", " ").replaceFirstChar { it.uppercase() }
+                    when {
+                        config.customLogo.logoId == "mode_text" && config.customLogo.customBadgeText.isNotBlank() ->
+                            "Mode: ${config.customLogo.customBadgeText}"
+                        config.customLogo.logoId == "custom_image" && !config.customLogo.customImageName.isNullOrBlank() ->
+                            config.customLogo.customImageName
+                        else -> config.customLogo.logoId.replace("_", " ").replaceFirstChar { it.uppercase() }
+                    }
                 } else {
                     "Logo off"
                 }
@@ -1540,11 +1615,29 @@ private fun OneUiSettingsHome(
                 String.format("%s · %d%% scale · Density %.2f×", tint, scalePct, config.iconRendering.densityScale)
             }
             OneUiSettingsPage.QUICK_SETTINGS -> {
-                val carry = if (config.quickSettings.enabled) "Carry-Over On" else "Stock Shade"
-                val bannerTag = if (config.quickSettings.headerBanner.enabled) " · Banner On" else ""
-                val clockTag = if (config.quickSettings.headerBanner.enabled && config.quickSettings.headerBanner.headerClock.enabled) " · Clock On" else ""
+                val qs = config.quickSettings
+                val carry = if (qs.enabled) "Carry-Over On" else "Stock Shade"
+                val maskTag = if (qs.enabled && qs.maskBackdrop) " · Mask Pill" else ""
+                val pixelTag = if (qs.enabled && qs.pixelCompat) " · Pixel Mode" else ""
                 val acc = if (qsAccessibilityActive) " · Ready" else " · Setup Needed"
-                "$carry$bannerTag$clockTag$acc"
+                "$carry$maskTag$pixelTag$acc"
+            }
+            OneUiSettingsPage.QS_HEADER_BANNER -> {
+                val qs = config.quickSettings
+                val hb = qs.headerBanner
+                if (!qs.enabled) {
+                    if (hb.enabled) "Paused · Enable QS Carry-Over to show Banner" else "Off · Requires QS Carry-Over"
+                } else if (!hb.enabled) {
+                    "Off · Custom header image, gallery & header clock"
+                } else {
+                    val srcLabel = if (hb.source == "image") {
+                        if (hb.autoRotateEnabled) "Image (Auto-Rotate)" else "Custom Image"
+                    } else {
+                        "Gradient"
+                    }
+                    val clockTag = if (hb.headerClock.enabled) " · Header Clock On" else ""
+                    "$srcLabel · ${hb.heightDp}dp$clockTag"
+                }
             }
             OneUiSettingsPage.SHIZUKU_OVERLAY -> {
                 val shiz = if (shizukuReady) "Shizuku Ready" else "Shizuku Not Linked"
@@ -1586,7 +1679,7 @@ private fun OneUiSettingsHome(
                 }
             }
             OneUiSettingsPage.EXPORT_RRO -> {
-                "Share file · Compact share code · Save backup · Tap-to-import"
+                "Share file · Compact share code · Save backup · Reset"
             }
             OneUiSettingsPage.ABOUT -> {
                 "v${BuildConfig.VERSION_NAME} · Slogar25 · One UI & M3 Expressive"
@@ -1629,14 +1722,13 @@ private fun OneUiSettingsHome(
             )
             ExpressiveStatusTile(
                 label = "QS Shade",
-                status = if (qsAccessibilityActive && config.quickSettings.headerBanner.enabled) {
-                    "Banner On"
-                } else if (qsAccessibilityActive) {
-                    "Ready"
-                } else {
-                    "Setup"
+                status = when {
+                    !qsAccessibilityActive -> "Setup"
+                    config.quickSettings.enabled && config.quickSettings.headerBanner.enabled -> "Banner On"
+                    config.quickSettings.enabled -> "Carry-Over"
+                    else -> "Stock"
                 },
-                active = qsAccessibilityActive,
+                active = qsAccessibilityActive && config.quickSettings.enabled,
                 activeContainer = MaterialTheme.colorScheme.tertiaryContainer,
                 activeContent = MaterialTheme.colorScheme.onTertiaryContainer,
                 onClick = { onSelectPage(OneUiSettingsPage.QUICK_SETTINGS) },
@@ -1801,13 +1893,16 @@ private fun OneUiSettingsHome(
         modifier = Modifier.fillMaxWidth()
     )
 
+    val automationEnabled = ConfigStore.isAutomationEnabled(homeCtx)
     val pageSubtitles = remember(
         config,
         liveWeather,
         shizukuReady,
         overlayRunning,
         qsAccessibilityActive,
-        userPresetsCount
+        userPresetsCount,
+        autoSwitchEnabled,
+        automationEnabled
     ) {
         OneUiSettingsPage.entries.associateWith { subtitleFor(it) }
     }
@@ -1946,19 +2041,42 @@ private fun OneUiSettingsHome(
         val isPageActive: (OneUiSettingsPage) -> Boolean = { page ->
             when (page) {
                 OneUiSettingsPage.SHIZUKU_OVERLAY -> overlayRunning
-                OneUiSettingsPage.QUICK_SETTINGS -> config.quickSettings.enabled || config.quickSettings.headerBanner.enabled
+                OneUiSettingsPage.QUICK_SETTINGS -> config.quickSettings.enabled
+                OneUiSettingsPage.QS_HEADER_BANNER -> config.quickSettings.enabled && config.quickSettings.headerBanner.enabled
+                OneUiSettingsPage.LOCK_SCREEN -> config.effectiveLockScreenMode() != "show_all" || config.lockScreen.opacity < 100
                 OneUiSettingsPage.PRESETS -> autoSwitchEnabled
-                OneUiSettingsPage.DUAL_BAR -> config.dualStatusBar.enabled || config.dualStatusBar.dualClockSide
+                OneUiSettingsPage.DUAL_BAR -> config.dualStatusBar.enabled
                 OneUiSettingsPage.STATUS_BAR_BACKDROP -> config.statusBarBackdrop.enabled
                 OneUiSettingsPage.CUSTOM_FONTS -> config.statusBarFont.enabled
-                OneUiSettingsPage.NOTIFICATIONS -> config.usesStatusCraftLivePill() || config.dualStatusBar.customNotificationIcons || config.dynamicIsland.enabled
+                OneUiSettingsPage.RENDERING -> config.colorMode == "custom" ||
+                    config.iconRendering.showDebugWireframes ||
+                    kotlin.math.abs(config.iconScale - 1f) > 0.01f
+                OneUiSettingsPage.CLOCK -> config.isClockHidden() ||
+                    !config.isClockOnLeft() ||
+                    config.dualStatusBar.clockChip.enabled ||
+                    config.dualStatusBar.clockColorMode != "adaptive" ||
+                    config.dualStatusBar.clockShowSeconds ||
+                    config.dualStatusBar.singleRowShowDate
+                OneUiSettingsPage.DYNAMIC_ISLAND -> config.dynamicIsland.enabled
+                OneUiSettingsPage.NOTIFICATIONS -> config.usesStatusCraftLivePill() ||
+                    config.dualStatusBar.customNotificationIcons ||
+                    config.dualStatusBar.hideAllNotificationIcons
                 OneUiSettingsPage.MEDIA_PLAYER -> config.mediaPlayer.enabled
                 OneUiSettingsPage.WEATHER_BADGE -> config.weatherBadge.enabled
+                OneUiSettingsPage.SYSTEM_LOGO -> config.systemIcons.enabled || config.customLogo.enabled
                 OneUiSettingsPage.SVG_PACKS -> config.customIconPack.useCustomSignal ||
                     config.customIconPack.useCustomBattery ||
+                    BuiltInIconPacks.findPack(config.wifiStyle) != null ||
+                    BuiltInIconPacks.findPack(config.signalStyle) != null ||
                     BuiltInIconPacks.findPack(config.systemIcons.iconStyle) != null
-                OneUiSettingsPage.QUICK_TAP -> config.quickTapActions.enabled
-                OneUiSettingsPage.AUTOMATION -> ConfigStore.isAutomationEnabled(homeCtx)
+                OneUiSettingsPage.QUICK_TAP -> config.quickTapActions.enabled && listOf(
+                    config.quickTapActions.leftTapAction,
+                    config.quickTapActions.centerTapAction,
+                    config.quickTapActions.rightTapAction,
+                    config.quickTapActions.doubleTapAction,
+                    config.quickTapActions.longPressAction
+                ).any { it != "none" }
+                OneUiSettingsPage.AUTOMATION -> automationEnabled
                 else -> false
             }
         }
@@ -2422,6 +2540,55 @@ private fun OneUiCategoryBadge(iconKey: String, accentColor: Color) {
                         close()
                     }
                     drawPath(path = bolt, color = accentColor, style = stroke)
+                }
+                "island" -> {
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(w * 0.10f, h * 0.28f),
+                        size = Size(w * 0.80f, h * 0.44f),
+                        cornerRadius = CornerRadius(h * 0.22f, h * 0.22f),
+                        style = stroke
+                    )
+                    drawCircle(
+                        color = accentColor,
+                        radius = w * 0.10f,
+                        center = Offset(w * 0.34f, h * 0.50f)
+                    )
+                    drawLine(
+                        color = accentColor,
+                        start = Offset(w * 0.54f, h * 0.50f),
+                        end = Offset(w * 0.74f, h * 0.50f),
+                        strokeWidth = sw,
+                        cap = StrokeCap.Round
+                    )
+                }
+                "banner" -> {
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(w * 0.12f, h * 0.18f),
+                        size = Size(w * 0.76f, h * 0.64f),
+                        cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                        style = stroke
+                    )
+                    drawLine(
+                        color = accentColor,
+                        start = Offset(w * 0.24f, h * 0.40f),
+                        end = Offset(w * 0.54f, h * 0.40f),
+                        strokeWidth = sw,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = accentColor.copy(alpha = 0.65f),
+                        start = Offset(w * 0.24f, h * 0.58f),
+                        end = Offset(w * 0.72f, h * 0.58f),
+                        strokeWidth = sw,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = accentColor,
+                        radius = w * 0.08f,
+                        center = Offset(w * 0.72f, h * 0.38f)
+                    )
                 }
                 "info" -> {
                     drawCircle(color = accentColor, radius = w * 0.40f, style = stroke)
@@ -3959,13 +4126,16 @@ private fun CustomizerTab(
     onUpdateAutoSwitchConfig: (AutoSwitchPresetConfig) -> Unit = {},
     onApplyAutoSwitchNow: () -> Unit = {},
     onShareUserPreset: (UserSavedPreset) -> Unit = {},
+    onRequestPhoneStatePerm: () -> Unit = {},
     onRequestBluetoothPerm: () -> Unit,
     onRequestLocationPerm: () -> Unit = {},
+    onOpenAccessibilitySettings: () -> Unit = {},
     onLookupWeatherCity: (String) -> Unit = {},
     onRefreshWeatherNow: () -> Unit = {},
     onUpdateSim: (SimulationState) -> Unit,
     onUpdateConfig: (StatusBarConfig) -> Unit,
     onNavigatePage: (OneUiSettingsPage) -> Unit = {},
+    onNavigateSubMenu: (OneUiSubMenu) -> Unit = {},
     onOpenSubMenu: (OneUiSubMenu) -> Unit = {}
 ) {
     // Categorized Presets
@@ -5240,7 +5410,41 @@ private fun CustomizerTab(
     }
 
     val isDarkUiConn = androidx.compose.foundation.isSystemInDarkTheme()
+    val connCtx = LocalContext.current
     SectionCard("Cellular Signal Style") {
+        if (config.customIconPack.useCustomSignal) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            "Custom SVG Signal Pack Active",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            "Your imported SVG pack overrides built-in signal styles. Tap any style below to switch back, or manage your pack.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                    TextButton(onClick = { onNavigatePage(OneUiSettingsPage.SVG_PACKS) }) {
+                        Text("SVG Packs", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         VisualPreviewGrid(
             items = SIGNAL_OPTIONS,
             columns = 3
@@ -5315,6 +5519,39 @@ private fun CustomizerTab(
                     )
                 }
             }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Dual-SIM Signal Bars", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "Show stacked dual signal bars automatically when 2 active SIM cards are detected",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = config.systemIcons.showDualSim,
+                onCheckedChange = { enabled ->
+                    onUpdateConfig(
+                        config.copy(
+                            systemIcons = config.systemIcons.copy(showDualSim = enabled)
+                        )
+                    )
+                    if (enabled &&
+                        androidx.core.content.ContextCompat.checkSelfPermission(
+                            connCtx,
+                            android.Manifest.permission.READ_PHONE_STATE
+                        ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        onRequestPhoneStatePerm()
+                    }
+                }
+            )
         }
     }
 
@@ -5419,6 +5656,39 @@ private fun CustomizerTab(
             onCheckedChange = { onUpdateConfig(config.copy(hideBatteryIcon = it)) }
         )
         if (!config.hideBatteryIcon) {
+            if (config.customIconPack.useCustomBattery) {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                "Custom SVG Battery Pack Active",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                "Your imported SVG pack overrides built-in battery styles. Tap any style below to switch back.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                        TextButton(onClick = { onNavigatePage(OneUiSettingsPage.SVG_PACKS) }) {
+                            Text("SVG Packs", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
             OneUiSettingDivider()
             VisualPreviewGrid(
                 items = BATTERY_OPTIONS,
@@ -5468,27 +5738,13 @@ private fun CustomizerTab(
                 badge = if (!bps.isDefault()) "Tuned" else null,
                 onClick = { onOpenSubMenu(OneUiSubMenu.BATTERY_PERCENT_TUNING) }
             )
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Separate Percentage Text Color", fontSize = 13.sp)
-                Switch(
-                    checked = bps.colorMode == "custom" || bps.colorMode == "gradient" || config.batteryPercentColorMode == "custom",
-                    onCheckedChange = { enabled ->
-                        val nextMode = if (enabled) "custom" else "adaptive"
-                        onUpdateConfig(
-                            config.copy(
-                                batteryPercentColorMode = nextMode,
-                                batteryPercentStyle = bps.copy(colorMode = nextMode)
-                            )
-                        )
-                    }
-                )
-            }
         }
+        Spacer(Modifier.height(4.dp))
+        OneUiSubMenuButton(
+            title = "Battery Percentage Font",
+            summary = if (config.statusBarFont.enabled) "Customize battery typeface in Status Bar Fonts" else "Default system font · Tap to open Status Bar Fonts",
+            onClick = { onNavigatePage(OneUiSettingsPage.CUSTOM_FONTS) }
+        )
     }
 
     // Charging Animation
@@ -5595,8 +5851,8 @@ private fun CustomizerTab(
         }
     }
 
-    // Dynamic Percentage Color Rules & Linear Gradient
-    SectionCard("Charge Level Color Rules & Fill") {
+    // Dynamic Percentage Color Rules, Neon Glow & 3D Shadow
+    SectionCard("Charge Colors, Glow & 3D Shadow") {
         OneUiSegmentedRow(
             options = listOf("solid" to "Solid Color", "gradient" to "Linear Gradient"),
             selected = config.batteryFillStyle,
@@ -5617,11 +5873,11 @@ private fun CustomizerTab(
                 }
             )
         }
-        if (config.batteryColorRules.enabled) {
-            val rules = config.batteryColorRules
-            val highT = rules.highThreshold.coerceIn(15, 95)
-            val lowT = rules.lowThreshold.coerceIn(5, highT)
-            val midT = rules.midThreshold.coerceIn(lowT, highT)
+        val rules = config.batteryColorRules
+        val highT = rules.highThreshold.coerceIn(15, 95)
+        val lowT = rules.lowThreshold.coerceIn(5, highT)
+        val midT = rules.midThreshold.coerceIn(lowT, highT)
+        if (rules.enabled) {
             val parseBandColor: (String, Color) -> Color = { hex, fallback ->
                 try {
                     Color(AndroidColor.parseColor(hex))
@@ -5689,16 +5945,8 @@ private fun CustomizerTab(
                     }
                 }
             }
-            OneUiSubMenuButton(
-                title = "Fine-Tune Charge Colors & Thresholds",
-                summary = "Crit <${lowT}% · Mid ${midT}% · High >${highT}%",
-                onClick = { onOpenSubMenu(OneUiSubMenu.BATTERY_COLORS_RULES) }
-            )
         }
-    }
-
-    // Neon Glow & Drop Shadow
-    SectionCard("Battery Neon Glow & Drop Shadow") {
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -5714,14 +5962,18 @@ private fun CustomizerTab(
                 }
             )
         }
-        val glowSummary = buildString {
+        val colorsGlowSummary = buildString {
+            append(if (rules.enabled) "Crit <${lowT}% · High >${highT}%" else "Rules Off")
+            append(" · ")
             append(if (config.batteryNeonGlow.enabled) "Glow ${config.batteryNeonGlow.intensity}dp" else "Glow Off")
-            append(" · 3D Shadow ${config.batteryDropShadowIntensity}%")
+            if (config.batteryDropShadowIntensity > 0) {
+                append(" · Shadow ${config.batteryDropShadowIntensity}%")
+            }
         }
         OneUiSubMenuButton(
-            title = "Fine-Tune Glow & 3D Shadow",
-            summary = glowSummary,
-            onClick = { onOpenSubMenu(OneUiSubMenu.BATTERY_GLOW_SHADOW) }
+            title = "Colors, Glow & 3D Shadow",
+            summary = colorsGlowSummary,
+            onClick = { onOpenSubMenu(OneUiSubMenu.BATTERY_COLORS_RULES) }
         )
     }
 
@@ -5946,32 +6198,19 @@ private fun CustomizerTab(
     }
 
     if (activeSubMenu == OneUiSubMenu.BATTERY_COLORS_RULES) {
-        if (config.batteryPercentColorMode == "custom" || config.batteryPercentStyle.colorMode == "custom") {
-            SectionCard(
-                title = "Percentage Text Color",
-                subtitle = "Independent tint for the battery percentage readout"
-            ) {
-                ColorSwatchRow(
-                    selectedHex = config.batteryPercentStyle.customColor.ifBlank { config.batteryPercentColor },
-                    onSelect = { hex ->
-                        onUpdateConfig(
-                            config.copy(
-                                batteryPercentColor = hex,
-                                batteryPercentStyle = config.batteryPercentStyle.copy(
-                                    colorMode = "custom",
-                                    customColor = hex
-                                )
-                            )
-                        )
-                    }
-                )
-            }
-        }
         SectionCard(
             title = "Charge Level Thresholds & Colors",
             subtitle = "Customize each percentage band and test live below"
         ) {
             val rules = config.batteryColorRules
+            OneUiToggleRow(
+                title = "Color Battery by Percentage %",
+                subtitle = "Automatically tint battery fill across 4 charge bands",
+                checked = rules.enabled,
+                onCheckedChange = {
+                    onUpdateConfig(config.copy(batteryColorRules = rules.copy(enabled = it)))
+                }
+            )
             val highT = rules.highThreshold.coerceIn(15, 95)
             val lowT = rules.lowThreshold.coerceIn(5, highT)
             val midT = rules.midThreshold.coerceIn(lowT, highT)
@@ -6151,21 +6390,6 @@ private fun CustomizerTab(
             )
         }
         SectionCard(
-            title = "Live Preview Test Battery",
-            subtitle = "Drag to test your color bands in the live preview bar above"
-        ) {
-            LabeledSlider(
-                label = "Test Battery Level",
-                valueText = "${sim.batteryLevel}%",
-                value = sim.batteryLevel.toFloat(),
-                range = 1f..100f,
-                onValueChange = { onUpdateSim(sim.copy(batteryLevel = it.roundToInt())) }
-            )
-        }
-    }
-
-    if (activeSubMenu == OneUiSubMenu.BATTERY_GLOW_SHADOW) {
-        SectionCard(
             title = "Neon Glow & 3D Shadow",
             subtitle = "Fine-tune glow blur intensity, glow tint & drop-shadow depth"
         ) {
@@ -6234,6 +6458,13 @@ private fun CustomizerTab(
                     onUpdateConfig(config.copy(batteryDropShadowIntensity = it.roundToInt()))
                 }
             )
+            if (config.batteryNeonGlow.enabled && config.batteryDropShadowIntensity > 0) {
+                Text(
+                    "Note: Android draws Neon Glow in place of 3D Drop-Shadow when both are active.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             ResetDefaultsButton(
                 label = "Reset Neon Glow & 3D Shadow to Default",
                 onClick = {
@@ -6244,6 +6475,18 @@ private fun CustomizerTab(
                         )
                     )
                 }
+            )
+        }
+        SectionCard(
+            title = "Live Preview Test Battery",
+            subtitle = "Drag to test your color bands, glow & shadow in the live preview bar above"
+        ) {
+            LabeledSlider(
+                label = "Test Battery Level",
+                valueText = "${sim.batteryLevel}%",
+                value = sim.batteryLevel.toFloat(),
+                range = 1f..100f,
+                onValueChange = { onUpdateSim(sim.copy(batteryLevel = it.roundToInt())) }
             )
         }
     }
@@ -6678,22 +6921,53 @@ private fun CustomizerTab(
     }
     }
 
-    // Geometry, Tint & Rendering (ordered from everyday Global Layout & Tint down to fine-grained Geometry Inspector)
+    // Scale, Tint & Geometry (everyday Global Layout & Tint on top; Geometry & Debug Inspector in sub-menu)
     if (page == OneUiSettingsPage.RENDERING) {
     val ir = config.iconRendering
     val bat = config.iconGeometry.battery
     val sig = config.iconGeometry.signal
     if (activeSubMenu == null) {
-    // 1. Global Scale, Corner Radius, Spacing & Tint
+    // 1. Global Scale, Corner Radius, Spacing & Density
     SectionCard(
-        title = "Global Layout & Tint",
-        subtitle = "Overall icon scale, corner softness, spacing & custom tint"
+        title = "Global Scale, Spacing & Corner Radius",
+        subtitle = "Overall icon size, horizontal gap, corner softness & density scaling"
     ) {
+        LabeledSlider(
+            label = "Global Icon Scale",
+            valueText = "${(config.iconScale * 100).roundToInt()}%",
+            value = config.iconScale,
+            range = 0.85f..1.15f,
+            onValueChange = { onUpdateConfig(config.copy(iconScale = it)) }
+        )
         Text("Quick Horizontal Spacing", fontSize = 12.sp, fontWeight = FontWeight.Medium)
         OneUiSegmentedRow(
             options = listOf(2 to "2dp", 4 to "4dp", 6 to "6dp", 8 to "8dp", 12 to "12dp"),
             selected = config.iconSpacing,
             onSelect = { dpVal -> onUpdateConfig(config.copy(iconSpacing = dpVal, presetId = "custom")) }
+        )
+        LabeledSlider(
+            label = "Horizontal Icon Spacing",
+            valueText = if (config.iconSpacing == 6) "${config.iconSpacing}dp (One UI 9)" else "${config.iconSpacing}dp",
+            value = config.iconSpacing.toFloat().coerceIn(0f, 16f),
+            range = 0f..16f,
+            onValueChange = { onUpdateConfig(config.copy(iconSpacing = it.roundToInt(), presetId = "custom")) }
+        )
+        LabeledSlider(
+            label = "Corner Radius",
+            valueText = "${config.cornerRadius}%",
+            value = config.cornerRadius.toFloat(),
+            range = 0f..100f,
+            onValueChange = { onUpdateConfig(config.copy(cornerRadius = it.roundToInt())) }
+        )
+        LabeledSlider(
+            label = "Density Scaling (Icon-to-Text Ratio)",
+            valueText = String.format("%.2f× (%.1fdp gap)", ir.densityScale, 6f * ir.densityScale),
+            value = ir.densityScale.coerceIn(0.5f, 1.8f),
+            range = 0.5f..1.8f,
+            onValueChange = {
+                val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.5f, 1.8f)
+                onUpdateConfig(config.copy(iconRendering = ir.copy(densityScale = snapped)))
+            }
         )
         OneUiSettingDivider()
         OneUiToggleRow(
@@ -6704,93 +6978,52 @@ private fun CustomizerTab(
                 onUpdateConfig(config.copy(colorMode = if (it) "custom" else "adaptive"))
             }
         )
-        OneUiSubMenuButton(
-            title = "Fine-Tune Scale, Radius, Spacing & Tint",
-            summary = "Scale ${(config.iconScale * 100).roundToInt()}% · Radius ${config.cornerRadius}% · Gap ${config.iconSpacing}dp · " +
-                if (config.colorMode == "custom") config.customTintColor.uppercase() else "Adaptive",
-            onClick = { onOpenSubMenu(OneUiSubMenu.RENDERING_LAYOUT_TINT) }
-        )
-    }
-
-    // 2. Icon Rendering & Density Scaling
-    SectionCard(
-        title = "Icon Rendering & Debug Guides",
-        subtitle = "Density scaling & optional bounding-box alignment wireframes"
-    ) {
-        OneUiToggleRow(
-            title = "Debug Wireframes",
-            subtitle = "Draw bounding boxes, row alignment rails & system font cap-height band",
-            checked = ir.showDebugWireframes,
-            onCheckedChange = {
-                onUpdateConfig(config.copy(iconRendering = ir.copy(showDebugWireframes = it)))
-            }
-        )
-        if (ir.showDebugWireframes) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Icon Bounding Boxes", fontSize = 12.sp)
-                Switch(
-                    checked = ir.showBoundingBoxes,
-                    onCheckedChange = {
-                        onUpdateConfig(config.copy(iconRendering = ir.copy(showBoundingBoxes = it)))
-                    }
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Alignment Centerline Rails", fontSize = 12.sp)
-                Switch(
-                    checked = ir.showAlignmentGuides,
-                    onCheckedChange = {
-                        onUpdateConfig(config.copy(iconRendering = ir.copy(showAlignmentGuides = it)))
-                    }
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("System Font Cap-Height Band", fontSize = 12.sp)
-                Switch(
-                    checked = ir.showFontMetrics,
-                    onCheckedChange = {
-                        onUpdateConfig(config.copy(iconRendering = ir.copy(showFontMetrics = it)))
-                    }
-                )
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    "all" to "Both Sides",
-                    "left_only" to "Left Only",
-                    "right_only" to "Right Only"
-                ).forEach { (scopeId, scopeLabel) ->
-                    FilterChip(
-                        selected = ir.scope == scopeId,
-                        onClick = {
-                            onUpdateConfig(config.copy(iconRendering = ir.copy(scope = scopeId)))
-                        },
-                        label = { Text(scopeLabel, fontSize = 11.sp) }
-                    )
-                }
-            }
+        if (config.colorMode == "custom") {
+            ColorSwatchRow(
+                selectedHex = config.customTintColor,
+                onSelect = { onUpdateConfig(config.copy(customTintColor = it)) }
+            )
         }
+        ResetDefaultsButton(
+            label = "Reset Scale, Radius, Spacing & Tint to Default",
+            onClick = {
+                onUpdateConfig(
+                    config.copy(
+                        iconScale = 1f,
+                        cornerRadius = 80,
+                        iconSpacing = 6,
+                        colorMode = "adaptive",
+                        customTintColor = "#38BDF8",
+                        iconRendering = ir.copy(densityScale = 1.0f)
+                    )
+                )
+            }
+        )
     }
 
-    // 3. Vertical Baseline Alignment Presets
+    // 2. Vertical Baseline Alignment Presets
     SectionCard(
         title = "Vertical Baseline Alignment",
-        subtitle = "Align Signal, Wi-Fi & Battery to the 22dp status bar baseline"
+        subtitle = if (config.dualStatusBar.enabled) {
+            "Single-row baseline presets (Dual-Row Status Bar manages row vertical alignment automatically)"
+        } else {
+            "Align Signal, Wi-Fi & Battery to the 22dp status bar baseline"
+        }
     ) {
+        if (config.dualStatusBar.enabled) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Dual-Row Status Bar is active — per-row alignment controls vertical placement instead of single-row baseline presets.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
         val valign = config.iconVerticalAlign
         val alignOptions = listOf("top" to "Top", "center" to "Center", "bottom" to "Bottom")
         val alignTargets = listOf(
@@ -6827,102 +7060,20 @@ private fun CustomizerTab(
         }
     }
 
-    // 4. Fine-Grained Icon Geometry Inspector
+    // 3. Icon Geometry & Debug Inspector
     SectionCard(
-        title = "Icon Geometry Inspector",
-        subtitle = "Independent width, height & stroke multipliers for Battery and Signal"
+        title = "Icon Geometry & Debug Inspector",
+        subtitle = "Independent Battery/Signal axis multipliers & bounding-box wireframes"
     ) {
         OneUiSubMenuButton(
-            title = "Fine-Tune Battery & Signal Axes",
-            summary = "Bat ${(bat.widthScale * 100).roundToInt()}×${(bat.heightScale * 100).roundToInt()}% · Sig ${(sig.widthScale * 100).roundToInt()}×${(sig.heightScale * 100).roundToInt()}%",
+            title = "Icon Geometry & Debug Inspector",
+            summary = "Bat ${(bat.widthScale * 100).roundToInt()}×${(bat.heightScale * 100).roundToInt()}% · Sig ${(sig.widthScale * 100).roundToInt()}×${(sig.heightScale * 100).roundToInt()}%" +
+                if (ir.showDebugWireframes) " · Wireframes On" else "",
+            badge = if (ir.showDebugWireframes) "Debug" else null,
             onClick = { onOpenSubMenu(OneUiSubMenu.RENDERING_GEOMETRY) }
         )
     }
     } // end activeSubMenu == null for RENDERING
-
-    if (activeSubMenu == OneUiSubMenu.RENDERING_LAYOUT_TINT) {
-        SectionCard(
-            title = "Global Scale, Radius & Density",
-            subtitle = "Fine-tune icon scale, corner softness, spacing & density ratio"
-        ) {
-            LabeledSlider(
-                label = "Global Icon Scale",
-                valueText = "${(config.iconScale * 100).roundToInt()}%",
-                value = config.iconScale,
-                range = 0.85f..1.15f,
-                onValueChange = { onUpdateConfig(config.copy(iconScale = it)) }
-            )
-            LabeledSlider(
-                label = "Corner Radius",
-                valueText = "${config.cornerRadius}%",
-                value = config.cornerRadius.toFloat(),
-                range = 0f..100f,
-                onValueChange = { onUpdateConfig(config.copy(cornerRadius = it.roundToInt())) }
-            )
-            LabeledSlider(
-                label = "Horizontal Icon Spacing",
-                valueText = if (config.iconSpacing == 6) "${config.iconSpacing}dp (One UI 9)" else "${config.iconSpacing}dp",
-                value = config.iconSpacing.toFloat().coerceIn(0f, 16f),
-                range = 0f..16f,
-                onValueChange = { onUpdateConfig(config.copy(iconSpacing = it.roundToInt(), presetId = "custom")) }
-            )
-            LabeledSlider(
-                label = "Density Scaling (Icon-to-Text Ratio)",
-                valueText = String.format("%.2f× (%.1fdp gap)", ir.densityScale, 6f * ir.densityScale),
-                value = ir.densityScale.coerceIn(0.5f, 1.8f),
-                range = 0.5f..1.8f,
-                onValueChange = {
-                    val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.5f, 1.8f)
-                    onUpdateConfig(config.copy(iconRendering = ir.copy(densityScale = snapped)))
-                }
-            )
-            if (ir.showDebugWireframes) {
-                LabeledSlider(
-                    label = "Reference System Font Size",
-                    valueText = String.format("%.1fdp (cap %.1fdp)", ir.referenceFontSizeDp, ir.referenceFontSizeDp * 0.72f),
-                    value = ir.referenceFontSizeDp.coerceIn(10f, 18f),
-                    range = 10f..18f,
-                    onValueChange = {
-                        val snapped = ((it * 2f).roundToInt() / 2f).coerceIn(10f, 18f)
-                        onUpdateConfig(config.copy(iconRendering = ir.copy(referenceFontSizeDp = snapped)))
-                    }
-                )
-            }
-            OneUiSettingDivider()
-            OneUiToggleRow(
-                title = "Custom Icon Tint Color",
-                subtitle = "Override adaptive light/dark tint with a fixed accent color",
-                checked = config.colorMode == "custom",
-                onCheckedChange = {
-                    onUpdateConfig(config.copy(colorMode = if (it) "custom" else "adaptive"))
-                }
-            )
-            if (config.colorMode == "custom") {
-                ColorSwatchRow(
-                    selectedHex = config.customTintColor,
-                    onSelect = { onUpdateConfig(config.copy(customTintColor = it)) }
-                )
-            }
-            ResetDefaultsButton(
-                label = "Reset Scale, Radius, Spacing & Tint to Default",
-                onClick = {
-                    onUpdateConfig(
-                        config.copy(
-                            iconScale = 1f,
-                            cornerRadius = 80,
-                            iconSpacing = 6,
-                            colorMode = "adaptive",
-                            customTintColor = "#38BDF8",
-                            iconRendering = ir.copy(
-                                densityScale = 1.0f,
-                                referenceFontSizeDp = 13.0f
-                            )
-                        )
-                    )
-                }
-            )
-        }
-    }
 
     if (activeSubMenu == OneUiSubMenu.RENDERING_GEOMETRY) {
         SectionCard(
@@ -7027,257 +7178,87 @@ private fun CustomizerTab(
                 }
             )
         }
-    }
-    }
-
-    // Custom Status Bar Logo (Built-in Emblems + User Image)
-    if (page == OneUiSettingsPage.SYSTEM_LOGO) {
-    val logo = config.customLogo
-    if (activeSubMenu == null) {
-    SectionCard("Custom Status Bar Logo") {
-        val context = LocalContext.current
-        val logoScope = rememberCoroutineScope()
-        val latestCfgForLogo by rememberUpdatedState(config)
-        val logoImagePicker = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.GetContent()
-        ) { uri ->
-            if (uri != null) {
-                logoScope.launch {
-                    val dataUrl = withContext(Dispatchers.IO) {
-                        encodeLogoUriToPngDataUrl(context, uri)
-                    }
-                    if (dataUrl != null) {
-                        val latest = latestCfgForLogo
-                        onUpdateConfig(
-                            latest.copy(
-                                customLogo = latest.customLogo.copy(
-                                    enabled = true,
-                                    logoId = "custom_image",
-                                    colorMode = "original",
-                                    customImageDataUrl = dataUrl,
-                                    customImageName = uri.lastPathSegment ?: "Selected Image"
-                                )
-                            )
-                        )
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Show Custom Logo", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    "Display Bat Crest, Spider, Swoosh, Bolt, Crown, Galaxy, or your own image in the status bar",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = logo.enabled,
-                onCheckedChange = {
-                    onUpdateConfig(config.copy(customLogo = logo.copy(enabled = it)))
-                }
-            )
-        }
-
-        val logoPreviewDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-        val logoTintIcon = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-        val builtInLogos = remember(logo.customImageDataUrl) {
-            listOf(
-                "batman" to "Bat Crest",
-                "spiderman" to "Spider",
-                "nike" to "Swoosh",
-                "lightning" to "Bolt",
-                "crown" to "Crown",
-                "flame" to "Flame",
-                "skull" to "Skull",
-                "star" to "Nova",
-                "galaxy" to "Galaxy",
-                "ancient" to "AncientOS",
-                "velo" to "Velo",
-                "plush" to "Plush",
-                "halo" to "Halo",
-                "slate" to "Slate",
-                "pulse" to "Pulse",
-                "prism" to "Prism",
-                "glyph" to "Glyph",
-                "chip" to "Chip",
-                "apex" to "Apex",
-                "air" to "Air",
-                "pixel8" to "8-Bit",
-                "custom_image" to (if (!logo.customImageDataUrl.isNullOrBlank()) "Change Image" else "Pick Image...")
-            )
-        }
-        VisualPreviewGrid(
-            items = builtInLogos,
-            columns = 3
-        ) { (id, label), itemModifier ->
-            VisualStylePreviewCard(
-                label = label,
-                selected = logo.enabled && logo.logoId == id,
-                onClick = {
-                    if (id == "custom_image") {
-                        logoImagePicker.launch("image/*")
-                    } else {
-                        onUpdateConfig(
-                            config.copy(
-                                customLogo = logo.copy(
-                                    enabled = true,
-                                    logoId = id,
-                                    colorMode = if (logo.colorMode == "original") "adaptive" else logo.colorMode
-                                )
-                            )
-                        )
-                    }
-                },
-                modifier = itemModifier,
-                previewHeightDp = 32
-            ) {
-                if (id == "custom_image") {
-                    ComposeCanvas(modifier = Modifier.size(24.dp)) {
-                        val w = size.width
-                        val h = size.height
-                        val sw = 1.6.dp.toPx()
-                        drawRoundRect(
-                            color = logoTintIcon,
-                            topLeft = Offset(w * 0.10f, h * 0.16f),
-                            size = Size(w * 0.80f, h * 0.68f),
-                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                            style = Stroke(width = sw)
-                        )
-                        drawCircle(
-                            color = logoTintIcon,
-                            radius = w * 0.08f,
-                            center = Offset(w * 0.34f, h * 0.38f)
-                        )
-                        val hills = Path().apply {
-                            moveTo(w * 0.18f, h * 0.74f)
-                            lineTo(w * 0.44f, h * 0.50f)
-                            lineTo(w * 0.60f, h * 0.64f)
-                            lineTo(w * 0.72f, h * 0.54f)
-                            lineTo(w * 0.84f, h * 0.74f)
-                            close()
-                        }
-                        drawPath(hills, color = logoTintIcon.copy(alpha = 0.75f))
-                    }
-                } else {
-                    AndroidView(
-                        factory = { ctx -> StyleGlyphPreviewView(ctx) },
-                        update = { view ->
-                            view.updatePreview(
-                                previewMode = "logo",
-                                targetStyleId = id,
-                                config = config,
-                                simulation = sim,
-                                isDark = logoPreviewDark
-                            )
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-        }
-
-        if (logo.enabled) {
-            Text("Placement", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    "left_of_clock" to "Before Clock",
-                    "right_of_clock" to "Beside Clock",
-                    "left_bottom_row" to "Left · Bottom Row",
-                    "right_cluster" to "Right · Status Row",
-                    "right_top_row" to "Right · Top Row",
-                    "right_bottom_row" to "Right · Bottom Row",
-                    "right_far_end" to "Right · Far End"
-                ).forEach { (posId, posLabel) ->
-                    FilterChip(
-                        selected = logo.position == posId,
-                        onClick = {
-                            onUpdateConfig(config.copy(customLogo = logo.copy(position = posId)))
-                        },
-                        label = { Text(posLabel, fontSize = 11.sp) }
-                    )
-                }
-            }
-            OneUiSettingDivider()
-            val logoColorSummary = when (logo.colorMode) {
-                "custom" -> logo.customColor.uppercase()
-                "original" -> "Original Image"
-                else -> "Adaptive"
-            }
-            OneUiSubMenuButton(
-                title = "Fine-Tune Logo Size & Color",
-                summary = "${logo.size}dp · $logoColorSummary",
-                onClick = { onOpenSubMenu(OneUiSubMenu.LOGO_TUNING) }
-            )
-        }
-    }
-    }
-
-    if (activeSubMenu == OneUiSubMenu.LOGO_TUNING) {
         SectionCard(
-            title = "Logo Size & Color",
-            subtitle = "Adjust emblem size and adaptive, original, or custom tint"
+            title = "Debug Wireframes & Alignment Guides",
+            subtitle = "Developer overlay guides for bounding boxes, alignment rails & cap-height band"
         ) {
-            LabeledSlider(
-                label = "Logo Size",
-                valueText = "${logo.size}dp",
-                value = logo.size.toFloat().coerceIn(12f, 26f),
-                range = 12f..26f,
-                onValueChange = {
-                    onUpdateConfig(config.copy(customLogo = logo.copy(size = it.roundToInt())))
+            OneUiToggleRow(
+                title = "Debug Wireframes",
+                subtitle = "Draw bounding boxes, row alignment rails & system font cap-height band",
+                checked = ir.showDebugWireframes,
+                onCheckedChange = {
+                    onUpdateConfig(config.copy(iconRendering = ir.copy(showDebugWireframes = it)))
                 }
             )
-            Text("Logo Color Mode", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val colorModes = buildList {
-                    add("adaptive" to "Adaptive")
-                    add("custom" to "Custom Color")
-                    if (logo.logoId == "custom_image") add("original" to "Original Image")
-                }
-                colorModes.forEach { (mId, mLabel) ->
-                    FilterChip(
-                        selected = logo.colorMode == mId,
-                        onClick = {
-                            onUpdateConfig(config.copy(customLogo = logo.copy(colorMode = mId)))
-                        },
-                        label = { Text(mLabel, fontSize = 11.sp) }
+            if (ir.showDebugWireframes) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Icon Bounding Boxes", fontSize = 12.sp)
+                    Switch(
+                        checked = ir.showBoundingBoxes,
+                        onCheckedChange = {
+                            onUpdateConfig(config.copy(iconRendering = ir.copy(showBoundingBoxes = it)))
+                        }
                     )
                 }
-            }
-            if (logo.colorMode == "custom") {
-                ColorSwatchRow(
-                    selectedHex = logo.customColor,
-                    onSelect = {
-                        onUpdateConfig(config.copy(customLogo = logo.copy(customColor = it)))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Alignment Centerline Rails", fontSize = 12.sp)
+                    Switch(
+                        checked = ir.showAlignmentGuides,
+                        onCheckedChange = {
+                            onUpdateConfig(config.copy(iconRendering = ir.copy(showAlignmentGuides = it)))
+                        }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("System Font Cap-Height Band", fontSize = 12.sp)
+                    Switch(
+                        checked = ir.showFontMetrics,
+                        onCheckedChange = {
+                            onUpdateConfig(config.copy(iconRendering = ir.copy(showFontMetrics = it)))
+                        }
+                    )
+                }
+                LabeledSlider(
+                    label = "Reference System Font Size",
+                    valueText = String.format("%.1fdp (cap %.1fdp)", ir.referenceFontSizeDp, ir.referenceFontSizeDp * 0.72f),
+                    value = ir.referenceFontSizeDp.coerceIn(10f, 18f),
+                    range = 10f..18f,
+                    onValueChange = {
+                        val snapped = ((it * 2f).roundToInt() / 2f).coerceIn(10f, 18f)
+                        onUpdateConfig(config.copy(iconRendering = ir.copy(referenceFontSizeDp = snapped)))
                     }
                 )
-            }
-            ResetDefaultsButton(
-                label = "Reset Logo Size & Color to Default",
-                onClick = {
-                    onUpdateConfig(
-                        config.copy(
-                            customLogo = logo.copy(
-                                size = 16,
-                                colorMode = if (logo.logoId == "custom_image") "original" else "adaptive",
-                                customColor = "#FACC15"
-                            )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "all" to "Both Sides",
+                        "left_only" to "Left Only",
+                        "right_only" to "Right Only"
+                    ).forEach { (scopeId, scopeLabel) ->
+                        FilterChip(
+                            selected = ir.scope == scopeId,
+                            onClick = {
+                                onUpdateConfig(config.copy(iconRendering = ir.copy(scope = scopeId)))
+                            },
+                            label = { Text(scopeLabel, fontSize = 11.sp) }
                         )
-                    )
+                    }
                 }
-            )
+            }
         }
     }
     }
@@ -7672,6 +7653,12 @@ private fun CustomizerTab(
                         )
                     }
                 }
+                OneUiSettingDivider()
+                OneUiSubMenuButton(
+                    title = "Weather Temperature Font",
+                    summary = if (config.statusBarFont.enabled) "Customize weather typeface in Status Bar Fonts" else "Default system font · Tap to open Status Bar Fonts",
+                    onClick = { onNavigatePage(OneUiSettingsPage.CUSTOM_FONTS) }
+                )
             }
 
             SectionCard("Preview Weather Condition") {
@@ -8233,7 +8220,7 @@ private fun CustomizerTab(
                     Triple("Right Status Cluster", "Battery, Signal, 5G badge, Wi-Fi & active system icons", ls.showRightCluster) to { v: Boolean ->
                         onUpdateConfig(config.copy(lockScreen = ls.copy(showRightCluster = v)))
                     },
-                    Triple("Left Clock & Date", "Turn off to avoid duplicating Samsung's large lock screen clock", ls.showLeftClock) to { v: Boolean ->
+                    Triple("Custom Clock & Date", "Turn off to avoid duplicating Samsung's large lock screen clock", ls.showLeftClock) to { v: Boolean ->
                         onUpdateConfig(config.copy(lockScreen = ls.copy(showLeftClock = v)))
                     },
                     Triple("Custom Status Bar Logo", "Keep your custom emblem or uploaded logo visible while locked", ls.showCustomLogo) to { v: Boolean ->
@@ -8312,19 +8299,44 @@ private fun CustomizerTab(
                             if (qsAccessibilityActive) {
                                 "StatusCraft Accessibility Service is active and will render your chosen elements cleanly above the lock screen."
                             } else {
-                                "Android hides standard app overlays behind the lock screen. Turn on StatusCraft Accessibility Service under Quick Settings & Panels to display on top of the lock screen."
+                                "Android hides standard app overlays behind the lock screen. Turn on StatusCraft Accessibility Service (also configurable under QS Status Bar & Mask) to display on top of the lock screen."
                             },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (!qsAccessibilityActive) {
-                        TextButton(onClick = { onNavigatePage(OneUiSettingsPage.QUICK_SETTINGS) }) {
+                        TextButton(onClick = onOpenAccessibilitySettings) {
                             Text("Enable", fontSize = 12.sp)
                         }
                     }
                 }
             }
+        }
+
+        SectionCard(
+            title = "Related Lock Screen Controls",
+            subtitle = "Quick links to lock-screen privacy and gesture settings in other categories"
+        ) {
+            OneUiSubMenuButton(
+                title = "Dynamic Island Lock Screen Privacy",
+                summary = when {
+                    config.dynamicIsland.hideOnLockScreen -> "Hidden on lock screen"
+                    config.dynamicIsland.hideContentOnLockScreen -> "Shown · Private text redacted while locked"
+                    else -> "Shown with full details while locked"
+                },
+                onClick = { onNavigateSubMenu(OneUiSubMenu.DYNAMIC_ISLAND_TUNING) }
+            )
+            OneUiSettingDivider()
+            OneUiSubMenuButton(
+                title = "Quick Tap Gestures on Lock Screen",
+                summary = if (config.quickTapActions.enabled) {
+                    if (!config.quickTapActions.disableOnLockScreen) "Allowed while locked" else "Disabled while locked"
+                } else {
+                    "Quick Tap Gestures Off"
+                },
+                onClick = { onNavigatePage(OneUiSettingsPage.QUICK_TAP) }
+            )
         }
     }
 
@@ -8790,21 +8802,7 @@ private fun CustomizerTab(
                 }
             }
             if (clockCentered) {
-                LabeledSlider(
-                    label = "Center Horizontal Nudge (X)",
-                    valueText = "${if (dual.clockCenterOffsetX > 0) "+" else ""}${dual.clockCenterOffsetX}dp",
-                    value = dual.clockCenterOffsetX.toFloat().coerceIn(-90f, 90f),
-                    range = -90f..90f,
-                    onValueChange = {
-                        onUpdateConfig(
-                            config.copy(
-                                dualStatusBar = dual.copy(
-                                    clockCenterOffsetX = it.roundToInt().coerceIn(-90, 90)
-                                )
-                            )
-                        )
-                    }
-                )
+                Text("Quick Camera Nudge Presets", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -9164,13 +9162,36 @@ private fun CustomizerTab(
                     summary = tuningSummary,
                     onClick = { onOpenSubMenu(OneUiSubMenu.CLOCK_TUNING) }
                 )
+                OneUiSettingDivider()
+                OneUiSubMenuButton(
+                    title = "Clock & Date Font",
+                    summary = if (config.statusBarFont.enabled) "Customize clock typeface in Status Bar Fonts" else "Default system font · Tap to open Status Bar Fonts",
+                    onClick = { onNavigatePage(OneUiSettingsPage.CUSTOM_FONTS) }
+                )
             }
         }
 
         if (!clockHidden) {
         val chip = dual.clockChip
-        fun updateChip(transform: (ClockChipConfig) -> ClockChipConfig) {
-            onUpdateConfig(config.copy(dualStatusBar = dual.copy(clockChip = transform(dual.clockChip))))
+        val chipStyleLabel = when (chip.style) {
+            "solid_fill" -> "Solid Pill"
+            "frosted_glass" -> "Frosted Glass"
+            "double_ring" -> "Double Ring"
+            "accent_glow" -> "Underglow"
+            "cyber_brackets" -> "Cyber Brackets"
+            "split_accent" -> "Accent Rail"
+            "outline_clean" -> "Clean Outline"
+            "gradient_mesh" -> "Aurora Glow"
+            "tactile_bevel" -> "3D Bevel"
+            else -> "Neon Halo"
+        }
+        val chipShapeLabel = when (chip.shape) {
+            "rounded" -> "Rounded"
+            "chamfer" -> "Chamfer"
+            "leaf" -> "Leaf"
+            "ticket" -> "Notched"
+            "sharp" -> "Sharp"
+            else -> "Pill"
         }
         SectionCard(
             title = "Clock Chip",
@@ -9196,491 +9217,21 @@ private fun CustomizerTab(
                 Switch(
                     checked = chip.enabled,
                     onCheckedChange = { enabled ->
-                        updateChip { it.copy(enabled = enabled) }
+                        onUpdateConfig(config.copy(dualStatusBar = dual.copy(clockChip = chip.copy(enabled = enabled))))
                     }
                 )
             }
-
-            if (chip.enabled) {
-                OneUiSettingDivider()
-                Text("Quick Chip Looks", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "Neon Blue" to ClockChipConfig(
-                            enabled = true, style = "neon_outline", shape = "pill",
-                            fillMode = "solid", fillColor = "#0B1626", fillAlpha = 78,
-                            borderMode = "solid", borderColor = "#38BDF8", borderWidthDp = 1.6f,
-                            glowEnabled = true, glowIntensity = 0.76f
-                        ),
-                        "Neon Violet" to ClockChipConfig(
-                            enabled = true, style = "neon_outline", shape = "pill",
-                            fillMode = "solid", fillColor = "#161124", fillAlpha = 78,
-                            borderMode = "solid", borderColor = "#A855F7", borderWidthDp = 1.6f,
-                            glowEnabled = true, glowIntensity = 0.78f
-                        ),
-                        "Cyber Gradient" to ClockChipConfig(
-                            enabled = true, style = "neon_outline", shape = "pill",
-                            fillMode = "gradient", fillColor = "#0C1426", fillGradientEndColor = "#1E1136", fillGradientAngle = 0, fillAlpha = 82,
-                            borderMode = "gradient", borderColor = "#38BDF8", borderGradientEndColor = "#A855F7", borderGradientAngle = 0, borderWidthDp = 1.6f,
-                            glowEnabled = true, glowIntensity = 0.72f
-                        ),
-                        "Aurora Glow" to ClockChipConfig(
-                            enabled = true, style = "gradient_mesh", shape = "pill",
-                            fillMode = "gradient", fillColor = "#6366F1", fillGradientEndColor = "#EC4899", fillGradientAngle = 45, fillAlpha = 88,
-                            borderMode = "gradient", borderColor = "#C4B5FD", borderGradientEndColor = "#F9A8D4", borderGradientAngle = 45, borderWidthDp = 1.1f,
-                            glowEnabled = true, glowIntensity = 0.65f
-                        ),
-                        "Sunset Pill" to ClockChipConfig(
-                            enabled = true, style = "solid_fill", shape = "pill",
-                            fillMode = "gradient", fillColor = "#F97316", fillGradientEndColor = "#EC4899", fillGradientAngle = 0, fillAlpha = 92,
-                            borderMode = "none", borderWidthDp = 1.2f,
-                            glowEnabled = true, glowIntensity = 0.50f
-                        ),
-                        "Emerald Matrix" to ClockChipConfig(
-                            enabled = true, style = "neon_outline", shape = "chamfer",
-                            fillMode = "solid", fillColor = "#052012", fillAlpha = 82,
-                            borderMode = "solid", borderColor = "#22C55E", borderWidthDp = 1.5f,
-                            glowEnabled = true, glowIntensity = 0.75f
-                        ),
-                        "Frosted Glass" to ClockChipConfig(
-                            enabled = true, style = "frosted_glass", shape = "pill",
-                            fillMode = "adaptive", fillAlpha = 60,
-                            borderMode = "adaptive", borderWidthDp = 1.0f,
-                            glowEnabled = false, glowIntensity = 0.35f
-                        ),
-                        "HyperOS Blue" to ClockChipConfig(
-                            enabled = true, style = "solid_fill", shape = "pill",
-                            fillMode = "gradient", fillColor = "#2563EB", fillGradientEndColor = "#1D4ED8", fillGradientAngle = 90, fillAlpha = 94,
-                            borderMode = "none", borderWidthDp = 1.0f,
-                            glowEnabled = false, glowIntensity = 0.4f
-                        ),
-                        "Crimson Brackets" to ClockChipConfig(
-                            enabled = true, style = "cyber_brackets", shape = "rounded",
-                            fillMode = "solid", fillColor = "#1E0910", fillAlpha = 75,
-                            borderMode = "gradient", borderColor = "#F43F5E", borderGradientEndColor = "#FB923C", borderGradientAngle = 0, borderWidthDp = 1.7f,
-                            glowEnabled = true, glowIntensity = 0.72f
-                        )
-                    ).forEach { (presetLabel, presetChip) ->
-                        AssistChip(
-                            onClick = {
-                                updateChip {
-                                    presetChip.copy(
-                                        paddingHorizontalDp = it.paddingHorizontalDp,
-                                        paddingVerticalDp = it.paddingVerticalDp
-                                    )
-                                }
-                            },
-                            label = { Text(presetLabel, fontSize = 11.sp) }
-                        )
-                    }
-                }
-
-                OneUiSettingDivider()
-                Text("Chip Style", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                val chipStyles = listOf(
-                    "neon_outline" to "Neon Halo",
-                    "solid_fill" to "Solid Pill",
-                    "frosted_glass" to "Frosted Glass",
-                    "double_ring" to "Double Ring",
-                    "accent_glow" to "Underglow",
-                    "cyber_brackets" to "Cyber Brackets",
-                    "split_accent" to "Accent Rail",
-                    "outline_clean" to "Clean Outline",
-                    "gradient_mesh" to "Aurora Glow",
-                    "tactile_bevel" to "3D Bevel"
-                )
-                VisualPreviewGrid(items = chipStyles, columns = 2) { (styleId, styleLabel), itemModifier ->
-                    VisualStylePreviewCard(
-                        label = styleLabel,
-                        selected = chip.style == styleId,
-                        onClick = { updateChip { it.copy(style = styleId) } },
-                        modifier = itemModifier,
-                        previewHeightDp = 38
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF0B0E17))
-                        ) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { ctx -> StyleGlyphPreviewView(ctx) },
-                                update = { v -> v.updatePreview("clock_chip_style", styleId, config, sim, true) }
-                            )
-                        }
-                    }
-                }
-
-                OneUiSettingDivider()
-                Text("Chip Shape", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                val chipShapes = listOf(
-                    "pill" to "Pill",
-                    "rounded" to "Rounded",
-                    "chamfer" to "Chamfer",
-                    "leaf" to "Leaf",
-                    "ticket" to "Notched",
-                    "sharp" to "Sharp"
-                )
-                VisualPreviewGrid(items = chipShapes, columns = 3) { (shapeId, shapeLabel), itemModifier ->
-                    VisualStylePreviewCard(
-                        label = shapeLabel,
-                        selected = chip.shape == shapeId,
-                        onClick = { updateChip { it.copy(shape = shapeId) } },
-                        modifier = itemModifier,
-                        previewHeightDp = 34
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 2.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFF0B0E17))
-                        ) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { ctx -> StyleGlyphPreviewView(ctx) },
-                                update = { v -> v.updatePreview("clock_chip_shape", shapeId, config, sim, true) }
-                            )
-                        }
-                    }
-                }
-
-                OneUiSettingDivider()
-                Text("Background Fill", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "none" to "None",
-                        "adaptive" to "Adaptive",
-                        "solid" to "Solid Color",
-                        "gradient" to "2-Color Gradient"
-                    ).forEach { (fMode, fLabel) ->
-                        FilterChip(
-                            selected = chip.fillMode == fMode,
-                            onClick = { updateChip { it.copy(fillMode = fMode) } },
-                            label = { Text(fLabel, fontSize = 11.sp) }
-                        )
-                    }
-                }
-
-                if (chip.fillMode == "solid" || chip.fillMode == "gradient") {
-                    val fillStartLabel = if (chip.fillMode == "gradient") "Fill Gradient Start" else "Fill Color"
-                    Text(fillStartLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                    ColorSwatchRow(
-                        selectedHex = chip.fillColor,
-                        onSelect = { hex -> updateChip { it.copy(fillColor = hex) } }
-                    )
-                    var fillStartDraft by remember(chip.fillColor) { mutableStateOf(chip.fillColor) }
-                    val fillStartPreview = try {
-                        Color(AndroidColor.parseColor(fillStartDraft.trim()))
-                    } catch (_: Throwable) {
-                        Color(0xFF0B1626)
-                    }
-                    OutlinedTextField(
-                        value = fillStartDraft,
-                        onValueChange = { raw ->
-                            val cleaned = raw.trim().take(9)
-                            fillStartDraft = cleaned
-                            if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
-                                runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
-                                    updateChip { it.copy(fillColor = cleaned.uppercase()) }
-                                }
-                            }
-                        },
-                        label = { Text("$fillStartLabel Hex (e.g. #0B1626)", fontSize = 11.5.sp) },
-                        singleLine = true,
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(fillStartPreview)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                            )
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                if (chip.fillMode == "gradient") {
-                    Text("Fill Gradient End", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                    ColorSwatchRow(
-                        selectedHex = chip.fillGradientEndColor,
-                        onSelect = { hex -> updateChip { it.copy(fillGradientEndColor = hex) } }
-                    )
-                    var fillEndDraft by remember(chip.fillGradientEndColor) { mutableStateOf(chip.fillGradientEndColor) }
-                    val fillEndPreview = try {
-                        Color(AndroidColor.parseColor(fillEndDraft.trim()))
-                    } catch (_: Throwable) {
-                        Color(0xFF2E1065)
-                    }
-                    OutlinedTextField(
-                        value = fillEndDraft,
-                        onValueChange = { raw ->
-                            val cleaned = raw.trim().take(9)
-                            fillEndDraft = cleaned
-                            if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
-                                runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
-                                    updateChip { it.copy(fillGradientEndColor = cleaned.uppercase()) }
-                                }
-                            }
-                        },
-                        label = { Text("Fill Gradient End Hex (e.g. #2E1065)", fontSize = 11.5.sp) },
-                        singleLine = true,
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(fillEndPreview)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                            )
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("Fill Gradient Direction", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            0 to "Horizontal",
-                            45 to "Diagonal ↘",
-                            90 to "Vertical",
-                            135 to "Diagonal ↗"
-                        ).forEach { (ang, angLabel) ->
-                            FilterChip(
-                                selected = chip.fillGradientAngle == ang,
-                                onClick = { updateChip { it.copy(fillGradientAngle = ang) } },
-                                label = { Text(angLabel, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                }
-
-                if (chip.fillMode != "none") {
-                    LabeledSlider(
-                        label = "Fill Opacity",
-                        valueText = "${chip.fillAlpha}%",
-                        value = chip.fillAlpha.toFloat(),
-                        range = 0f..100f,
-                        onValueChange = { v ->
-                            updateChip { it.copy(fillAlpha = v.roundToInt().coerceIn(0, 100)) }
-                        }
-                    )
-                }
-
-                OneUiSettingDivider()
-                Text("Border & Accent", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "none" to "None",
-                        "adaptive" to "Adaptive",
-                        "solid" to "Solid Color",
-                        "gradient" to "2-Color Gradient"
-                    ).forEach { (bMode, bLabel) ->
-                        FilterChip(
-                            selected = chip.borderMode == bMode,
-                            onClick = { updateChip { it.copy(borderMode = bMode) } },
-                            label = { Text(bLabel, fontSize = 11.sp) }
-                        )
-                    }
-                }
-
-                if (chip.borderMode == "solid" || chip.borderMode == "gradient") {
-                    val borderStartLabel = if (chip.borderMode == "gradient") "Border Gradient Start" else "Border / Glow Color"
-                    Text(borderStartLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                    ColorSwatchRow(
-                        selectedHex = chip.borderColor,
-                        onSelect = { hex -> updateChip { it.copy(borderColor = hex) } }
-                    )
-                    var borderStartDraft by remember(chip.borderColor) { mutableStateOf(chip.borderColor) }
-                    val borderStartPreview = try {
-                        Color(AndroidColor.parseColor(borderStartDraft.trim()))
-                    } catch (_: Throwable) {
-                        Color(0xFF38BDF8)
-                    }
-                    OutlinedTextField(
-                        value = borderStartDraft,
-                        onValueChange = { raw ->
-                            val cleaned = raw.trim().take(9)
-                            borderStartDraft = cleaned
-                            if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
-                                runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
-                                    updateChip { it.copy(borderColor = cleaned.uppercase()) }
-                                }
-                            }
-                        },
-                        label = { Text("$borderStartLabel Hex (e.g. #38BDF8)", fontSize = 11.5.sp) },
-                        singleLine = true,
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(borderStartPreview)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                            )
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                if (chip.borderMode == "gradient") {
-                    Text("Border Gradient End", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                    ColorSwatchRow(
-                        selectedHex = chip.borderGradientEndColor,
-                        onSelect = { hex -> updateChip { it.copy(borderGradientEndColor = hex) } }
-                    )
-                    var borderEndDraft by remember(chip.borderGradientEndColor) { mutableStateOf(chip.borderGradientEndColor) }
-                    val borderEndPreview = try {
-                        Color(AndroidColor.parseColor(borderEndDraft.trim()))
-                    } catch (_: Throwable) {
-                        Color(0xFF38BDF8)
-                    }
-                    OutlinedTextField(
-                        value = borderEndDraft,
-                        onValueChange = { raw ->
-                            val cleaned = raw.trim().take(9)
-                            borderEndDraft = cleaned
-                            if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
-                                runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
-                                    updateChip { it.copy(borderGradientEndColor = cleaned.uppercase()) }
-                                }
-                            }
-                        },
-                        label = { Text("Border Gradient End Hex (e.g. #38BDF8)", fontSize = 11.5.sp) },
-                        singleLine = true,
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(borderEndPreview)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                            )
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("Border Gradient Direction", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            0 to "Horizontal",
-                            45 to "Diagonal ↘",
-                            90 to "Vertical",
-                            135 to "Diagonal ↗"
-                        ).forEach { (ang, angLabel) ->
-                            FilterChip(
-                                selected = chip.borderGradientAngle == ang,
-                                onClick = { updateChip { it.copy(borderGradientAngle = ang) } },
-                                label = { Text(angLabel, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                }
-
-                if (chip.borderMode != "none") {
-                    LabeledSlider(
-                        label = "Border Thickness",
-                        valueText = String.format("%.1fdp", chip.borderWidthDp),
-                        value = chip.borderWidthDp.coerceIn(0.6f, 3.2f),
-                        range = 0.6f..3.2f,
-                        onValueChange = { v ->
-                            val snapped = ((v * 10f).roundToInt() / 10f).coerceIn(0.6f, 3.2f)
-                            updateChip { it.copy(borderWidthDp = snapped) }
-                        }
-                    )
-                }
-
-                OneUiSettingDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Neon Outer Glow", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            "Soft luminous halo matching border or gradient colors",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = chip.glowEnabled,
-                        onCheckedChange = { g -> updateChip { it.copy(glowEnabled = g) } }
-                    )
-                }
-                if (chip.glowEnabled) {
-                    LabeledSlider(
-                        label = "Glow Intensity",
-                        valueText = "${(chip.glowIntensity * 100f).roundToInt()}%",
-                        value = chip.glowIntensity.coerceIn(0.1f, 1.0f),
-                        range = 0.1f..1.0f,
-                        onValueChange = { v ->
-                            val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(0.1f, 1.0f)
-                            updateChip { it.copy(glowIntensity = snapped) }
-                        }
-                    )
-                }
-
-                if (chip.shape == "rounded") {
-                    LabeledSlider(
-                        label = "Corner Radius",
-                        valueText = String.format("%.1fdp", chip.cornerRadiusDp),
-                        value = chip.cornerRadiusDp.coerceIn(2f, 16f),
-                        range = 2f..16f,
-                        onValueChange = { v ->
-                            val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(2f, 16f)
-                            updateChip { it.copy(cornerRadiusDp = snapped) }
-                        }
-                    )
-                }
-
-                LabeledSlider(
-                    label = "Horizontal Padding",
-                    valueText = String.format("%.1fdp", chip.paddingHorizontalDp),
-                    value = chip.paddingHorizontalDp.coerceIn(3f, 14f),
-                    range = 3f..14f,
-                    onValueChange = { v ->
-                        val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(3f, 14f)
-                        updateChip { it.copy(paddingHorizontalDp = snapped) }
-                    }
-                )
-
-                LabeledSlider(
-                    label = "Vertical Padding",
-                    valueText = String.format("%.1fdp", chip.paddingVerticalDp),
-                    value = chip.paddingVerticalDp.coerceIn(1f, 6f),
-                    range = 1f..6f,
-                    onValueChange = { v ->
-                        val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(1f, 6f)
-                        updateChip { it.copy(paddingVerticalDp = snapped) }
-                    }
-                )
-
-                ResetDefaultsButton(
-                    label = "Reset Clock Chip to Default Neon Blue",
-                    onClick = { updateChip { ClockChipConfig(enabled = true) } }
-                )
-            }
+            OneUiSettingDivider()
+            OneUiSubMenuButton(
+                title = "Customize Clock Chip",
+                summary = if (chip.enabled) {
+                    "$chipStyleLabel · $chipShapeLabel" + if (chip.glowEnabled) " · Neon Glow" else ""
+                } else {
+                    "Off · Tap to pick presets, shape, gradients & glow"
+                },
+                badge = if (chip.enabled) "Active" else null,
+                onClick = { onOpenSubMenu(OneUiSubMenu.CLOCK_CHIP_TUNING) }
+            )
         }
 
         SectionCard(
@@ -9985,10 +9536,527 @@ private fun CustomizerTab(
                 )
             }
         }
+
+        if (activeSubMenu == OneUiSubMenu.CLOCK_CHIP_TUNING) {
+            val chip = dual.clockChip
+            fun updateChip(transform: (ClockChipConfig) -> ClockChipConfig) {
+                onUpdateConfig(config.copy(dualStatusBar = dual.copy(clockChip = transform(dual.clockChip))))
+            }
+            SectionCard(
+                title = "Clock Chip Style & Colors",
+                subtitle = "Wrap your clock in a glowing neon pill, frosted glass badge, gradient capsule, or custom frame"
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Enable Clock Chip",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Works on left, centered, right, single-line & dual-row clocks",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = chip.enabled,
+                        onCheckedChange = { enabled ->
+                            updateChip { it.copy(enabled = enabled) }
+                        }
+                    )
+                }
+
+                if (chip.enabled) {
+                    OneUiSettingDivider()
+                    Text("Quick Chip Looks", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "Neon Blue" to ClockChipConfig(
+                                enabled = true, style = "neon_outline", shape = "pill",
+                                fillMode = "solid", fillColor = "#0B1626", fillAlpha = 78,
+                                borderMode = "solid", borderColor = "#38BDF8", borderWidthDp = 1.6f,
+                                glowEnabled = true, glowIntensity = 0.76f
+                            ),
+                            "Neon Violet" to ClockChipConfig(
+                                enabled = true, style = "neon_outline", shape = "pill",
+                                fillMode = "solid", fillColor = "#161124", fillAlpha = 78,
+                                borderMode = "solid", borderColor = "#A855F7", borderWidthDp = 1.6f,
+                                glowEnabled = true, glowIntensity = 0.78f
+                            ),
+                            "Cyber Gradient" to ClockChipConfig(
+                                enabled = true, style = "neon_outline", shape = "pill",
+                                fillMode = "gradient", fillColor = "#0C1426", fillGradientEndColor = "#1E1136", fillGradientAngle = 0, fillAlpha = 82,
+                                borderMode = "gradient", borderColor = "#38BDF8", borderGradientEndColor = "#A855F7", borderGradientAngle = 0, borderWidthDp = 1.6f,
+                                glowEnabled = true, glowIntensity = 0.72f
+                            ),
+                            "Aurora Glow" to ClockChipConfig(
+                                enabled = true, style = "gradient_mesh", shape = "pill",
+                                fillMode = "gradient", fillColor = "#6366F1", fillGradientEndColor = "#EC4899", fillGradientAngle = 45, fillAlpha = 88,
+                                borderMode = "gradient", borderColor = "#C4B5FD", borderGradientEndColor = "#F9A8D4", borderGradientAngle = 45, borderWidthDp = 1.1f,
+                                glowEnabled = true, glowIntensity = 0.65f
+                            ),
+                            "Sunset Pill" to ClockChipConfig(
+                                enabled = true, style = "solid_fill", shape = "pill",
+                                fillMode = "gradient", fillColor = "#F97316", fillGradientEndColor = "#EC4899", fillGradientAngle = 0, fillAlpha = 92,
+                                borderMode = "none", borderWidthDp = 1.2f,
+                                glowEnabled = true, glowIntensity = 0.50f
+                            ),
+                            "Emerald Matrix" to ClockChipConfig(
+                                enabled = true, style = "neon_outline", shape = "chamfer",
+                                fillMode = "solid", fillColor = "#052012", fillAlpha = 82,
+                                borderMode = "solid", borderColor = "#22C55E", borderWidthDp = 1.5f,
+                                glowEnabled = true, glowIntensity = 0.75f
+                            ),
+                            "Frosted Glass" to ClockChipConfig(
+                                enabled = true, style = "frosted_glass", shape = "pill",
+                                fillMode = "adaptive", fillAlpha = 60,
+                                borderMode = "adaptive", borderWidthDp = 1.0f,
+                                glowEnabled = false, glowIntensity = 0.35f
+                            ),
+                            "HyperOS Blue" to ClockChipConfig(
+                                enabled = true, style = "solid_fill", shape = "pill",
+                                fillMode = "gradient", fillColor = "#2563EB", fillGradientEndColor = "#1D4ED8", fillGradientAngle = 90, fillAlpha = 94,
+                                borderMode = "none", borderWidthDp = 1.0f,
+                                glowEnabled = false, glowIntensity = 0.4f
+                            ),
+                            "Crimson Brackets" to ClockChipConfig(
+                                enabled = true, style = "cyber_brackets", shape = "rounded",
+                                fillMode = "solid", fillColor = "#1E0910", fillAlpha = 75,
+                                borderMode = "gradient", borderColor = "#F43F5E", borderGradientEndColor = "#FB923C", borderGradientAngle = 0, borderWidthDp = 1.7f,
+                                glowEnabled = true, glowIntensity = 0.72f
+                            )
+                        ).forEach { (presetLabel, presetChip) ->
+                            AssistChip(
+                                onClick = {
+                                    updateChip {
+                                        presetChip.copy(
+                                            paddingHorizontalDp = it.paddingHorizontalDp,
+                                            paddingVerticalDp = it.paddingVerticalDp
+                                        )
+                                    }
+                                },
+                                label = { Text(presetLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    OneUiSettingDivider()
+                    Text("Chip Style", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    val chipStyles = listOf(
+                        "neon_outline" to "Neon Halo",
+                        "solid_fill" to "Solid Pill",
+                        "frosted_glass" to "Frosted Glass",
+                        "double_ring" to "Double Ring",
+                        "accent_glow" to "Underglow",
+                        "cyber_brackets" to "Cyber Brackets",
+                        "split_accent" to "Accent Rail",
+                        "outline_clean" to "Clean Outline",
+                        "gradient_mesh" to "Aurora Glow",
+                        "tactile_bevel" to "3D Bevel"
+                    )
+                    VisualPreviewGrid(items = chipStyles, columns = 2) { (styleId, styleLabel), itemModifier ->
+                        VisualStylePreviewCard(
+                            label = styleLabel,
+                            selected = chip.style == styleId,
+                            onClick = { updateChip { it.copy(style = styleId) } },
+                            modifier = itemModifier,
+                            previewHeightDp = 38
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF0B0E17))
+                            ) {
+                                AndroidView(
+                                    modifier = Modifier.fillMaxSize(),
+                                    factory = { ctx -> StyleGlyphPreviewView(ctx) },
+                                    update = { v -> v.updatePreview("clock_chip_style", styleId, config, sim, true) }
+                                )
+                            }
+                        }
+                    }
+
+                    OneUiSettingDivider()
+                    Text("Chip Shape", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    val chipShapes = listOf(
+                        "pill" to "Pill",
+                        "rounded" to "Rounded",
+                        "chamfer" to "Chamfer",
+                        "leaf" to "Leaf",
+                        "ticket" to "Notched",
+                        "sharp" to "Sharp"
+                    )
+                    VisualPreviewGrid(items = chipShapes, columns = 3) { (shapeId, shapeLabel), itemModifier ->
+                        VisualStylePreviewCard(
+                            label = shapeLabel,
+                            selected = chip.shape == shapeId,
+                            onClick = { updateChip { it.copy(shape = shapeId) } },
+                            modifier = itemModifier,
+                            previewHeightDp = 34
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 2.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFF0B0E17))
+                            ) {
+                                AndroidView(
+                                    modifier = Modifier.fillMaxSize(),
+                                    factory = { ctx -> StyleGlyphPreviewView(ctx) },
+                                    update = { v -> v.updatePreview("clock_chip_shape", shapeId, config, sim, true) }
+                                )
+                            }
+                        }
+                    }
+
+                    OneUiSettingDivider()
+                    Text("Background Fill", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "none" to "None",
+                            "adaptive" to "Adaptive",
+                            "solid" to "Solid Color",
+                            "gradient" to "2-Color Gradient"
+                        ).forEach { (fMode, fLabel) ->
+                            FilterChip(
+                                selected = chip.fillMode == fMode,
+                                onClick = { updateChip { it.copy(fillMode = fMode) } },
+                                label = { Text(fLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    if (chip.fillMode == "solid" || chip.fillMode == "gradient") {
+                        val fillStartLabel = if (chip.fillMode == "gradient") "Fill Gradient Start" else "Fill Color"
+                        Text(fillStartLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        ColorSwatchRow(
+                            selectedHex = chip.fillColor,
+                            onSelect = { hex -> updateChip { it.copy(fillColor = hex) } }
+                        )
+                        var fillStartDraft by remember(chip.fillColor) { mutableStateOf(chip.fillColor) }
+                        val fillStartPreview = try {
+                            Color(AndroidColor.parseColor(fillStartDraft.trim()))
+                        } catch (_: Throwable) {
+                            Color(0xFF0B1626)
+                        }
+                        OutlinedTextField(
+                            value = fillStartDraft,
+                            onValueChange = { raw ->
+                                val cleaned = raw.trim().take(9)
+                                fillStartDraft = cleaned
+                                if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                                    runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
+                                        updateChip { it.copy(fillColor = cleaned.uppercase()) }
+                                    }
+                                }
+                            },
+                            label = { Text("$fillStartLabel Hex (e.g. #0B1626)", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(fillStartPreview)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (chip.fillMode == "gradient") {
+                        Text("Fill Gradient End", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        ColorSwatchRow(
+                            selectedHex = chip.fillGradientEndColor,
+                            onSelect = { hex -> updateChip { it.copy(fillGradientEndColor = hex) } }
+                        )
+                        var fillEndDraft by remember(chip.fillGradientEndColor) { mutableStateOf(chip.fillGradientEndColor) }
+                        val fillEndPreview = try {
+                            Color(AndroidColor.parseColor(fillEndDraft.trim()))
+                        } catch (_: Throwable) {
+                            Color(0xFF2E1065)
+                        }
+                        OutlinedTextField(
+                            value = fillEndDraft,
+                            onValueChange = { raw ->
+                                val cleaned = raw.trim().take(9)
+                                fillEndDraft = cleaned
+                                if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                                    runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
+                                        updateChip { it.copy(fillGradientEndColor = cleaned.uppercase()) }
+                                    }
+                                }
+                            },
+                            label = { Text("Fill Gradient End Hex (e.g. #2E1065)", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(fillEndPreview)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Fill Gradient Direction", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                0 to "Horizontal",
+                                45 to "Diagonal ↘",
+                                90 to "Vertical",
+                                135 to "Diagonal ↗"
+                            ).forEach { (ang, angLabel) ->
+                                FilterChip(
+                                    selected = chip.fillGradientAngle == ang,
+                                    onClick = { updateChip { it.copy(fillGradientAngle = ang) } },
+                                    label = { Text(angLabel, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    if (chip.fillMode != "none") {
+                        LabeledSlider(
+                            label = "Fill Opacity",
+                            valueText = "${chip.fillAlpha}%",
+                            value = chip.fillAlpha.toFloat(),
+                            range = 0f..100f,
+                            onValueChange = { v ->
+                                updateChip { it.copy(fillAlpha = v.roundToInt().coerceIn(0, 100)) }
+                            }
+                        )
+                    }
+
+                    OneUiSettingDivider()
+                    Text("Border & Accent", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "none" to "None",
+                            "adaptive" to "Adaptive",
+                            "solid" to "Solid Color",
+                            "gradient" to "2-Color Gradient"
+                        ).forEach { (bMode, bLabel) ->
+                            FilterChip(
+                                selected = chip.borderMode == bMode,
+                                onClick = { updateChip { it.copy(borderMode = bMode) } },
+                                label = { Text(bLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    if (chip.borderMode == "solid" || chip.borderMode == "gradient") {
+                        val borderStartLabel = if (chip.borderMode == "gradient") "Border Gradient Start" else "Border / Glow Color"
+                        Text(borderStartLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        ColorSwatchRow(
+                            selectedHex = chip.borderColor,
+                            onSelect = { hex -> updateChip { it.copy(borderColor = hex) } }
+                        )
+                        var borderStartDraft by remember(chip.borderColor) { mutableStateOf(chip.borderColor) }
+                        val borderStartPreview = try {
+                            Color(AndroidColor.parseColor(borderStartDraft.trim()))
+                        } catch (_: Throwable) {
+                            Color(0xFF38BDF8)
+                        }
+                        OutlinedTextField(
+                            value = borderStartDraft,
+                            onValueChange = { raw ->
+                                val cleaned = raw.trim().take(9)
+                                borderStartDraft = cleaned
+                                if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                                    runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
+                                        updateChip { it.copy(borderColor = cleaned.uppercase()) }
+                                    }
+                                }
+                            },
+                            label = { Text("$borderStartLabel Hex (e.g. #38BDF8)", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(borderStartPreview)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (chip.borderMode == "gradient") {
+                        Text("Border Gradient End", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        ColorSwatchRow(
+                            selectedHex = chip.borderGradientEndColor,
+                            onSelect = { hex -> updateChip { it.copy(borderGradientEndColor = hex) } }
+                        )
+                        var borderEndDraft by remember(chip.borderGradientEndColor) { mutableStateOf(chip.borderGradientEndColor) }
+                        val borderEndPreview = try {
+                            Color(AndroidColor.parseColor(borderEndDraft.trim()))
+                        } catch (_: Throwable) {
+                            Color(0xFF38BDF8)
+                        }
+                        OutlinedTextField(
+                            value = borderEndDraft,
+                            onValueChange = { raw ->
+                                val cleaned = raw.trim().take(9)
+                                borderEndDraft = cleaned
+                                if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                                    runCatching { AndroidColor.parseColor(cleaned) }.onSuccess {
+                                        updateChip { it.copy(borderGradientEndColor = cleaned.uppercase()) }
+                                    }
+                                }
+                            },
+                            label = { Text("Border Gradient End Hex (e.g. #38BDF8)", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(borderEndPreview)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Border Gradient Direction", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                0 to "Horizontal",
+                                45 to "Diagonal ↘",
+                                90 to "Vertical",
+                                135 to "Diagonal ↗"
+                            ).forEach { (ang, angLabel) ->
+                                FilterChip(
+                                    selected = chip.borderGradientAngle == ang,
+                                    onClick = { updateChip { it.copy(borderGradientAngle = ang) } },
+                                    label = { Text(angLabel, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    if (chip.borderMode != "none") {
+                        LabeledSlider(
+                            label = "Border Thickness",
+                            valueText = String.format("%.1fdp", chip.borderWidthDp),
+                            value = chip.borderWidthDp.coerceIn(0.6f, 3.2f),
+                            range = 0.6f..3.2f,
+                            onValueChange = { v ->
+                                val snapped = ((v * 10f).roundToInt() / 10f).coerceIn(0.6f, 3.2f)
+                                updateChip { it.copy(borderWidthDp = snapped) }
+                            }
+                        )
+                    }
+
+                    OneUiSettingDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Neon Outer Glow", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "Soft luminous halo matching border or gradient colors",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = chip.glowEnabled,
+                            onCheckedChange = { g -> updateChip { it.copy(glowEnabled = g) } }
+                        )
+                    }
+                    if (chip.glowEnabled) {
+                        LabeledSlider(
+                            label = "Glow Intensity",
+                            valueText = "${(chip.glowIntensity * 100f).roundToInt()}%",
+                            value = chip.glowIntensity.coerceIn(0.1f, 1.0f),
+                            range = 0.1f..1.0f,
+                            onValueChange = { v ->
+                                val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(0.1f, 1.0f)
+                                updateChip { it.copy(glowIntensity = snapped) }
+                            }
+                        )
+                    }
+
+                    if (chip.shape == "rounded") {
+                        LabeledSlider(
+                            label = "Corner Radius",
+                            valueText = String.format("%.1fdp", chip.cornerRadiusDp),
+                            value = chip.cornerRadiusDp.coerceIn(2f, 16f),
+                            range = 2f..16f,
+                            onValueChange = { v ->
+                                val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(2f, 16f)
+                                updateChip { it.copy(cornerRadiusDp = snapped) }
+                            }
+                        )
+                    }
+
+                    LabeledSlider(
+                        label = "Horizontal Padding",
+                        valueText = String.format("%.1fdp", chip.paddingHorizontalDp),
+                        value = chip.paddingHorizontalDp.coerceIn(3f, 14f),
+                        range = 3f..14f,
+                        onValueChange = { v ->
+                            val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(3f, 14f)
+                            updateChip { it.copy(paddingHorizontalDp = snapped) }
+                        }
+                    )
+
+                    LabeledSlider(
+                        label = "Vertical Padding",
+                        valueText = String.format("%.1fdp", chip.paddingVerticalDp),
+                        value = chip.paddingVerticalDp.coerceIn(1f, 6f),
+                        range = 1f..6f,
+                        onValueChange = { v ->
+                            val snapped = ((v * 2f).roundToInt() / 2f).coerceIn(1f, 6f)
+                            updateChip { it.copy(paddingVerticalDp = snapped) }
+                        }
+                    )
+
+                    ResetDefaultsButton(
+                        label = "Reset Clock Chip to Default Neon Blue",
+                        onClick = { updateChip { ClockChipConfig(enabled = true) } }
+                    )
+                }
+            }
+        }
     }
 
-    // App-Colored Alerts, Live Notifications & Dedicated Floating Media Player
-    if (page == OneUiSettingsPage.NOTIFICATIONS || page == OneUiSettingsPage.MEDIA_PLAYER) {
+    // App-Colored Alerts, Live Notifications, Dynamic Island & Dedicated Floating Media Player
+    if (page == OneUiSettingsPage.NOTIFICATIONS || page == OneUiSettingsPage.DYNAMIC_ISLAND || page == OneUiSettingsPage.MEDIA_PLAYER) {
     val notifDual = config.dualStatusBar
     val notifDualClockOn = notifDual.enabled && notifDual.dualClockSide
     val notifSingleRowCustomClock = !notifDualClockOn && config.usesSingleRowCustomClock()
@@ -10323,6 +10391,41 @@ private fun CustomizerTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                .clickable { onNavigatePage(OneUiSettingsPage.DYNAMIC_ISLAND) }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Dynamic Island",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                Text(
+                    if (config.dynamicIsland.enabled) {
+                        if (config.dynamicIsland.mode == "full_island") "Active · Full Dynamic Island around cutout" else "Active · Hybrid cutout heads-up alerts"
+                    } else {
+                        "Configure cutout heads-up alerts, live sports & system pop-ups"
+                    },
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.82f)
+                )
+            }
+            Text(
+                "Open →",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.40f))
                 .clickable { onNavigatePage(OneUiSettingsPage.MEDIA_PLAYER) }
                 .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -10331,13 +10434,13 @@ private fun CustomizerTab(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Floating Media Player",
+                    "Floating Media & Live Cards",
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Text(
-                    "Customize One UI 9 artwork card, glass discs & seek bars",
+                    "Customize One UI 9 artwork card, glass discs & expanded live cards",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
                 )
@@ -10350,7 +10453,9 @@ private fun CustomizerTab(
             )
         }
     }
+    }
 
+    if (page == OneUiSettingsPage.DYNAMIC_ISLAND && activeSubMenu == null) {
     SectionCard("Dynamic Island · Alerts & Live Activities") {
         val di = config.dynamicIsland
         val isFullIsland = di.mode == "full_island"
@@ -11311,31 +11416,8 @@ private fun CustomizerTab(
             }
 
             OneUiSettingDivider()
-            Text("Island Size (Width & Height)", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            LabeledSlider(
-                label = "Island Width",
-                valueText = "${(di.widthScale * 100f).roundToInt()}%",
-                value = di.widthScale.coerceIn(0.80f, 1.50f),
-                range = 0.80f..1.50f,
-                onValueChange = {
-                    val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.50f)
-                    onUpdateConfig(config.copy(dynamicIsland = di.copy(widthScale = snapped)))
-                }
-            )
-            LabeledSlider(
-                label = "Island Height",
-                valueText = "${(di.heightScale * 100f).roundToInt()}%",
-                value = di.heightScale.coerceIn(0.85f, 1.60f),
-                range = 0.85f..1.60f,
-                onValueChange = {
-                    val snapped = ((it * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.60f)
-                    onUpdateConfig(config.copy(dynamicIsland = di.copy(heightScale = snapped)))
-                }
-            )
-
-            OneUiSettingDivider()
             OneUiSubMenuButton(
-                title = "Fine-Tune Cutout Position, Gestures & Filters",
+                title = "Fine-Tune Size, Cutout Position, Gestures & Filters",
                 summary = "${if (isFullIsland) "Full Island" else "Hybrid"} · ${(di.widthScale * 100f).roundToInt()}%×${(di.heightScale * 100f).roundToInt()}% · ${di.autoHideSeconds}s" +
                     if (di.mutedPackages.isNotEmpty()) " · ${di.mutedPackages.size} muted" else "",
                 onClick = { onOpenSubMenu(OneUiSubMenu.DYNAMIC_ISLAND_TUNING) }
@@ -11345,12 +11427,12 @@ private fun CustomizerTab(
     }
 
     if (page == OneUiSettingsPage.MEDIA_PLAYER && activeSubMenu == null) {
-    SectionCard("Floating Media Player Card") {
+    SectionCard("Floating Media & Live Activity Cards") {
         val mp = config.mediaPlayer
         var previewStatus by remember { mutableStateOf<String?>(null) }
 
         Text(
-            "Replicate One UI 9's full-bleed media player or freely mix and match backdrop themes, layouts, glass discs, seek bars, and controls.",
+            "Replicate One UI 9's full-bleed media player or freely mix and match backdrop themes, layouts, glass discs, seek bars, and controls. Card theme, opacity, corner radius, accent color, and auto-dismiss also style expanded Live Activity & Live Sports cards.",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -12014,7 +12096,7 @@ private fun CustomizerTab(
         }
     }
 
-    if (page == OneUiSettingsPage.NOTIFICATIONS && activeSubMenu == OneUiSubMenu.DYNAMIC_ISLAND_TUNING) {
+    if (page == OneUiSettingsPage.DYNAMIC_ISLAND && activeSubMenu == OneUiSubMenu.DYNAMIC_ISLAND_TUNING) {
         val di = config.dynamicIsland
         var tuningPreviewStatus by remember { mutableStateOf<String?>(null) }
 
@@ -12259,22 +12341,8 @@ private fun CustomizerTab(
                                 hideLivePillInFullscreen = true,
                                 hideOnLockScreen = false,
                                 hideContentOnLockScreen = false,
-                                enableInlineQuickReply = true,
-                                showSplitBubble = true,
-                                compactLiveStyle = "oneui_capsule",
-                                borderStyle = "subtle_hairline",
-                                borderColor = "#38BDF8",
-                                borderColorEnd = "#A855F7",
-                                glowIntensity = 0.65f,
-                                showCutoutProgressRing = true,
-                                showSportsSplitLayout = true,
-                                showChargingEvent = true,
-                                showBluetoothEvent = true,
-                                showRingerEvent = true,
-                                showFlashlightEvent = true,
                                 enableCompactGestures = true,
-                                mediaSwipeSkipsTracks = true,
-                                enableAlertQueue = true
+                                mediaSwipeSkipsTracks = true
                             )
                         )
                     )
@@ -12862,12 +12930,6 @@ private fun CustomizerTab(
                     Text("Reset All $tunedPerIconCount Individual Icon Overrides", fontSize = 12.sp)
                 }
             }
-            OneUiSettingDivider()
-            OneUiSubMenuButton(
-                title = "Fine-Tune Network Traffic Indicator",
-                summary = "Dedicated speed layout, font, colors & idle auto-hide",
-                onClick = { onOpenSubMenu(OneUiSubMenu.NETWORK_SPEED_TUNING) }
-            )
         }
     }
     if (activeSubMenu == OneUiSubMenu.NETWORK_SPEED_TUNING) {
@@ -13374,29 +13436,10 @@ private fun CustomizerTab(
                 }
                 OneUiSubMenuButton(
                     title = "Fine-Tune Network Traffic Indicator",
-                    summary = "$modeSummary · $unitSummary · ${(sp.fontSizeScale * 100f).roundToInt()}% · ${String.format(java.util.Locale.US, "%.1fs", sp.refreshIntervalMs / 1000f)}",
+                    summary = "$modeSummary · $unitSummary · ${(sp.fontSizeScale * 100f).roundToInt()}% · ${String.format(java.util.Locale.US, "%.1fs", sp.refreshIntervalMs / 1000f)}" +
+                        if (sys.speedAutoHideIdle) " · Auto-Hide Idle" else "",
                     onClick = { onOpenSubMenu(OneUiSubMenu.NETWORK_SPEED_TUNING) }
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("Auto-Hide Speed When Idle", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            "Hide traffic indicator when connected with ~0 K/s (always hidden offline)",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = sys.speedAutoHideIdle,
-                        onCheckedChange = { v ->
-                            onUpdateConfig(config.copy(systemIcons = sys.copy(speedAutoHideIdle = v)))
-                        }
-                    )
-                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
             if (sys.showAlarm) {
@@ -13682,19 +13725,6 @@ private fun CustomizerTab(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Dual-SIM Signal Bars", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = sys.showDualSim,
-                    onCheckedChange = { v ->
-                        onUpdateConfig(config.copy(systemIcons = sys.copy(showDualSim = v)))
-                    }
-                )
-            }
             if (sys.showBluetooth && !hasBluetoothPerm) {
                 OutlinedButton(
                     onClick = onRequestBluetoothPerm,
@@ -13705,6 +13735,255 @@ private fun CustomizerTab(
             }
         }
     }
+
+    // Custom Status Bar Logo (Built-in Emblems + User Image) — rendered below System Icons & Network Traffic
+    val logo = config.customLogo
+    SectionCard("Custom Status Bar Logo") {
+        val context = LocalContext.current
+        val logoScope = rememberCoroutineScope()
+        val latestCfgForLogo by rememberUpdatedState(config)
+        val logoImagePicker = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent()
+        ) { uri ->
+            if (uri != null) {
+                logoScope.launch {
+                    val dataUrl = withContext(Dispatchers.IO) {
+                        encodeLogoUriToPngDataUrl(context, uri)
+                    }
+                    if (dataUrl != null) {
+                        val latest = latestCfgForLogo
+                        onUpdateConfig(
+                            latest.copy(
+                                customLogo = latest.customLogo.copy(
+                                    enabled = true,
+                                    logoId = "custom_image",
+                                    colorMode = "original",
+                                    customImageDataUrl = dataUrl,
+                                    customImageName = uri.lastPathSegment ?: "Selected Image"
+                                )
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Show Custom Logo", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "Display Bat Crest, Spider, Swoosh, Bolt, Crown, Galaxy, or your own image in the status bar",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = logo.enabled,
+                onCheckedChange = {
+                    onUpdateConfig(config.copy(customLogo = logo.copy(enabled = it)))
+                }
+            )
+        }
+
+        val logoPreviewDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val logoTintIcon = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+        val builtInLogos = remember(logo.customImageDataUrl) {
+            listOf(
+                "batman" to "Bat Crest",
+                "spiderman" to "Spider",
+                "nike" to "Swoosh",
+                "lightning" to "Bolt",
+                "crown" to "Crown",
+                "flame" to "Flame",
+                "skull" to "Skull",
+                "star" to "Nova",
+                "galaxy" to "Galaxy",
+                "ancient" to "AncientOS",
+                "velo" to "Velo",
+                "plush" to "Plush",
+                "halo" to "Halo",
+                "slate" to "Slate",
+                "pulse" to "Pulse",
+                "prism" to "Prism",
+                "glyph" to "Glyph",
+                "chip" to "Chip",
+                "apex" to "Apex",
+                "air" to "Air",
+                "pixel8" to "8-Bit",
+                "custom_image" to (if (!logo.customImageDataUrl.isNullOrBlank()) "Change Image" else "Pick Image...")
+            )
+        }
+        VisualPreviewGrid(
+            items = builtInLogos,
+            columns = 3
+        ) { (id, label), itemModifier ->
+            VisualStylePreviewCard(
+                label = label,
+                selected = logo.enabled && logo.logoId == id,
+                onClick = {
+                    if (id == "custom_image") {
+                        logoImagePicker.launch("image/*")
+                    } else {
+                        onUpdateConfig(
+                            config.copy(
+                                customLogo = logo.copy(
+                                    enabled = true,
+                                    logoId = id,
+                                    colorMode = if (logo.colorMode == "original") "adaptive" else logo.colorMode
+                                )
+                            )
+                        )
+                    }
+                },
+                modifier = itemModifier,
+                previewHeightDp = 32
+            ) {
+                if (id == "custom_image") {
+                    ComposeCanvas(modifier = Modifier.size(24.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val sw = 1.6.dp.toPx()
+                        drawRoundRect(
+                            color = logoTintIcon,
+                            topLeft = Offset(w * 0.10f, h * 0.16f),
+                            size = Size(w * 0.80f, h * 0.68f),
+                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                            style = Stroke(width = sw)
+                        )
+                        drawCircle(
+                            color = logoTintIcon,
+                            radius = w * 0.08f,
+                            center = Offset(w * 0.34f, h * 0.38f)
+                        )
+                        val hills = Path().apply {
+                            moveTo(w * 0.18f, h * 0.74f)
+                            lineTo(w * 0.44f, h * 0.50f)
+                            lineTo(w * 0.60f, h * 0.64f)
+                            lineTo(w * 0.72f, h * 0.54f)
+                            lineTo(w * 0.84f, h * 0.74f)
+                            close()
+                        }
+                        drawPath(hills, color = logoTintIcon.copy(alpha = 0.75f))
+                    }
+                } else {
+                    AndroidView(
+                        factory = { ctx -> StyleGlyphPreviewView(ctx) },
+                        update = { view ->
+                            view.updatePreview(
+                                previewMode = "logo",
+                                targetStyleId = id,
+                                config = config,
+                                simulation = sim,
+                                isDark = logoPreviewDark
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        if (logo.enabled) {
+            Text("Placement", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "left_of_clock" to "Before Clock",
+                    "right_of_clock" to "Beside Clock",
+                    "left_bottom_row" to "Left · Bottom Row",
+                    "right_cluster" to "Right · Status Row",
+                    "right_top_row" to "Right · Top Row",
+                    "right_bottom_row" to "Right · Bottom Row",
+                    "right_far_end" to "Right · Far End"
+                ).forEach { (posId, posLabel) ->
+                    FilterChip(
+                        selected = logo.position == posId,
+                        onClick = {
+                            onUpdateConfig(config.copy(customLogo = logo.copy(position = posId)))
+                        },
+                        label = { Text(posLabel, fontSize = 11.sp) }
+                    )
+                }
+            }
+            OneUiSettingDivider()
+            val logoColorSummary = when (logo.colorMode) {
+                "custom" -> logo.customColor.uppercase()
+                "original" -> "Original Image"
+                else -> "Adaptive"
+            }
+            OneUiSubMenuButton(
+                title = "Fine-Tune Logo Size & Color",
+                summary = "${logo.size}dp · $logoColorSummary",
+                onClick = { onOpenSubMenu(OneUiSubMenu.LOGO_TUNING) }
+            )
+        }
+    }
+    }
+
+    if (activeSubMenu == OneUiSubMenu.LOGO_TUNING) {
+        val logo = config.customLogo
+        SectionCard(
+            title = "Logo Size & Color",
+            subtitle = "Adjust emblem size and adaptive, original, or custom tint"
+        ) {
+            LabeledSlider(
+                label = "Logo Size",
+                valueText = "${logo.size}dp",
+                value = logo.size.toFloat().coerceIn(12f, 26f),
+                range = 12f..26f,
+                onValueChange = {
+                    onUpdateConfig(config.copy(customLogo = logo.copy(size = it.roundToInt())))
+                }
+            )
+            Text("Logo Color Mode", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val colorModes = buildList {
+                    add("adaptive" to "Adaptive")
+                    add("custom" to "Custom Color")
+                    if (logo.logoId == "custom_image") add("original" to "Original Image")
+                }
+                colorModes.forEach { (mId, mLabel) ->
+                    FilterChip(
+                        selected = logo.colorMode == mId,
+                        onClick = {
+                            onUpdateConfig(config.copy(customLogo = logo.copy(colorMode = mId)))
+                        },
+                        label = { Text(mLabel, fontSize = 11.sp) }
+                    )
+                }
+            }
+            if (logo.colorMode == "custom") {
+                ColorSwatchRow(
+                    selectedHex = logo.customColor,
+                    onSelect = {
+                        onUpdateConfig(config.copy(customLogo = logo.copy(customColor = it)))
+                    }
+                )
+            }
+            ResetDefaultsButton(
+                label = "Reset Logo Size & Color to Default",
+                onClick = {
+                    onUpdateConfig(
+                        config.copy(
+                            customLogo = logo.copy(
+                                size = 16,
+                                colorMode = if (logo.logoId == "custom_image") "original" else "adaptive",
+                                customColor = "#FACC15"
+                            )
+                        )
+                    )
+                }
+            )
+        }
     }
     }
 }
@@ -14620,9 +14899,36 @@ private fun ShizukuControlTab(
     onRestoreSystemIconsCmd: () -> Unit,
     onToggleOverlay: () -> Unit,
     onRestoreStock: () -> Unit,
+    onNavigatePage: (OneUiSettingsPage) -> Unit = {},
     onOpenSubMenu: (OneUiSubMenu) -> Unit = {}
 ) {
     val ctx = LocalContext.current
+    var showShizukuResetConfirm by remember { mutableStateOf(false) }
+    if (showShizukuResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showShizukuResetConfirm = false },
+            title = { Text("Reset All Settings?") },
+            text = {
+                Text("This resets your active StatusCraft configuration to factory defaults. Saved user presets are kept, and you can press Undo in the top bar to restore your previous setup.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showShizukuResetConfirm = false
+                        onResetConfig()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Reset Defaults")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShizukuResetConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
     if (page == OneUiSettingsPage.SHIZUKU_OVERLAY && activeSubMenu == null) {
     OneUiSubMenuButton(
         title = "Setup Health Checklist",
@@ -14674,7 +14980,7 @@ private fun ShizukuControlTab(
             OutlinedButton(onClick = onRestoreStock, modifier = Modifier.weight(1f)) {
                 Text("Stop & Restore", fontSize = 12.sp)
             }
-            OutlinedButton(onClick = onResetConfig, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = { showShizukuResetConfirm = true }, modifier = Modifier.weight(1f)) {
                 Text("Reset Defaults", fontSize = 12.sp)
             }
         }
@@ -14741,31 +15047,17 @@ private fun ShizukuControlTab(
                 }
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Hide on Lock Screen", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    "Show native Samsung lock screen icons while device is locked",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = beh.hideOnLockScreen || config.lockScreen.mode == "hide_all",
-                onCheckedChange = { hide ->
-                    onUpdateConfig(
-                        config.copy(
-                            overlayBehavior = beh.copy(hideOnLockScreen = hide),
-                            lockScreen = config.lockScreen.copy(mode = if (hide) "hide_all" else "show_all")
-                        )
-                    )
-                }
-            )
-        }
+        OneUiSettingDivider()
+        OneUiSubMenuButton(
+            title = "Lock Screen Visibility",
+            summary = when (config.effectiveLockScreenMode()) {
+                "hide_all" -> "Hidden on Lock Screen · Native Samsung lock icons shown"
+                "custom" -> "Custom per-element visibility · ${config.lockScreen.opacity}% opacity"
+                else -> "Show All · ${config.lockScreen.opacity}% opacity"
+            },
+            onClick = { onNavigatePage(OneUiSettingsPage.LOCK_SCREEN) }
+        )
+        OneUiSettingDivider()
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -14947,10 +15239,10 @@ private fun ShizukuControlTab(
         )
     }
 
-    if (page == OneUiSettingsPage.QUICK_SETTINGS) {
+    if (page == OneUiSettingsPage.QUICK_SETTINGS || page == OneUiSettingsPage.QS_HEADER_BANNER) {
     val qs = config.quickSettings
     val stockShadeRestored = !qs.enabled
-    if (activeSubMenu == null) {
+    if (page == OneUiSettingsPage.QUICK_SETTINGS && activeSubMenu == null) {
     SectionCard(
         title = "Quick Settings Carry-Over & Stock Icons",
         subtitle = "Carry custom status icons into Quick Settings and suppress stock duplicates"
@@ -15054,58 +15346,29 @@ private fun ShizukuControlTab(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Stock Shade Restoration", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    if (stockShadeRestored) {
-                        "Active · Native system status bar is shown when Quick Settings or Notifications are pulled down"
-                    } else {
-                        "Restore your device's native status bar header in expanded Quick Settings & Notification shades immediately"
-                    },
-                    fontSize = 11.sp,
-                    color = if (stockShadeRestored) Color(0xFF059669) else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        Text("Quick Settings Shade Mode", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        OneUiSegmentedRow(
+            options = listOf(
+                true to "Carry-Over",
+                false to "Stock Shade"
+            ),
+            selected = qs.enabled,
+            onSelect = { carryOver ->
+                onUpdateConfig(config.copy(quickSettings = qs.copy(enabled = carryOver)))
             }
-            Switch(
-                checked = stockShadeRestored,
-                onCheckedChange = { restore ->
-                    onUpdateConfig(config.copy(quickSettings = qs.copy(enabled = !restore)))
-                }
-            )
-        }
-        HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Carry Icons to Quick Settings", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    if (!qs.enabled) {
-                        "Off while Stock Shade Restoration is active"
-                    } else if (qsAccessibilityActive) {
-                        if (qsShadeExpanded) "Active above Quick Settings · Panel expanded"
-                        else "Active · Icons float above Quick Settings & Notification panels"
-                    } else {
-                        "Uses Android Accessibility Overlay layer so StatusCraft icons stay visible when pulling down Quick Settings"
-                    },
-                    fontSize = 11.sp,
-                    color = if (qs.enabled && qsAccessibilityActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = qs.enabled,
-                onCheckedChange = {
-                    onUpdateConfig(config.copy(quickSettings = qs.copy(enabled = it)))
-                }
-            )
-        }
+        )
+        Text(
+            if (stockShadeRestored) {
+                "Stock Shade · Native system status bar header is shown when Quick Settings or Notifications are pulled down."
+            } else if (qsAccessibilityActive) {
+                if (qsShadeExpanded) "Carry-Over active · Custom icons float above expanded Quick Settings & Notification panels."
+                else "Carry-Over active · StatusCraft icons stay visible when pulling down Quick Settings & Notifications."
+            } else {
+                "Carry-Over uses Android's Accessibility Overlay layer so StatusCraft icons, mask & header banner stay visible above Quick Settings."
+            },
+            fontSize = 11.sp,
+            color = if (stockShadeRestored) Color(0xFF059669) else if (qsAccessibilityActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
         if (qs.enabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -15398,8 +15661,52 @@ private fun ShizukuControlTab(
                 )
             }
         }
+        OneUiSettingDivider()
+        OneUiSubMenuButton(
+            title = "QS Header Banner & Clock",
+            summary = if (!qs.enabled) {
+                "Requires QS Carry-Over · Custom artwork, gradients & header clock"
+            } else if (qs.headerBanner.enabled) {
+                if (qs.headerBanner.headerClock.enabled) "Header Banner + Custom Header Clock active" else "Header Banner active · Tap to customize"
+            } else {
+                "Off · Add a custom banner image, gradient, or header clock to Quick Settings"
+            },
+            badge = if (qs.enabled && qs.headerBanner.enabled) "Active" else null,
+            onClick = { onNavigatePage(OneUiSettingsPage.QS_HEADER_BANNER) }
+        )
     }
-    } // end activeSubMenu == null for Carry-Over & Mask cards
+    } // end page == QUICK_SETTINGS && activeSubMenu == null
+
+    if (!qs.enabled && (page == OneUiSettingsPage.QS_HEADER_BANNER || activeSubMenu == OneUiSubMenu.QS_MASK_TUNING)) {
+        SectionCard(
+            title = "QS Carry-Over Mode Required",
+            subtitle = if (page == OneUiSettingsPage.QS_HEADER_BANNER) {
+                "QS Header Banner and Custom Header Clock render through StatusCraft's Quick Settings overlay"
+            } else {
+                "Shade Mask & Position tuning applies while QS Carry-Over Mode is active"
+            }
+        ) {
+            Text(
+                "Stock Shade mode is currently selected, so StatusCraft lets your native system shade render untouched. Switch to QS Carry-Over Mode to customize these settings.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = { onUpdateConfig(config.copy(quickSettings = qs.copy(enabled = true))) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Enable QS Carry-Over Mode", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (page == OneUiSettingsPage.QS_HEADER_BANNER) {
+                OutlinedButton(
+                    onClick = { onNavigatePage(OneUiSettingsPage.QUICK_SETTINGS) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open QS Status Bar & Mask", fontSize = 12.sp)
+                }
+            }
+        }
+    }
 
     if (qs.enabled) {
         val hb = qs.headerBanner
@@ -15488,7 +15795,7 @@ private fun ShizukuControlTab(
             else -> true
         }
 
-        if (activeSubMenu == null) {
+        if (page == OneUiSettingsPage.QS_HEADER_BANNER && activeSubMenu == null) {
             SectionCard(
                 title = "Quick Settings Header Banner",
                 subtitle = "Full-width image, Material You surface, solid color, or gradient behind QS icons"
@@ -16408,7 +16715,7 @@ private fun ShizukuControlTab(
         }
 
         // Sub-menu: QS Mask & Position Fine-Tuning
-        if (activeSubMenu == OneUiSubMenu.QS_MASK_TUNING) {
+        if (page == OneUiSettingsPage.QUICK_SETTINGS && activeSubMenu == OneUiSubMenu.QS_MASK_TUNING) {
             SectionCard(
                 title = "Shade Mask Appearance",
                 subtitle = "Fine-tune mask backdrop color, opacity, width, height & corner roundness"
@@ -16577,7 +16884,7 @@ private fun ShizukuControlTab(
         }
 
         // Sub-menu: Banner Colors, Size & Fade
-        if (activeSubMenu == OneUiSubMenu.QS_BANNER_TUNING) {
+        if (page == OneUiSettingsPage.QS_HEADER_BANNER && activeSubMenu == OneUiSubMenu.QS_BANNER_TUNING) {
             SectionCard(
                 title = "Live Header Banner Preview",
                 subtitle = "Updates in real time as you tune colors, height, fade & scrim"
@@ -16829,7 +17136,7 @@ private fun ShizukuControlTab(
         }
 
         // Sub-menu: One UI Button Cutouts & Stock Date Cover
-        if (activeSubMenu == OneUiSubMenu.QS_BANNER_CUTOUTS) {
+        if (page == OneUiSettingsPage.QS_HEADER_BANNER && activeSubMenu == OneUiSubMenu.QS_BANNER_CUTOUTS) {
             SectionCard(
                 title = "One UI Button & Date Cutouts",
                 subtitle = "DPI-adaptive cutouts for Edit / Power / Settings and stock clock / date masking"
@@ -17483,7 +17790,7 @@ private fun ShizukuControlTab(
         }
 
         // Sub-menu: Custom QS Header Clock Colors, Size & Position
-        if (activeSubMenu == OneUiSubMenu.QS_CLOCK_TUNING) {
+        if (page == OneUiSettingsPage.QS_HEADER_BANNER && activeSubMenu == OneUiSubMenu.QS_CLOCK_TUNING) {
             SectionCard(
                 title = "Live Header Clock Preview",
                 subtitle = "Drag any color, weight, size or offset slider to preview live"
@@ -17701,76 +18008,70 @@ private fun ShizukuControlTab(
     if (activeSubMenu == null) {
     SectionCard("$deviceShortName Placement & Calibration") {
         Text(
-            "Pick a quick edge preset or open fine-tuning for exact X/Y placement and pixel nudges.",
+            "Adjust X/Y overlay placement, edge presets, vertical nudges, and the optional backdrop mask pill.",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilterChip(
-                selected = config.overlayOffsetX == 14,
-                onClick = { onUpdateConfig(config.copy(overlayOffsetX = 14)) },
-                label = { Text("14dp Edge", fontSize = 11.sp) }
-            )
-            FilterChip(
-                selected = config.overlayOffsetX == 68,
-                onClick = { onUpdateConfig(config.copy(overlayOffsetX = 68)) },
-                label = { Text("68dp Clear %/VPN", fontSize = 11.sp) }
-            )
-            FilterChip(
-                selected = config.overlayOffsetX == 104,
-                onClick = { onUpdateConfig(config.copy(overlayOffsetX = 104)) },
-                label = { Text("104dp Clear Speed", fontSize = 11.sp) }
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Backdrop Mask Pill", fontSize = 13.sp)
-                Text(
-                    "Solid rounded pill behind custom icons to cover leftover stock icons",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = config.overlayMaskBackground,
-                onCheckedChange = { onUpdateConfig(config.copy(overlayMaskBackground = it)) }
-            )
-        }
-        OneUiSettingDivider()
         OneUiSubMenuButton(
             title = "Fine-Tune X/Y Placement & Nudge",
-            summary = "X ${config.overlayOffsetX}dp · Clock Y ${config.clockOverlayOffsetY}dp · Icons Y ${config.overlayOffsetY}dp",
+            summary = "X ${config.overlayOffsetX}dp · Clock Y ${config.clockOverlayOffsetY}dp · Icons Y ${config.overlayOffsetY}dp" +
+                if (config.overlayMaskBackground) " · Mask Pill On" else "",
             onClick = { onOpenSubMenu(OneUiSubMenu.OVERLAY_CALIBRATION) }
         )
     }
 
-    SectionCard("Stock Icon Blacklist (icon_blacklist)") {
-        val bl = config.blacklist
-        val items = listOf(
-            Triple("mobile", bl.mobile) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(mobile = v))) },
-            Triple("wifi", bl.wifi) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(wifi = v))) },
-            Triple("battery", bl.battery) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(battery = v))) },
-            Triple("bluetooth", bl.bluetooth) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(bluetooth = v))) },
-            Triple("alarm_clock", bl.alarmClock) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(alarmClock = v))) },
-            Triple("volume", bl.volume) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(volume = v))) },
-            Triple("nfc", bl.nfc) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(nfc = v))) },
-            Triple("vpn", bl.vpn) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(vpn = v))) }
-        )
-        items.forEach { (key, checked, toggle) ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    var showManualBlacklist by remember { mutableStateOf(false) }
+    val bl = config.blacklist
+    val blacklistItems = listOf(
+        Triple("mobile", bl.mobile) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(mobile = v))) },
+        Triple("wifi", bl.wifi) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(wifi = v))) },
+        Triple("battery", bl.battery) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(battery = v))) },
+        Triple("bluetooth", bl.bluetooth) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(bluetooth = v))) },
+        Triple("alarm_clock", bl.alarmClock) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(alarmClock = v))) },
+        Triple("volume", bl.volume) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(volume = v))) },
+        Triple("nfc", bl.nfc) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(nfc = v))) },
+        Triple("vpn", bl.vpn) { v: Boolean -> onUpdateConfig(config.copy(blacklist = bl.copy(vpn = v))) }
+    )
+    val enabledSlotsCount = blacklistItems.count { it.second }
+    SectionCard(
+        title = "Advanced · Manual Slot Blacklist",
+        subtitle = "Legacy icon_blacklist slot overrides ($enabledSlotsCount of ${blacklistItems.size} hidden)"
+    ) {
+        if (config.quickSettings.hideAllStockQsIcons) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(key, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-                Switch(checked = checked, onCheckedChange = toggle)
+                Text(
+                    "Note: \"Hide All Stock Icons\" is currently enabled under QS Status Bar & Mask and overrides individual slot toggles below.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+        OutlinedButton(
+            onClick = { showManualBlacklist = !showManualBlacklist },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (showManualBlacklist) "Hide Legacy Slot Toggles" else "Show Legacy icon_blacklist Toggles ($enabledSlotsCount active)",
+                fontSize = 12.sp
+            )
+        }
+        AnimatedVisibility(visible = showManualBlacklist) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                blacklistItems.forEach { (key, checked, toggle) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(key, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                        Switch(checked = checked, onCheckedChange = toggle)
+                    }
+                }
             }
         }
     }
@@ -18049,6 +18350,7 @@ private fun ExportScriptsTab(
     config: StatusBarConfig,
     canUndoLastImport: Boolean = false,
     onUpdateConfig: (StatusBarConfig) -> Unit,
+    onResetConfig: () -> Unit = {},
     onShareText: (String, String) -> Unit,
     onCopyText: (String, String) -> Unit,
     onShareConfigFile: (ConfigShareOptions) -> Unit = {},
@@ -18381,13 +18683,6 @@ private fun ExportScriptsTab(
             }
             val exportIoScope = rememberCoroutineScope()
             val latestCfgForExport by rememberUpdatedState(config)
-            OutlinedTextField(
-                value = config.overlayPackageName,
-                onValueChange = { onUpdateConfig(config.copy(overlayPackageName = it)) },
-                label = { Text("RRO Overlay Package") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -18422,6 +18717,52 @@ private fun ExportScriptsTab(
                     .padding(10.dp)
             )
         }
+    }
+
+    var showExportResetConfirm by remember { mutableStateOf(false) }
+    SectionCard(
+        title = "Reset Configuration",
+        subtitle = "Restore every StatusCraft visual and layout setting back to factory One UI 9 defaults"
+    ) {
+        Text(
+            "You can immediately tap Undo in the top bar if you reset by mistake. Your saved user presets are kept intact.",
+            fontSize = 11.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(
+            onClick = { showExportResetConfirm = true },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
+            )
+        ) {
+            Text("Reset All Settings to Default", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    if (showExportResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExportResetConfirm = false },
+            title = { Text("Reset All Settings?") },
+            text = {
+                Text("This resets your active StatusCraft configuration to factory defaults. Saved user presets will not be deleted, and you can press Undo in the top bar to restore your previous setup.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showExportResetConfirm = false
+                        onResetConfig()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Reset Defaults")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportResetConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
