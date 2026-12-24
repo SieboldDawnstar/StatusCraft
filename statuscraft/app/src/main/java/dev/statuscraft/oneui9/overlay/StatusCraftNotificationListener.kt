@@ -651,7 +651,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                     appIcon = null,
                     smallIcon = null,
                     senderAvatar = null,
-                    accentColor = Color.parseColor("#22C55E"),
+                    accentColor = Color.parseColor("#FF5A26"),
                     title = "Super Fast Charging",
                     body = "45W · 84% charged",
                     subText = "45W",

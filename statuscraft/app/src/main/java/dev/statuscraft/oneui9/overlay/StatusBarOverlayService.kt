@@ -1661,7 +1661,7 @@ class StatusBarOverlayService : Service() {
         }
         val accent = when {
             watts >= 25f -> Color.parseColor("#38BDF8")
-            else -> Color.parseColor("#22C55E")
+            else -> Color.parseColor("#FF5A26")
         }
         StatusCraftNotificationListener.emitSystemIslandEvent(
             IslandAlertEvent(

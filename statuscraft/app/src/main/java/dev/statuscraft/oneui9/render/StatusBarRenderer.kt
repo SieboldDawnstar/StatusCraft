@@ -131,6 +131,7 @@ data class LiveNotificationPill(
 object StatusBarRenderer {
     private const val COLOR_CYAN_400 = 0xFF38BDF8.toInt()
     private const val COLOR_GREEN_500 = 0xFF22C55E.toInt()
+    private const val COLOR_EMBER = 0xFFFF5A26.toInt()
     private const val COLOR_AMBER_500 = 0xFFF59E0B.toInt()
     private const val COLOR_RED_500 = 0xFFEF4444.toInt()
     private const val COLOR_ORANGE_500 = 0xFFF97316.toInt()
@@ -423,7 +424,7 @@ object StatusBarRenderer {
             else -> {
                 topBarFillPaint.shader = null
                 val c = if (sim.isCharging) {
-                    safeColor(bar.chargingColor, COLOR_GREEN_500)
+                    safeColor(bar.chargingColor, COLOR_EMBER)
                 } else if (config.batteryColorRules.enabled) {
                     resolveBatteryFillColor(
                         config = config,
@@ -480,7 +481,7 @@ object StatusBarRenderer {
             return resolveBatteryThermalColor(batteryTemperatureC)
         }
         if (isCharging) {
-            return safeColor(config.chargingAccentColor, COLOR_GREEN_500)
+            return safeColor(config.chargingAccentColor, COLOR_EMBER)
         }
         if (config.batteryColorRules.enabled) {
             val rules = config.batteryColorRules
@@ -2099,7 +2100,7 @@ object StatusBarRenderer {
         return when (bt.wattageColorMode) {
             "custom" -> safeColor(bt.wattageCustomColor, adaptiveFg)
             "adaptive" -> adaptiveFg
-            else -> safeColor(config.chargingAccentColor, Color.parseColor("#22C55E"))
+            else -> safeColor(config.chargingAccentColor, Color.parseColor("#FF5A26"))
         }
     }
 

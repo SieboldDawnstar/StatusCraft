@@ -1751,7 +1751,7 @@ internal class DynamicIslandLiveView(
         context: Context,
         private val barCount: Int = 3
     ) : View(context) {
-        private var accent: Int = Color.parseColor("#22C55E")
+        private var accent: Int = Color.parseColor("#FF5A26")
         private var playing: Boolean = false
         private var phase: Float = 0f
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -1504,7 +1504,7 @@ internal class DynamicIslandAlertView(
     private class SystemEventGlyphView(context: Context) : View(context) {
         private var eventType = "charging"
         private var badgeHint = ""
-        private var accentColor = Color.parseColor("#22C55E")
+        private var accentColor = Color.parseColor("#FF5A26")
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -1591,7 +1591,7 @@ internal class DynamicIslandAlertView(
         private var targetFraction = 0f
         private var ringFraction = 0f
         private var label = ""
-        private var ringColor = Color.parseColor("#22C55E")
+        private var ringColor = Color.parseColor("#FF5A26")
         private var anim: ValueAnimator? = null
 
         private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

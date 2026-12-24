@@ -294,7 +294,7 @@ private fun TaskerPluginEditorScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("adaptive", "#38BDF8", "#22C55E", "#F59E0B", "#EF4444", "#A855F7").forEach { c ->
+                        listOf("adaptive", "#38BDF8", "#FF5A26", "#F59E0B", "#EF4444", "#A855F7").forEach { c ->
                             FilterChip(
                                 selected = accentColor.equals(c, ignoreCase = true),
                                 onClick = { accentColor = c },

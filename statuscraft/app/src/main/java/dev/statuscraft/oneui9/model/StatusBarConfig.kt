@@ -31,14 +31,20 @@ data class IconBlacklistConfig(
     }
 }
 
+/** Theme migration: legacy Tailwind-green charging colors become ember #FF5A26. */
+private fun migrateChargingGreen(value: String?): String {
+    val v = value?.trim().orEmpty()
+    return if (v.isEmpty() || v.equals("#22C55E", ignoreCase = true)) "#FF5A26" else v
+}
+
 data class BatteryColorRules(
     val enabled: Boolean = false,
     val highThreshold: Int = 60,
     val midThreshold: Int = 30,
     val lowThreshold: Int = 15,
-    val highColor: String = "#22C55E",
-    val midColor: String = "#FACC15",
-    val midLowColor: String = "#F97316",
+    val highColor: String = "#E5383B",
+    val midColor: String = "#FF8A3D",
+    val midLowColor: String = "#FF5A26",
     val lowColor: String = "#EF4444"
 )
 
@@ -560,7 +566,7 @@ data class BatteryTelemetryConfig(
     val wattagePosition: String = "left_of_battery", // "left_of_battery" | "right_of_battery" | "stacked_left" | "above_battery" | "below_battery"
     val wattageSizeDp: Float = 10.2f, // 7.0..15.0
     val wattageColorMode: String = "charging_accent", // "charging_accent" | "adaptive" | "custom"
-    val wattageCustomColor: String = "#22C55E",
+    val wattageCustomColor: String = "#FF5A26",
     val wattageOffsetXDp: Int = 0, // -16..16
     val wattageOffsetYDp: Int = 0, // -10..10
     val telemetryOrder: String = "watts_near_battery" // "watts_near_battery" | "temp_near_battery"
@@ -573,7 +579,7 @@ data class TopBatteryBarConfig(
     val alignment: String = "left", // "left" | "center" | "right"
     val colorMode: String = "level", // "level" | "thermal" | "rainbow" | "custom"
     val customColor: String = "#38BDF8",
-    val chargingColor: String = "#22C55E",
+    val chargingColor: String = "#FF5A26",
     val chargingAnimation: Boolean = true,
     val roundedEnds: Boolean = true,
     val showTrack: Boolean = false,
@@ -865,7 +871,7 @@ data class StatusBarConfig(
     val iconSpacing: Int = 6,
     val colorMode: String = "adaptive",
     val customTintColor: String = "#38BDF8",
-    val chargingAccentColor: String = "#22C55E",
+    val chargingAccentColor: String = "#FF5A26",
     val lowBatteryColor: String = "#EF4444",
     val batteryFillStyle: String = "solid",
     val batteryChargingAnimation: String = "pulse_bolt",
@@ -1173,6 +1179,7 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             signalStyle = "sanguine",
             wifiStyle = "sanguine",
             batteryStyle = "sanguine_droplet",
+            chargingAccentColor = "#FF5A26",
             batteryPercentMode = "outside_left",
             cornerRadius = 85,
             iconSpacing = 6,
@@ -2721,7 +2728,7 @@ YWxzZX19
             iconSpacing = o.optInt("iconSpacing", 6),
             colorMode = o.optString("colorMode", "adaptive"),
             customTintColor = o.optString("customTintColor", "#38BDF8"),
-            chargingAccentColor = o.optString("chargingAccentColor", "#22C55E"),
+            chargingAccentColor = migrateChargingGreen(o.optString("chargingAccentColor", "#FF5A26")),
             lowBatteryColor = o.optString("lowBatteryColor", "#EF4444"),
             batteryFillStyle = o.optString("batteryFillStyle", "solid"),
             batteryChargingAnimation = o.optString("batteryChargingAnimation", "pulse_bolt"),
@@ -2765,7 +2772,7 @@ YWxzZX19
                     highThreshold = parsedHigh,
                     midThreshold = parsedMid,
                     lowThreshold = parsedLow,
-                    highColor = rulesObj?.optString("highColor", "#22C55E") ?: "#22C55E",
+                    highColor = migrateChargingGreen(rulesObj?.optString("highColor", "#E5383B") ?: "#E5383B"),
                     midColor = rulesObj?.optString("midColor", "#FACC15") ?: "#FACC15",
                     midLowColor = rulesObj?.optString("midLowColor", "#F97316") ?: "#F97316",
                     lowColor = rulesObj?.optString("lowColor", "#EF4444") ?: "#EF4444"
@@ -3428,7 +3435,7 @@ YWxzZX19
                     wattagePosition = wattPos,
                     wattageSizeDp = btObj?.optDouble("wattageSizeDp", 10.2)?.toFloat()?.coerceIn(7.0f, 15.0f) ?: 10.2f,
                     wattageColorMode = wattColorMode,
-                    wattageCustomColor = btObj?.optString("wattageCustomColor", "#22C55E")?.takeIf { it.isNotBlank() } ?: "#22C55E",
+                    wattageCustomColor = migrateChargingGreen(btObj?.optString("wattageCustomColor", "#FF5A26")?.takeIf { it.isNotBlank() } ?: "#FF5A26"),
                     wattageOffsetXDp = btObj?.optInt("wattageOffsetXDp", 0)?.coerceIn(-16, 16) ?: 0,
                     wattageOffsetYDp = btObj?.optInt("wattageOffsetYDp", 0)?.coerceIn(-10, 10) ?: 0,
                     telemetryOrder = order
@@ -3455,7 +3462,7 @@ YWxzZX19
                     alignment = align,
                     colorMode = cMode,
                     customColor = tbObj?.optString("customColor", "#38BDF8")?.ifBlank { "#38BDF8" } ?: "#38BDF8",
-                    chargingColor = tbObj?.optString("chargingColor", "#22C55E")?.ifBlank { "#22C55E" } ?: "#22C55E",
+                    chargingColor = migrateChargingGreen(tbObj?.optString("chargingColor", "#FF5A26")?.ifBlank { "#FF5A26" } ?: "#FF5A26"),
                     chargingAnimation = tbObj?.optBoolean("chargingAnimation", true) ?: true,
                     roundedEnds = tbObj?.optBoolean("roundedEnds", true) ?: true,
                     showTrack = tbObj?.optBoolean("showTrack", false) ?: false,
