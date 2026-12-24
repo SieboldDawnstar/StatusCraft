@@ -1531,6 +1531,117 @@ object BuiltInIconPacks {
         ))
     )
 
+    // ---------------------------------------------------------------------
+    // Sanguine Sigils — BaphoPet daemon theme pack.
+    // Chamfered rune bars, angular wifi chevrons, faceted droplet battery
+    // and an inverted-pentagram emblem. Geometry ported 1:1 from the
+    // workspace theme sheet (baphopet/theme/sanguine_pack).
+    // ---------------------------------------------------------------------
+
+    const val SANGUINE_BATTERY_BODY_PATH =
+        "M12,2.2 L17.8,10.4 L19,14.6 L17.2,18.6 L12,21 L6.8,18.6 L5,14.6 L6.2,10.4 Z"
+
+    const val SANGUINE_BATTERY_BOLT_PATH =
+        "M13.2,7.4 L9.2,13.6 L11.6,13.6 L10.4,18.4 L14.8,11.6 L12.3,11.6 Z"
+
+    private val SANGUINE_BAR_X = floatArrayOf(2f, 7.2f, 12.4f, 17.6f)
+    private val SANGUINE_BAR_TOP = floatArrayOf(14f, 10.5f, 7f, 3.5f)
+
+    private fun sanguineBar(i: Int): VectorLayer {
+        val x0 = SANGUINE_BAR_X[i]
+        val t = SANGUINE_BAR_TOP[i]
+        return VectorLayer(
+            "M$x0,22 L$x0,${t + 1.2f} L${x0 + 1.75f},$t L${x0 + 3.5f},${t + 1.2f} L${x0 + 3.5f},22 Z",
+            fill = true
+        )
+    }
+
+    private fun sanguineSignalGlyph(level: Int): VectorGlyph {
+        val layers = mutableListOf<VectorLayer>()
+        if (level <= 0) {
+            layers += VectorLayer("M2,20.6 L5.5,20.2 L5.5,22 L2,22 Z", fill = true)
+        } else {
+            for (i in 0 until level.coerceAtMost(4)) layers += sanguineBar(i)
+        }
+        return VectorGlyph(24f, 24f, layers)
+    }
+
+    private fun sanguineWifiGlyph(level: Int): VectorGlyph {
+        val layers = mutableListOf<VectorLayer>()
+        if (level >= 4) {
+            layers += VectorLayer("M0.8,6.6 L12,0.4 L23.2,6.6", stroke = true, strokeWidth = 2f)
+        }
+        if (level >= 3) {
+            layers += VectorLayer("M2.5,9.5 L12,3.2 L21.5,9.5", stroke = true, strokeWidth = 2f)
+        }
+        if (level >= 2) {
+            layers += VectorLayer("M6.2,13.6 L12,9.8 L17.8,13.6", stroke = true, strokeWidth = 2f)
+        }
+        if (level >= 1) {
+            layers += VectorLayer("M12,16.4 L14.2,18.6 L12,20.8 L9.8,18.6 Z", fill = true)
+        }
+        return VectorGlyph(24f, 24f, layers)
+    }
+
+    private fun sanguineSystemIcons(): Map<String, VectorGlyph> = mapOf(
+        "airplane" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M12,3.2 L14.2,10.2 L21,13.4 L21,15.8 L14,14.6 L13.2,19.8 L15,21.2 L12,20.6 L9,21.2 L10.8,19.8 L10,14.6 L3,15.8 L3,13.4 L9.8,10.2 Z", stroke = true, strokeWidth = 1.9f)
+        )),
+        "hotspot" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M8,10 L12,7 L16,10", stroke = true, strokeWidth = 2.1f),
+            VectorLayer("M5.4,13.2 L12,8.8 L18.6,13.2", stroke = true, strokeWidth = 2.1f),
+            VectorLayer("M12,15.4 L14.2,17.6 L12,19.8 L9.8,17.6 Z", fill = true)
+        )),
+        "battery_saver" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M12,4.6 L16.6,11.2 L16.6,15.4 L12,19.8 L7.4,15.4 L7.4,11.2 Z", stroke = true, strokeWidth = 2f),
+            VectorLayer("M12,11.4 L13.6,13 L12,14.6 L10.4,13 Z", fill = true)
+        )),
+        "vpn" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M12,3.2 L19.2,6.2 L19.2,13 L12,20.8 L4.8,13 L4.8,6.2 Z", stroke = true, strokeWidth = 2f),
+            VectorLayer("M12,9.4 L13.8,11.2 L12,13 L10.2,11.2 Z", fill = true)
+        )),
+        "volume_mute" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M4.6,9.4 L8.4,9.4 L12.4,5.8 L12.4,18.2 L8.4,14.6 L4.6,14.6 Z", stroke = true, strokeWidth = 1.9f),
+            VectorLayer("M15.6,9.6 L20.4,14.4 M20.4,9.6 L15.6,14.4", stroke = true, strokeWidth = 2f)
+        )),
+        "volume_vibrate" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M4.6,9.4 L8.4,9.4 L12.4,5.8 L12.4,18.2 L8.4,14.6 L4.6,14.6 Z", stroke = true, strokeWidth = 1.9f),
+            VectorLayer("M15.4,8.8 L17.6,12 L15.4,15.2 M18.6,6.8 L21.4,12 L18.6,17.2", stroke = true, strokeWidth = 1.9f)
+        )),
+        "dnd" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M9.4,3.6 L14.6,3.6 L20.4,9.4 L20.4,14.6 L14.6,20.4 L9.4,20.4 L3.6,14.6 L3.6,9.4 Z", stroke = true, strokeWidth = 2.1f),
+            VectorLayer("M7.8,12 L16.2,12", stroke = true, strokeWidth = 2.3f)
+        )),
+        "bluetooth" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M8,7.6 L16,16.4 L12,20.4 L12,3.6 L16,7.6 L8,16.4", stroke = true, strokeWidth = 2f)
+        )),
+        "alarm" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M12,4.2 L17.6,6.4 L19.8,12 L17.6,17.6 L12,19.8 L6.4,17.6 L4.2,12 L6.4,6.4 Z", stroke = true, strokeWidth = 2f),
+            VectorLayer("M12,8 L12,12.2 L15,14", stroke = true, strokeWidth = 1.9f)
+        )),
+        "nfc" to VectorGlyph(24f, 24f, listOf(
+            VectorLayer("M7.2,18.4 L7.2,5.6 L16.8,18.4 L16.8,5.6", stroke = true, strokeWidth = 2.2f)
+        ))
+    )
+
+    private val sanguineEmblem = VectorGlyph(24f, 24f, listOf(
+        VectorLayer("M12,1.6 L22.4,12 L12,22.4 L1.6,12 Z", stroke = true, strokeWidth = 1.5f),
+        VectorLayer("M12,18.8 L8,6.5 L18.5,14.1 L5.5,14.1 L16,6.5 Z", stroke = true, strokeWidth = 1.7f)
+    ))
+
+    private val SANGUINE_PACK = BuiltInPackSpec(
+        id = "sanguine",
+        displayName = "Sanguine Sigils",
+        batteryStyleId = "sanguine_droplet",
+        batteryLabel = "Sanguine Droplet",
+        subtitle = "Chamfered rune bars, angular wifi, faceted droplet battery & pentagram emblem — the BaphoPet daemon theme",
+        credit = "BaphoPet daemon theme",
+        signalLevels = (0..5).associateWith { lvl -> sanguineSignalGlyph(lvl.coerceAtMost(4)) },
+        wifiLevels = (0..4).associateWith { lvl -> sanguineWifiGlyph(lvl) },
+        systemIcons = sanguineSystemIcons(),
+        emblem = sanguineEmblem
+    )
+
     val PACKS: List<BuiltInPackSpec> = listOf(
         VELO_PACK,
         PLUSH_PACK,
@@ -1542,7 +1653,8 @@ object BuiltInIconPacks {
         CHIP_PACK,
         APEX_PACK,
         AIR_PACK,
-        PIXEL8_PACK
+        PIXEL8_PACK,
+        SANGUINE_PACK
     )
 
     private val PACK_MAP: Map<String, BuiltInPackSpec> = PACKS.associateBy { it.id }
