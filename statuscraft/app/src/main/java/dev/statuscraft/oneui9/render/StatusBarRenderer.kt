@@ -2582,8 +2582,8 @@ object StatusBarRenderer {
                             alpha = (Color.alpha(mutedPaint.color) * 0.55f).roundToInt().coerceIn(16, 70)
                         }
                         canvas.drawPath(bodyPath, innerMuted)
-                        val bodyTop = 2.2f
-                        val bodyBottom = 21f
+                        val bodyTop = 1.5f
+                        val bodyBottom = 22.2f
                         val bodySpan = bodyBottom - bodyTop
                         val fillTop = bodyBottom - bodySpan * (pct / 100f)
                         val levelFillPaint = Paint(fillPaint).apply {

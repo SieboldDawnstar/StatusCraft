@@ -1539,46 +1539,43 @@ object BuiltInIconPacks {
     // ---------------------------------------------------------------------
 
     const val SANGUINE_BATTERY_BODY_PATH =
-        "M12,2.2 L17.8,10.4 L19,14.6 L17.2,18.6 L12,21 L6.8,18.6 L5,14.6 L6.2,10.4 Z"
+        "M12,1.5 L17.7,11.25 L19.2,16.5 L15.9,22.2 L8.1,22.2 L4.8,16.5 L6.3,11.25 Z"
 
     const val SANGUINE_BATTERY_BOLT_PATH =
         "M13.2,7.4 L9.2,13.6 L11.6,13.6 L10.4,18.4 L14.8,11.6 L12.3,11.6 Z"
 
-    private val SANGUINE_BAR_X = floatArrayOf(2f, 7.2f, 12.4f, 17.6f)
-    private val SANGUINE_BAR_TOP = floatArrayOf(14f, 10.5f, 7f, 3.5f)
-
-    private fun sanguineBar(i: Int): VectorLayer {
-        val x0 = SANGUINE_BAR_X[i]
-        val t = SANGUINE_BAR_TOP[i]
-        return VectorLayer(
-            "M$x0,22 L$x0,${t + 1.2f} L${x0 + 1.75f},$t L${x0 + 3.5f},${t + 1.2f} L${x0 + 3.5f},22 Z",
-            fill = true
-        )
-    }
-
     private fun sanguineSignalGlyph(level: Int): VectorGlyph {
+        // Sheet-exact: flat bone bars, bottom-aligned, 4-unit ascending steps
         val layers = mutableListOf<VectorLayer>()
         if (level <= 0) {
-            layers += VectorLayer("M2,20.6 L5.5,20.2 L5.5,22 L2,22 Z", fill = true)
+            layers += VectorLayer("M1.4,20 L22.6,20 L22.6,21 L1.4,21 Z", fill = true)
         } else {
-            for (i in 0 until level.coerceAtMost(4)) layers += sanguineBar(i)
+            val tops = floatArrayOf(15f, 11f, 7f, 3f)
+            for (i in 0 until level.coerceAtMost(4)) {
+                val x = 1.4f + i * 6f
+                layers += VectorLayer(
+                    "M$x,21 L$x,${tops[i]} L${x + 3.2f},${tops[i]} L${x + 3.2f},21 Z",
+                    fill = true
+                )
+            }
         }
         return VectorGlyph(24f, 24f, layers)
     }
 
     private fun sanguineWifiGlyph(level: Int): VectorGlyph {
+        // Sheet g-wifi exact: three chevrons + diamond core, revealed by level
         val layers = mutableListOf<VectorLayer>()
         if (level >= 4) {
-            layers += VectorLayer("M0.8,6.6 L12,0.4 L23.2,6.6", stroke = true, strokeWidth = 2f)
+            layers += VectorLayer("M2.5,8.5 L12,2.5 L21.5,8.5", stroke = true, strokeWidth = 2f)
         }
         if (level >= 3) {
-            layers += VectorLayer("M2.5,9.5 L12,3.2 L21.5,9.5", stroke = true, strokeWidth = 2f)
+            layers += VectorLayer("M5.5,12.5 L12,8.3 L18.5,12.5", stroke = true, strokeWidth = 2f)
         }
         if (level >= 2) {
-            layers += VectorLayer("M6.2,13.6 L12,9.8 L17.8,13.6", stroke = true, strokeWidth = 2f)
+            layers += VectorLayer("M8.5,16.3 L12,14 L15.5,16.3", stroke = true, strokeWidth = 2f)
         }
         if (level >= 1) {
-            layers += VectorLayer("M12,16.4 L14.2,18.6 L12,20.8 L9.8,18.6 Z", fill = true)
+            layers += VectorLayer("M12,18.6 L13.3,19.9 L12,21.2 L10.7,19.9 Z", fill = true)
         }
         return VectorGlyph(24f, 24f, layers)
     }
@@ -1588,13 +1585,13 @@ object BuiltInIconPacks {
             VectorLayer("M12,3.2 L14.2,10.2 L21,13.4 L21,15.8 L14,14.6 L13.2,19.8 L15,21.2 L12,20.6 L9,21.2 L10.8,19.8 L10,14.6 L3,15.8 L3,13.4 L9.8,10.2 Z", stroke = true, strokeWidth = 1.9f)
         )),
         "hotspot" to VectorGlyph(24f, 24f, listOf(
-            VectorLayer("M8,10 L12,7 L16,10", stroke = true, strokeWidth = 2.1f),
-            VectorLayer("M5.4,13.2 L12,8.8 L18.6,13.2", stroke = true, strokeWidth = 2.1f),
-            VectorLayer("M12,15.4 L14.2,17.6 L12,19.8 L9.8,17.6 Z", fill = true)
+            VectorLayer("M2.5,8.5 L12,2.5 L21.5,8.5", stroke = true, strokeWidth = 2f),
+            VectorLayer("M5.5,12.5 L12,8.3 L18.5,12.5", stroke = true, strokeWidth = 2f),
+            VectorLayer("M12,18.6 L13.3,19.9 L12,21.2 L10.7,19.9 Z", fill = true)
         )),
         "battery_saver" to VectorGlyph(24f, 24f, listOf(
-            VectorLayer("M12,4.6 L16.6,11.2 L16.6,15.4 L12,19.8 L7.4,15.4 L7.4,11.2 Z", stroke = true, strokeWidth = 2f),
-            VectorLayer("M12,11.4 L13.6,13 L12,14.6 L10.4,13 Z", fill = true)
+            VectorLayer("M12,2.4 L17.1,10.9 L18.5,16.2 L15.3,22.1 L8.7,22.1 L5.5,16.2 L6.9,10.9 Z", stroke = true, strokeWidth = 1.8f),
+            VectorLayer("M12,10.6 L13.6,12.2 L12,13.8 L10.4,12.2 Z", fill = true)
         )),
         "vpn" to VectorGlyph(24f, 24f, listOf(
             VectorLayer("M12,3.2 L19.2,6.2 L19.2,13 L12,20.8 L4.8,13 L4.8,6.2 Z", stroke = true, strokeWidth = 2f),
@@ -1609,15 +1606,14 @@ object BuiltInIconPacks {
             VectorLayer("M15.4,8.8 L17.6,12 L15.4,15.2 M18.6,6.8 L21.4,12 L18.6,17.2", stroke = true, strokeWidth = 1.9f)
         )),
         "dnd" to VectorGlyph(24f, 24f, listOf(
-            VectorLayer("M9.4,3.6 L14.6,3.6 L20.4,9.4 L20.4,14.6 L14.6,20.4 L9.4,20.4 L3.6,14.6 L3.6,9.4 Z", stroke = true, strokeWidth = 2.1f),
-            VectorLayer("M7.8,12 L16.2,12", stroke = true, strokeWidth = 2.3f)
+            VectorLayer("M15,3 L9,6.5 L7,12 L9,17.5 L15,21 L12.2,12 Z", stroke = true, strokeWidth = 2.1f)
         )),
         "bluetooth" to VectorGlyph(24f, 24f, listOf(
-            VectorLayer("M8,7.6 L16,16.4 L12,20.4 L12,3.6 L16,7.6 L8,16.4", stroke = true, strokeWidth = 2f)
+            VectorLayer("M8,7.5 L16,16.5 L12,20.5 V3.5 L16,7.5 L8,16.5", stroke = true, strokeWidth = 2f)
         )),
         "alarm" to VectorGlyph(24f, 24f, listOf(
-            VectorLayer("M12,4.2 L17.6,6.4 L19.8,12 L17.6,17.6 L12,19.8 L6.4,17.6 L4.2,12 L6.4,6.4 Z", stroke = true, strokeWidth = 2f),
-            VectorLayer("M12,8 L12,12.2 L15,14", stroke = true, strokeWidth = 1.9f)
+            VectorLayer("M12,4 L17.7,6.3 L20,12 L17.7,17.7 L12,20 L6.3,17.7 L4,12 L6.3,6.3 Z", stroke = true, strokeWidth = 2f),
+            VectorLayer("M12,12 V7.8 M12,12 L15.2,13.6", stroke = true, strokeWidth = 1.9f)
         )),
         "nfc" to VectorGlyph(24f, 24f, listOf(
             VectorLayer("M7.2,18.4 L7.2,5.6 L16.8,18.4 L16.8,5.6", stroke = true, strokeWidth = 2.2f)
@@ -1626,7 +1622,8 @@ object BuiltInIconPacks {
 
     private val sanguineEmblem = VectorGlyph(24f, 24f, listOf(
         VectorLayer("M12,1.6 L22.4,12 L12,22.4 L1.6,12 Z", stroke = true, strokeWidth = 1.5f),
-        VectorLayer("M12,18.8 L8,6.5 L18.5,14.1 L5.5,14.1 L16,6.5 Z", stroke = true, strokeWidth = 1.7f)
+        VectorLayer("M12,18.1 L8.4,7.1 L17.8,13.9 L6.2,13.9 L15.6,7.1 Z", stroke = true, strokeWidth = 1.7f),
+        VectorLayer(circlePath(12f, 12f, 1.1f), fill = true)
     ))
 
     private val SANGUINE_PACK = BuiltInPackSpec(
