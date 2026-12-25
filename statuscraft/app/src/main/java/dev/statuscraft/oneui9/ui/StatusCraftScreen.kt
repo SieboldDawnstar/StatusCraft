@@ -190,6 +190,7 @@ private val BATTERY_OPTIONS = listOf(
     "apex_bar" to "Apex Chassis",
     "air_capsule" to "Air Hairline",
     "pixel8_bar" to "8-Bit Pixel",
+    "sanguine_leviathan" to "Sanguine Leviathan",
     "sanguine_droplet" to "Sanguine Droplet",
     "vertical_classic" to "Vertical",
     "circular_ring" to "Circular Ring",

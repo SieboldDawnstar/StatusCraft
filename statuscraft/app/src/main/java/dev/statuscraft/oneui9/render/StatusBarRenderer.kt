@@ -530,6 +530,7 @@ object StatusBarRenderer {
             "vertical_classic" -> 11f * batWScale
             "velo_capsule", "plush_capsule", "halo_capsule" -> 13.5f * batWScale
             "sanguine_droplet" -> 14f * batWScale
+            "sanguine_leviathan" -> 15f * batWScale
             "slate_pill", "pulse_pill", "prism_pill", "glyph_pill", "chip_badge", "apex_bar", "air_capsule", "pixel8_bar" -> 22.5f * batWScale
             "text_only" -> 32f * batWScale * pctSizeScale + pctLeftShiftDp
             else -> 30f * batWScale
@@ -2055,6 +2056,7 @@ object StatusBarRenderer {
             "vertical_classic" -> dp(density, 14.5f) * batHScale
             "velo_capsule", "plush_capsule", "halo_capsule" -> dp(density, 15.5f) * batHScale
             "sanguine_droplet" -> dp(density, 16f) * batHScale
+            "sanguine_leviathan" -> dp(density, 17f) * batHScale
             "slate_pill", "pulse_pill", "prism_pill", "glyph_pill", "chip_badge", "apex_bar", "air_capsule", "pixel8_bar" -> dp(density, 13.5f) * batHScale
             "segmented_4" -> dp(density, 13.5f) * batHScale
             else -> dp(density, 14f) * batHScale
@@ -2623,6 +2625,66 @@ object StatusBarRenderer {
                             }
                             canvas.drawPath(boltPath, boltPaint)
                         }
+                        canvas.restore()
+                    }
+                    if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
+                        val miniTxt = Paint(insideTextPaint).apply {
+                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                            textSize = dp(density, 5.6f)
+                        }
+                        canvas.drawText("$pct", batLeft + iconW / 2f, centeredBaselineY(height / 2f + dp(density, 0.6f), miniTxt), miniTxt)
+                    }
+                }
+
+                "sanguine_leviathan" -> {
+                    val iconW = dp(density, 15f) * batWScale
+                    val iconH = dp(density, 17f) * batHScale
+                    batLeft = cursorX - iconW
+                    val top = (height - iconH) / 2f
+                    val sigilPath = BuiltInIconPacks.cachedPath(BuiltInIconPacks.SANGUINE_LEVIATHAN_PATH)
+                    if (sigilPath != null) {
+                        val sx = iconW / 24f
+                        val sy = iconH / 24f
+                        canvas.save()
+                        canvas.translate(batLeft, top)
+                        canvas.scale(sx, sy)
+                        val innerMuted = Paint(mutedPaint).apply {
+                            style = Paint.Style.FILL
+                            alpha = (Color.alpha(mutedPaint.color) * 0.55f).roundToInt().coerceIn(16, 70)
+                        }
+                        canvas.drawPath(sigilPath, innerMuted)
+                        // Ember gauge: the sigil IS the battery — fill rises from the
+                        // lemniscate up through the staff and bars. bodyTop/bodyBottom
+                        // are the sigil's drawn extent in 24-unit path space.
+                        val bodyTop = 2.9f
+                        val bodyBottom = 20.7f
+                        val bodySpan = bodyBottom - bodyTop
+                        val fillTop = bodyBottom - bodySpan * (pct / 100f)
+                        val levelFillPaint = Paint(fillPaint).apply {
+                            style = Paint.Style.FILL
+                        }
+                        applyGradient(12f, bodyTop, 12f, bodyBottom, levelFillPaint)
+                        canvas.save()
+                        canvas.clipPath(sigilPath)
+                        canvas.drawRect(4f, fillTop, 20f, bodyBottom + 1f, levelFillPaint)
+                        if (sim.isCharging && (config.batteryChargingAnimation == "energy_sweep" || config.batteryChargingAnimation == "fill_wave")) {
+                            val syWave = bodyBottom - bodySpan * chargePhase
+                            val beam = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                shader = LinearGradient(
+                                    12f, syWave + 4.5f, 12f, syWave - 4.5f,
+                                    Color.TRANSPARENT, Color.argb(170, 255, 255, 255), Shader.TileMode.CLAMP
+                                )
+                            }
+                            canvas.drawRect(4f, fillTop, 20f, bodyBottom + 1f, beam)
+                        }
+                        canvas.restore()
+                        val outlinePaint = Paint(fgPaint).apply {
+                            color = if (config.batteryColorRules.enabled || sim.isCharging || pct <= 15) baseColor else adaptiveFg
+                            style = Paint.Style.STROKE
+                            strokeWidth = 1.3f * batStrokeScale
+                            strokeJoin = Paint.Join.MITER
+                        }
+                        canvas.drawPath(sigilPath, outlinePaint)
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {

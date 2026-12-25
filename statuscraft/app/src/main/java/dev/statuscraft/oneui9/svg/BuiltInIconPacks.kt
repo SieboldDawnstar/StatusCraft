@@ -1544,6 +1544,20 @@ object BuiltInIconPacks {
     const val SANGUINE_BATTERY_BOLT_PATH =
         "M13.2,7.4 L9.2,13.6 L11.6,13.6 L10.4,18.4 L14.8,11.6 L12.3,11.6 Z"
 
+    // Leviathan cross (black-sulphur sigil, Forged cut, batch 5 S2).
+    // Single path, NONZERO fill: two overlapping octagonal lobes + staff +
+    // tapered bars wound clockwise; lobe cores wound counter-clockwise punch
+    // the hollows. Overlaps (staff∩lobes, lobes∩each other) wind to +2 and
+    // stay solid — that fusion is the waist the staff lands in.
+    const val SANGUINE_LEVIATHAN_PATH =
+        "M12.34,18.6 L10.5,20.44 L7.9,20.44 L6.06,18.6 L6.06,16 L7.9,14.16 L10.5,14.16 L12.34,16 Z " +
+        "M17.94,18.6 L16.1,20.44 L13.5,20.44 L11.66,18.6 L11.66,16 L13.5,14.16 L16.1,14.16 Z " +
+        "M10.77,16.65 L9.85,15.73 L8.55,15.73 L7.63,16.65 L7.63,17.95 L8.55,18.87 L9.85,18.87 L10.77,17.95 Z " +
+        "M16.37,16.65 L15.45,15.73 L14.15,15.73 L13.23,16.65 L13.23,17.95 L14.15,18.87 L15.45,18.87 L16.37,17.95 Z " +
+        "M11.15,3.4 L11.6,2.9 L12.4,2.9 L12.85,3.4 L12.85,17.3 L11.15,17.3 Z " +
+        "M7,6.7 L8.2,6.1 L15.8,6.1 L17,6.7 L15.8,7.3 L8.2,7.3 Z " +
+        "M5.9,10.6 L7.3,9.85 L16.7,9.85 L18.1,10.6 L16.7,11.35 L7.3,11.35 Z"
+
     private fun sanguineSignalGlyph(level: Int): VectorGlyph {
         // Sheet-exact: flat bone bars, bottom-aligned, 4-unit ascending steps
         val layers = mutableListOf<VectorLayer>()
@@ -1629,9 +1643,9 @@ object BuiltInIconPacks {
     private val SANGUINE_PACK = BuiltInPackSpec(
         id = "sanguine",
         displayName = "Sanguine Sigils",
-        batteryStyleId = "sanguine_droplet",
-        batteryLabel = "Sanguine Droplet",
-        subtitle = "Chamfered rune bars, angular wifi, faceted droplet battery & pentagram emblem — the BaphoPet daemon theme",
+        batteryStyleId = "sanguine_leviathan",
+        batteryLabel = "Sanguine Leviathan",
+        subtitle = "Chamfered rune bars, angular wifi, leviathan-cross ember battery & pentagram emblem — the BaphoPet daemon theme",
         credit = "BaphoPet daemon theme",
         signalLevels = (0..5).associateWith { lvl -> sanguineSignalGlyph(lvl.coerceAtMost(4)) },
         wifiLevels = (0..4).associateWith { lvl -> sanguineWifiGlyph(lvl) },

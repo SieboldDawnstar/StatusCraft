@@ -1173,12 +1173,12 @@ data class PresetMeta(
 val PRESET_CATEGORIES: List<String> = listOf("All", "Icon Packs", "OneUI Stock", "Minimalist", "Neon", "Industrial")
 
 val BUILTIN_PRESETS: List<PresetMeta> = listOf(
-    PresetMeta("sanguine_pack", "Sanguine Sigils", "Icon Packs", "Daemon-theme sigils: chamfered rune bars, angular wifi, faceted droplet battery & pentagram emblem") { c ->
+    PresetMeta("sanguine_pack", "Sanguine Sigils", "Icon Packs", "Daemon-theme sigils: chamfered rune bars, angular wifi, leviathan-cross ember battery & pentagram emblem") { c ->
         c.copy(
             presetId = "sanguine_pack",
             signalStyle = "sanguine",
             wifiStyle = "sanguine",
-            batteryStyle = "sanguine_droplet",
+            batteryStyle = "sanguine_leviathan",
             chargingAccentColor = "#FF5A26",
             batteryPercentMode = "outside_left",
             cornerRadius = 85,
@@ -1186,7 +1186,7 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
             batteryFillStyle = "solid",
-            batteryChargingAnimation = "pulse_bolt",
+            batteryChargingAnimation = "energy_sweep",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
             batteryColorRules = BatteryColorRules(enabled = false),
             systemIcons = c.systemIcons.copy(iconStyle = "sanguine"),
