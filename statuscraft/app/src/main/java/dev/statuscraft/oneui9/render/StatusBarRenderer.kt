@@ -132,6 +132,8 @@ object StatusBarRenderer {
     private const val COLOR_CYAN_400 = 0xFF38BDF8.toInt()
     private const val COLOR_GREEN_500 = 0xFF22C55E.toInt()
     private const val COLOR_EMBER = 0xFFFF5A26.toInt()
+    private const val COLOR_BLOOD = 0xFFB3121B.toInt()
+    private const val COLOR_BLOOD_GRIM = 0x520E12.toInt()
     private const val COLOR_AMBER_500 = 0xFFF59E0B.toInt()
     private const val COLOR_RED_500 = 0xFFEF4444.toInt()
     private const val COLOR_ORANGE_500 = 0xFFF97316.toInt()
@@ -504,6 +506,22 @@ object StatusBarRenderer {
         }
         return adaptiveFg
     }
+
+    // Sanguine Sigils battery styles carry their own daemon palette: blood red
+    // instead of adaptive white, unless charging / low battery / user color
+    // rules should win (those already flow through baseColor).
+    fun resolveSanguineAccent(
+        config: StatusBarConfig,
+        batteryPct: Int,
+        isCharging: Boolean,
+        baseColor: Int
+    ): Int = if (config.batteryColorRules.enabled || isCharging || batteryPct <= 15) baseColor else COLOR_BLOOD
+
+    private fun sanguineDeep(accent: Int): Int = Color.rgb(
+        (Color.red(accent) * 0.42f).toInt(),
+        (Color.green(accent) * 0.22f).toInt(),
+        (Color.blue(accent) * 0.22f).toInt()
+    )
 
     fun measureHeightPx(density: Float, config: StatusBarConfig, baseStatusBarHeightPx: Int): Int {
         if (!config.dualStatusBar.enabled) return baseStatusBarHeightPx
@@ -2580,19 +2598,26 @@ object StatusBarRenderer {
                         canvas.save()
                         canvas.translate(batLeft, top)
                         canvas.scale(sx, sy)
-                        val innerMuted = Paint(mutedPaint).apply {
+                        val sanguineAccent = resolveSanguineAccent(config, pct, sim.isCharging, baseColor)
+                        val innerMuted = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             style = Paint.Style.FILL
-                            alpha = (Color.alpha(mutedPaint.color) * 0.55f).roundToInt().coerceIn(16, 70)
+                            color = Color.argb((Color.alpha(mutedPaint.color) * 0.55f).roundToInt().coerceIn(16, 70), Color.red(COLOR_BLOOD_GRIM), Color.green(COLOR_BLOOD_GRIM), Color.blue(COLOR_BLOOD_GRIM))
                         }
                         canvas.drawPath(bodyPath, innerMuted)
                         val bodyTop = 1.5f
                         val bodyBottom = 22.2f
                         val bodySpan = bodyBottom - bodyTop
                         val fillTop = bodyBottom - bodySpan * (pct / 100f)
-                        val levelFillPaint = Paint(fillPaint).apply {
+                        val levelFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             style = Paint.Style.FILL
+                            color = sanguineAccent
+                            if (config.batteryFillStyle == "gradient") {
+                                shader = LinearGradient(
+                                    12f, bodyTop, 12f, bodyBottom,
+                                    sanguineAccent, sanguineDeep(sanguineAccent), Shader.TileMode.CLAMP
+                                )
+                            }
                         }
-                        applyGradient(12f, bodyTop, 12f, bodyBottom, levelFillPaint)
                         canvas.save()
                         canvas.clipPath(bodyPath)
                         canvas.drawRect(4f, fillTop, 20f, bodyBottom + 1f, levelFillPaint)
@@ -2608,7 +2633,7 @@ object StatusBarRenderer {
                         }
                         canvas.restore()
                         val outlinePaint = Paint(fgPaint).apply {
-                            color = if (config.batteryColorRules.enabled || sim.isCharging || pct <= 15) baseColor else adaptiveFg
+                            color = sanguineAccent
                             style = Paint.Style.STROKE
                             strokeWidth = 1.9f * batStrokeScale
                             strokeJoin = Paint.Join.MITER
@@ -2648,9 +2673,10 @@ object StatusBarRenderer {
                         canvas.save()
                         canvas.translate(batLeft, top)
                         canvas.scale(sx, sy)
-                        val innerMuted = Paint(mutedPaint).apply {
+                        val sanguineAccent = resolveSanguineAccent(config, pct, sim.isCharging, baseColor)
+                        val innerMuted = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             style = Paint.Style.FILL
-                            alpha = (Color.alpha(mutedPaint.color) * 0.55f).roundToInt().coerceIn(16, 70)
+                            color = Color.argb((Color.alpha(mutedPaint.color) * 0.55f).roundToInt().coerceIn(16, 70), Color.red(COLOR_BLOOD_GRIM), Color.green(COLOR_BLOOD_GRIM), Color.blue(COLOR_BLOOD_GRIM))
                         }
                         canvas.drawPath(sigilPath, innerMuted)
                         // Ember gauge: the sigil IS the battery — fill rises from the
@@ -2660,10 +2686,16 @@ object StatusBarRenderer {
                         val bodyBottom = 20.7f
                         val bodySpan = bodyBottom - bodyTop
                         val fillTop = bodyBottom - bodySpan * (pct / 100f)
-                        val levelFillPaint = Paint(fillPaint).apply {
+                        val levelFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             style = Paint.Style.FILL
+                            color = sanguineAccent
+                            if (config.batteryFillStyle == "gradient") {
+                                shader = LinearGradient(
+                                    12f, bodyTop, 12f, bodyBottom,
+                                    sanguineAccent, sanguineDeep(sanguineAccent), Shader.TileMode.CLAMP
+                                )
+                            }
                         }
-                        applyGradient(12f, bodyTop, 12f, bodyBottom, levelFillPaint)
                         canvas.save()
                         canvas.clipPath(sigilPath)
                         canvas.drawRect(4f, fillTop, 20f, bodyBottom + 1f, levelFillPaint)
@@ -2679,7 +2711,7 @@ object StatusBarRenderer {
                         }
                         canvas.restore()
                         val outlinePaint = Paint(fgPaint).apply {
-                            color = if (config.batteryColorRules.enabled || sim.isCharging || pct <= 15) baseColor else adaptiveFg
+                            color = sanguineAccent
                             style = Paint.Style.STROKE
                             strokeWidth = 1.3f * batStrokeScale
                             strokeJoin = Paint.Join.MITER
