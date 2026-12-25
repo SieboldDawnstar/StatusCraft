@@ -134,6 +134,7 @@ object StatusBarRenderer {
     private const val COLOR_EMBER = 0xFFFF5A26.toInt()
     private const val COLOR_BLOOD = 0xFFB3121B.toInt()
     private const val COLOR_BLOOD_GRIM = 0x520E12.toInt()
+    private const val COLOR_BLOOD_BRIGHT = 0xFFE5383B.toInt()
     private const val COLOR_AMBER_500 = 0xFFF59E0B.toInt()
     private const val COLOR_RED_500 = 0xFFEF4444.toInt()
     private const val COLOR_ORANGE_500 = 0xFFF97316.toInt()
@@ -2699,6 +2700,15 @@ object StatusBarRenderer {
                         canvas.save()
                         canvas.clipPath(sigilPath)
                         canvas.drawRect(4f, fillTop, 20f, bodyBottom + 1f, levelFillPaint)
+                        // Glowing ember surface at the fill line — makes the charge
+                        // level readable at a glance on the thin-stroke sigil
+                        canvas.drawRect(
+                            4f, fillTop - 0.4f, 20f, fillTop + 0.4f,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = COLOR_BLOOD_BRIGHT
+                                alpha = 165
+                            }
+                        )
                         if (sim.isCharging && (config.batteryChargingAnimation == "energy_sweep" || config.batteryChargingAnimation == "fill_wave")) {
                             val syWave = bodyBottom - bodySpan * chargePhase
                             val beam = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2711,7 +2721,10 @@ object StatusBarRenderer {
                         }
                         canvas.restore()
                         val outlinePaint = Paint(fgPaint).apply {
-                            color = sanguineAccent
+                            // Grim silhouette: defines the sigil without masking the
+                            // level fill — a bright outline over these thin strokes
+                            // would paint the whole glyph and read as "always full"
+                            color = Color.argb(150, Color.red(COLOR_BLOOD_GRIM), Color.green(COLOR_BLOOD_GRIM), Color.blue(COLOR_BLOOD_GRIM))
                             style = Paint.Style.STROKE
                             strokeWidth = 1.3f * batStrokeScale
                             strokeJoin = Paint.Join.MITER
@@ -3911,7 +3924,7 @@ object StatusBarRenderer {
                     top = top,
                     targetW = w,
                     targetH = h,
-                    tintPaint = fgPaint,
+                    tintPaint = BuiltInIconPacks.tintPaintFor(builtInPack, fgPaint),
                     strokeScale = sigStrokeScale
                 )
             }
@@ -4217,7 +4230,7 @@ object StatusBarRenderer {
                     top = (height - sizeH) / 2f,
                     targetW = sizeW,
                     targetH = sizeH,
-                    tintPaint = wifiFgPaint
+                    tintPaint = if (wifiOv.colorMode == "custom") wifiFgPaint else BuiltInIconPacks.tintPaintFor(wifiPack, wifiFgPaint)
                 )
             }
         } else when (config.wifiStyle) {
@@ -4621,7 +4634,11 @@ object StatusBarRenderer {
                         top = cy - boxPx / 2f,
                         targetW = boxPx,
                         targetH = boxPx,
-                        tintPaint = iconSolidP,
+                        tintPaint = if (perOv.colorMode == "custom" || sys.colorMode == "custom") {
+                            iconSolidP
+                        } else {
+                            BuiltInIconPacks.tintPaintFor(pack, iconSolidP)
+                        },
                         strokeScale = packStrokeScale
                     )
                     boxPx
@@ -8523,12 +8540,13 @@ object StatusBarRenderer {
             }
         }
 
-        val packEmblem = BuiltInIconPacks.findPack(logo.logoId)?.emblem
+        val logoPack = BuiltInIconPacks.findPack(logo.logoId)
+        val packEmblem = logoPack?.emblem
         if (packEmblem != null) {
             val wPx = hPx * (packEmblem.viewportWidth / max(1f, packEmblem.viewportHeight))
             val left = rightEdge - wPx
             val top = centerY - hPx / 2f
-            logoFillPaint.color = tintColor
+            logoFillPaint.color = if (logo.colorMode == "custom") tintColor else (logoPack?.glyphTint ?: tintColor)
             BuiltInIconPacks.drawVectorGlyph(
                 canvas = canvas,
                 glyph = packEmblem,

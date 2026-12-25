@@ -61,8 +61,14 @@ object BuiltInIconPacks {
         val signalLevels: Map<Int, VectorGlyph>,
         val wifiLevels: Map<Int, VectorGlyph>,
         val systemIcons: Map<String, VectorGlyph>,
-        val emblem: VectorGlyph
+        val emblem: VectorGlyph,
+        val glyphTint: Int? = null
     )
+
+    fun tintPaintFor(spec: BuiltInPackSpec?, base: Paint): Paint {
+        val tint = spec?.glyphTint ?: return base
+        return Paint(base).apply { color = tint }
+    }
 
     private val pathCache = ConcurrentHashMap<String, Path>()
     private val gradientCache = LruCache<String, LinearGradient>(64)
@@ -1650,7 +1656,8 @@ object BuiltInIconPacks {
         signalLevels = (0..5).associateWith { lvl -> sanguineSignalGlyph(lvl.coerceAtMost(4)) },
         wifiLevels = (0..4).associateWith { lvl -> sanguineWifiGlyph(lvl) },
         systemIcons = sanguineSystemIcons(),
-        emblem = sanguineEmblem
+        emblem = sanguineEmblem,
+        glyphTint = 0xFFB3121B.toInt()
     )
 
     val PACKS: List<BuiltInPackSpec> = listOf(
@@ -1724,7 +1731,7 @@ object BuiltInIconPacks {
         val top = (height - iconSize) / 2f
         previewGlyphs.forEachIndexed { idx, glyph ->
             val left = idx * slotW + (slotW - iconSize) / 2f
-            drawVectorGlyph(canvas, glyph, left, top, iconSize, iconSize, tintPaint)
+            drawVectorGlyph(canvas, glyph, left, top, iconSize, iconSize, tintPaintFor(spec, tintPaint))
         }
     }
 }
